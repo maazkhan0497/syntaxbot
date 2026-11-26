@@ -110,6 +110,23 @@ async function main() {
     assert.equal(effective.readEnabled, true);
   });
 
+  check('message counts aggregate by day and member', () => {
+    const now = Date.UTC(2026, 0, 20, 12);
+    store.recordMessageCount('100', 'counter-user', now);
+    store.recordMessageCount('100', 'counter-user', now);
+    store.recordMessageCount('100', 'counter-user', now - 8 * 86400000);
+    store.recordMessageCount('101', 'counter-user', now);
+    assert.deepEqual(store.getMessageCounts('100', 'counter-user', now), { today: 2, week: 2, month: 3, total: 3 });
+  });
+
+  check('moderation statistics cover 7 days, 14 days and all time', () => {
+    const now = Math.floor(Date.now() / 1000);
+    store.recordModerationAction({ guildId: '100', userId: '300', moderatorId: '1', action: 'warned', createdAt: now });
+    store.recordModerationAction({ guildId: '100', userId: '300', moderatorId: '1', action: 'jailed', createdAt: now - 10 * 86400 });
+    assert.deepEqual(store.getModerationStats('100', now).warned, { days7: 1, days14: 1, all: 1 });
+    assert.deepEqual(store.getModerationStats('100', now).jailed, { days7: 0, days14: 1, all: 1 });
+  });
+
   console.log('\nLearning + generation');
   check('sample corpus is learned into two channels', () => {
     for (const text of SAMPLE) {
@@ -321,7 +338,7 @@ async function main() {
     assert.ok(commandModule.commands.size >= 29, `only ${commandModule.commands.size} commands`);
     const names = commandModule.commandPayload.map((command) => command.name);
     assert.equal(new Set(names).size, names.length, 'duplicate command names');
-    for (const name of ['generate', 'write', 'bugurt', 'dialog', 'string', 'bruge', 'impact', 'demotivator', 'rage', 'jacque', 'lobster', 'comics', 'autogen', 'interval', 'randominterval', 'event', 'config', 'read', 'language', 'prefix', 'wizard', 'filters', 'wipe', 'requestdata', 'togglementions', 'togglelinks', 'help', 'premium', 'botinfo', 'information']) {
+    for (const name of ['generate', 'write', 'bugurt', 'dialog', 'string', 'bruge', 'impact', 'demotivator', 'rage', 'jacque', 'lobster', 'comics', 'autogen', 'interval', 'randominterval', 'event', 'config', 'read', 'language', 'prefix', 'wizard', 'filters', 'wipe', 'requestdata', 'togglementions', 'togglelinks', 'help', 'premium', 'botinfo', 'information', 'messages', 'modstats', 'embed']) {
       if (name === 'bruge') continue;
       assert.ok(names.includes(name), `missing command ${name}`);
     }

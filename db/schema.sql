@@ -81,6 +81,27 @@ CREATE TABLE IF NOT EXISTS stats (
   PRIMARY KEY (guild_id, day)
 );
 
+-- Message totals are separate from learned content, so disabling learning does not stop counts.
+CREATE TABLE IF NOT EXISTS message_counts (
+  guild_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  day TEXT NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (guild_id, user_id, day)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_message_counts_guild_day ON message_counts (guild_id, day);
+
+-- Moderation history recorded by /modstats record.
+CREATE TABLE IF NOT EXISTS moderation_actions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  moderator_id TEXT NOT NULL,
+  action TEXT NOT NULL CHECK (action IN ('warned','kicked','banned','unbanned','timed_out','jailed')),
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_moderation_actions_guild_time ON moderation_actions (guild_id, created_at);
+
 -- Images collected from channels that allow reading, used as meme material.
 CREATE TABLE IF NOT EXISTS images (
   guild_id   TEXT NOT NULL,

@@ -5,7 +5,7 @@ import { Client, Events, GatewayIntentBits, Partials, ActivityType } from 'disco
 import { config, assertConfig, dashboardConfigIssues, isAllowedGuild, isPrivateMode } from './lib/config.js';
 import { logger } from './lib/logger.js';
 import { openDatabase, closeDatabase } from './lib/db.js';
-import { getGuildSettings, listGuilds, bumpStat } from './lib/store.js';
+import { getGuildSettings, listGuilds, bumpStat, recordMessageCount, getMessageCounts } from './lib/store.js';
 import { learnMessage } from './lib/learning.js';
 import { noteMessage, startScheduler, stopScheduler, triggerEvent } from './lib/autogen.js';
 import { commands, commandPayload } from './commands/index.js';
@@ -97,6 +97,13 @@ async function main() {
     if (!message.guild || message.author.bot || message.system) return;
     if (!isAllowedGuild(message.guild.id)) return;
     try {
+      recordMessageCount(message.guild.id, message.author.id, message.createdTimestamp);
+      if (/^g\.m(?:\s|$)/i.test(message.content.trim())) {
+        const target = message.mentions.users.first() || message.author;
+        const counts = getMessageCounts(message.guild.id, target.id);
+        await message.reply(`Message count for ${target}: **${counts.total}** total · **${counts.today}** today · **${counts.week}** this week · **${counts.month}** this month.`);
+        return;
+      }
       const settings = getGuildSettings(message.guild.id);
       if (settings.prefix && message.content.startsWith(settings.prefix)) {
         const handled = await handleLegacyCommand(message, settings.prefix);

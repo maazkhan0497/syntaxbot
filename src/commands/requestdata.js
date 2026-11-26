@@ -1,6 +1,6 @@
 import { AttachmentBuilder } from 'discord.js';
 import { slash, respond, langOf, safeExecute, canManageGuild } from './util.js';
-import { countUserMessages, getGuildSettings, getUserMessages, corpusStats } from '../lib/store.js';
+import { countUserMessages, getGuildSettings, getUserMessages, corpusStats, getMessageCounts } from '../lib/store.js';
 
 const messages = {
   en: {
@@ -49,6 +49,7 @@ export async function execute(interaction) {
         username: target.username,
         note: 'Messages are stored only for text generation. This export is capped at the 500 most recent messages.',
         storedMessages: total,
+        messageCounts: getMessageCounts(interaction.guildId, target.id),
         serverTotals: stats,
         settings: {
           language: settings.language,

@@ -47,6 +47,12 @@ const COMMANDS = {
     ['/wipe', 'delete stored messages or images'],
     ['/requestdata', 'export the data stored about a member'],
   ],
+  moderation: [
+    ['/modstats view', 'moderation totals for 7 days, 14 days and all time'],
+    ['/modstats record', 'record a staff moderation action for the statistics'],
+    ['/embed', 'create a custom embed (Manage Messages required)'],
+    ['/messages [user]', 'show message counts'],
+  ],
   info: [
     ['/help', 'this list'],
     ['/information', 'server statistics'],
@@ -72,7 +78,7 @@ export async function execute(interaction) {
         embeds: [
           embed({
             title: 'SyntaxBot commands',
-            description: `I learn how this server talks, then generate text, memes and comics from it. Settings live in \`/config\`; the web dashboard is at ${config.publicUrl}.${prefix}`,
+            description: `I learn how this server talks, then generate text, memes and comics from it. Type \`g.m\` to check your message count. Settings live in \`/config\`; the web dashboard is at ${config.publicUrl}.${prefix}`,
             color: config.colors.brand,
             fields,
             footer: 'Everything I generate is fictional and based on anonymised patterns.',

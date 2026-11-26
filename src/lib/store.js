@@ -403,6 +403,36 @@ export function countUserMessages(guildId, authorId) {
     .get(guildId, authorId).c;
 }
 
+export function recordMessageCount(guildId, userId, timestamp = Date.now()) {
+  const day = new Date(timestamp).toISOString().slice(0, 10);
+  getDb().prepare(`INSERT INTO message_counts (guild_id,user_id,day,count) VALUES (?,?,?,1)
+    ON CONFLICT(guild_id,user_id,day) DO UPDATE SET count=count+1`).run(guildId, userId, day);
+}
+
+export function getMessageCounts(guildId, userId, now = Date.now()) {
+  const today = new Date(now).toISOString().slice(0, 10);
+  const start = (days) => new Date(now - (days - 1) * 86400000).toISOString().slice(0, 10);
+  const stmt = getDb().prepare('SELECT COALESCE(SUM(count),0) AS n FROM message_counts WHERE guild_id=? AND user_id=? AND day>=?');
+  const total = getDb().prepare('SELECT COALESCE(SUM(count),0) AS n FROM message_counts WHERE guild_id=? AND user_id=?');
+  return { today: stmt.get(guildId,userId,today).n, week: stmt.get(guildId,userId,start(7)).n, month: stmt.get(guildId,userId,start(30)).n, total: total.get(guildId,userId).n };
+}
+
+export function recordModerationAction({ guildId, userId, moderatorId, action, createdAt = Math.floor(Date.now()/1000) }) {
+  const allowed = new Set(['warned','kicked','banned','unbanned','timed_out','jailed']);
+  if (!allowed.has(action)) throw new Error('Unsupported moderation action');
+  getDb().prepare('INSERT INTO moderation_actions (guild_id,user_id,moderator_id,action,created_at) VALUES (?,?,?,?,?)')
+    .run(guildId,userId,moderatorId,action,createdAt);
+}
+
+export function getModerationStats(guildId, now = Math.floor(Date.now()/1000)) {
+  const actions = ['warned','kicked','banned','unbanned','timed_out','jailed'];
+  const rows = getDb().prepare(`SELECT action, SUM(CASE WHEN created_at>=? THEN 1 ELSE 0 END) AS d7,
+    SUM(CASE WHEN created_at>=? THEN 1 ELSE 0 END) AS d14, COUNT(*) AS total
+    FROM moderation_actions WHERE guild_id=? GROUP BY action`).all(now-7*86400,now-14*86400,guildId);
+  const byAction = new Map(rows.map((r) => [r.action,r]));
+  return Object.fromEntries(actions.map((action) => { const r=byAction.get(action); return [action,{days7:r?.d7||0,days14:r?.d14||0,all:r?.total||0}]; }));
+}
+
 export function wipeGuild(guildId) {
   const db = getDb();
   const files = listImageFiles(guildId);
@@ -410,6 +440,7 @@ export function wipeGuild(guildId) {
     db.prepare('DELETE FROM messages WHERE guild_id = ?').run(guildId);
     db.prepare('DELETE FROM markov WHERE guild_id = ?').run(guildId);
     db.prepare('DELETE FROM images WHERE guild_id = ?').run(guildId);
+    db.prepare('DELETE FROM message_counts WHERE guild_id = ?').run(guildId);
   });
   return files;
 }
@@ -444,6 +475,7 @@ export function wipeUser(guildId, authorId) {
     .map((row) => row.channel_id);
   inTransaction(() => {
     db.prepare('DELETE FROM messages WHERE guild_id = ? AND author_id = ?').run(guildId, authorId);
+    db.prepare('DELETE FROM message_counts WHERE guild_id = ? AND user_id = ?').run(guildId, authorId);
   });
   return channels;
 }
