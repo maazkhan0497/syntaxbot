@@ -231,7 +231,7 @@ async function createRole(interaction) {
 
   const role = await interaction.guild.roles.create({
     name,
-    color: roleColor,
+    colors: { primaryColor: roleColor },
     permissions: [],
     hoist: false,
     mentionable: false,
@@ -298,7 +298,7 @@ async function editRole(interaction, kind) {
     await respond(interaction, { content: 'Use a six-digit hex color such as `#FF8844`.', ephemeral: true });
     return;
   }
-  await role.setColor(roleColor, `Color changed by ${interaction.user.tag}`);
+  await role.setColors({ primaryColor: roleColor }, `Color changed by ${interaction.user.tag}`);
   await respond(interaction, { content: `Your role color is now \`${roleColor}\`.`, ephemeral: true });
 }
 
@@ -369,7 +369,7 @@ async function shareRole(interaction) {
       return;
     }
     await target.roles.add(role, `Shared personal booster role by ${interaction.user.tag}`);
-    await respond(interaction, { content: `Shared ${role} with ${target}. Use `/booster share` with action `remove` to revoke it.`, ephemeral: true });
+    await respond(interaction, { content: `Shared ${role} with ${target}. Use \`/booster share\` with action \`remove\` to revoke it.`, ephemeral: true });
     return;
   }
 
