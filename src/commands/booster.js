@@ -58,11 +58,24 @@ const remove = new SlashCommandSubcommandBuilder()
   .setName('delete')
   .setDescription('Delete your personal booster role');
 
+const share = new SlashCommandSubcommandBuilder()
+  .setName('share')
+  .setDescription('Share or revoke access to your personal booster role')
+  .addUserOption((option) => option.setName('member').setDescription('Member who should receive or lose the role').setRequired(true))
+  .addStringOption((option) =>
+    option
+      .setName('action')
+      .setDescription('Whether to share or remove the role')
+      .setRequired(true)
+      .addChoices({ name: 'Share', value: 'share' }, { name: 'Remove', value: 'remove' }),
+  );
+
 export const data = slash('booster', 'Set up and manage personal booster roles')
   .addSubcommandGroup(setup)
   .addSubcommand(create)
   .addSubcommand(rename)
   .addSubcommand(color)
+  .addSubcommand(share)
   .addSubcommand(remove);
 
 function normalizeColor(input) {
@@ -308,6 +321,66 @@ async function deleteRole(interaction) {
   await respond(interaction, { content: 'Your personal booster role has been deleted.', ephemeral: true });
 }
 
+async function shareRole(interaction) {
+  const settings = getBoosterSettings(interaction.guildId);
+  const action = interaction.options.getString('action');
+  if (!settings.enabled && action === 'share') {
+    await respond(interaction, { content: 'Booster-role sharing is disabled here. Ask a server admin to run `/booster setup enable`.', ephemeral: true });
+    return;
+  }
+  const member = await currentMember(interaction);
+  const record = await roleRecord(interaction);
+  const botOwner = await isBotOwner(interaction);
+  if (!(await canUseOwnRole(interaction, record, member, botOwner))) return;
+  const role = await roleForRecord(interaction.guild, record);
+  if (!role) {
+    deleteBoosterRole(interaction.guildId, interaction.user.id);
+    await respond(interaction, { content: 'Your role no longer exists. Create a new one with `/booster create`.', ephemeral: true });
+    return;
+  }
+  const botMember = await canBotManageRoles(interaction.guild);
+  if (!botMember || !role.editable) {
+    await respond(interaction, { content: 'I cannot manage that role. Check that I have **Manage Roles** and that my highest role is above it.', ephemeral: true });
+    return;
+  }
+  if (role.permissions.bitfield !== 0n) {
+    await respond(interaction, { content: 'This role has server permissions, so I cannot share it. Ask an admin to remove those permissions first.', ephemeral: true });
+    return;
+  }
+
+  const targetUser = interaction.options.getUser('member', true);
+  if (targetUser.id === interaction.user.id) {
+    await respond(interaction, { content: 'You already have your own role; choose another member to share it with.', ephemeral: true });
+    return;
+  }
+  const target = await interaction.guild.members.fetch(targetUser.id).catch(() => null);
+  if (!target) {
+    await respond(interaction, { content: 'That user is not a member of this server.', ephemeral: true });
+    return;
+  }
+  if (target.user.bot) {
+    await respond(interaction, { content: 'Booster roles can only be shared with people, not bots.', ephemeral: true });
+    return;
+  }
+
+  if (action === 'share') {
+    if (target.roles.cache.has(role.id)) {
+      await respond(interaction, { content: `${target} already has your role.`, ephemeral: true });
+      return;
+    }
+    await target.roles.add(role, `Shared personal booster role by ${interaction.user.tag}`);
+    await respond(interaction, { content: `Shared ${role} with ${target}. Use `/booster share` with action `remove` to revoke it.`, ephemeral: true });
+    return;
+  }
+
+  if (!target.roles.cache.has(role.id)) {
+    await respond(interaction, { content: `${target} does not have your role.`, ephemeral: true });
+    return;
+  }
+  await target.roles.remove(role, `Personal booster role unshared by ${interaction.user.tag}`);
+  await respond(interaction, { content: `Removed ${role} from ${target}.`, ephemeral: true });
+}
+
 export async function cleanupBoosterRole(member, reason, { preserveOwnerOverride = false } = {}) {
   const record = getBoosterRole(member.guild.id, member.id);
   if (!record || (preserveOwnerOverride && record.owner_override)) return false;
@@ -327,6 +400,7 @@ export async function execute(interaction) {
     const subcommand = interaction.options.getSubcommand();
     if (subcommand === 'create') return createRole(interaction);
     if (subcommand === 'rename' || subcommand === 'color') return editRole(interaction, subcommand);
+    if (subcommand === 'share') return shareRole(interaction);
     if (subcommand === 'delete') return deleteRole(interaction);
   });
 }

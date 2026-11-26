@@ -106,6 +106,7 @@ automation settings, filters, premium activation and an operator page for mintin
 | `/booster setup status` | Show whether the feature is enabled and how many personal roles exist |
 | `/booster create` | Create and receive a personal role; optional `name` and hex `color` |
 | `/booster rename` / `/booster color` | Customize your personal role while you boost |
+| `/booster share` | Share the role with another member or revoke their copy using the `action` option |
 | `/booster delete` | Remove your personal role |
 
 Server admins enable the feature with `/booster setup enable`. The bot needs **Manage Roles** and

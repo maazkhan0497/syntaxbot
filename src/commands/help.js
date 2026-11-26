@@ -40,6 +40,7 @@ const COMMANDS = {
     ['/booster create', 'create a personal name-and-color role'],
     ['/booster rename', 'rename your personal role'],
     ['/booster color', 'change your personal role color'],
+    ['/booster share', 'share or revoke access to your personal role'],
     ['/booster delete', 'delete your personal role'],
   ],
   privacy: [
