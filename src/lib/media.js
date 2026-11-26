@@ -1,5 +1,6 @@
-import { addImage, randomImage } from './store.js';
-import { loadImageSafe } from '../render/draw.js';
+import { addImage, randomImage, removeImage, setImageLocalPath } from './store.js';
+import { loadImageFromBuffer, loadImageSafe } from '../render/draw.js';
+import { cacheImageSoon, deleteCachedImage, ensureCached, readCachedImage } from './imagecache.js';
 import { logger } from './logger.js';
 import { channelReadable } from './permissions.js';
 
@@ -31,16 +32,54 @@ export async function loadImageOrNull(url) {
   return loadImageSafe(url);
 }
 
+const PICK_ATTEMPTS = 6;
+
+/**
+ * Load one stored image row. Prefers the local cache copy; when that is missing
+ * it tries the (possibly expired) CDN link once, caches the bytes on success,
+ * and drops the row when the link is permanently dead.
+ */
+async function loadStoredImage(guildId, row) {
+  if (row.local_path) {
+    const buffer = await readCachedImage(row.local_path);
+    const image = buffer ? await loadImageFromBuffer(buffer) : null;
+    if (image) return image;
+    // Cache file vanished or is corrupt: forget it and fall back to the URL.
+    await deleteCachedImage(row.local_path);
+    setImageLocalPath(guildId, row.url, null);
+  }
+
+  const result = await ensureCached(guildId, row.url);
+  if (result.name) {
+    const buffer = await readCachedImage(result.name);
+    const image = buffer ? await loadImageFromBuffer(buffer) : null;
+    if (image) return image;
+    await deleteCachedImage(result.name);
+    setImageLocalPath(guildId, row.url, null);
+  }
+
+  // Expired signatures and deleted attachments will never work again. Remove
+  // the row so every meme does not retry the same dead link.
+  if (result.permanent) {
+    removeImage(guildId, row.url);
+  }
+  return null;
+}
+
 /**
  * Pick a picture from images previously collected in this guild/channel.
  * Returns the loaded image plus the URL, or null when there is nothing usable.
  */
 export async function pickStoredImage(guildId, channelId = null) {
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  for (let attempt = 0; attempt < PICK_ATTEMPTS; attempt += 1) {
     const row = randomImage(guildId, attempt === 0 ? channelId : null);
     if (!row) return null;
-    const image = await loadImageOrNull(row.url);
-    if (image) return { image, url: row.url };
+    try {
+      const image = await loadStoredImage(guildId, row);
+      if (image) return { image, url: row.url };
+    } catch (error) {
+      log.warn(`stored image skipped: ${error.message}`);
+    }
   }
   return null;
 }
@@ -55,12 +94,15 @@ export async function collectChannelImages(channel, limit = 50) {
       for (const attachment of message.attachments.values()) {
         if (!isImageAttachment(attachment)) continue;
         if (attachment.size && attachment.size > 8 * 1024 * 1024) continue;
+        const url = attachmentUrl(attachment);
         addImage({
           guildId: channel.guild.id,
-          url: attachmentUrl(attachment),
+          url,
           channelId: channel.id,
           authorId: message.author?.id || '0',
         });
+        // These URLs are fresh right now; copy the bytes before they expire.
+        cacheImageSoon(channel.guild.id, url);
         collected += 1;
       }
     }

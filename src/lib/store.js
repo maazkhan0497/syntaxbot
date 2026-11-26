@@ -283,11 +283,21 @@ export function listLearnedChannels(guildId) {
  * frequent ones, which are what generation actually uses.
  */
 export function pruneMarkov(guildId, channelId, maxRows = 200_000) {
-  const total = countMarkovRows(guildId, channelId);
+  const db = getDb();
+  let total = countMarkovRows(guildId, channelId);
   if (total <= maxRows) return 0;
-  return getDb()
-    .prepare('DELETE FROM markov WHERE guild_id = ? AND channel_id = ? AND count = 1')
-    .run(guildId, channelId).changes;
+  let removed = 0;
+  // Drop the least useful transitions first, one count level at a time, so the
+  // channel actually gets back under the cap instead of only losing singletons.
+  for (let threshold = 1; threshold <= 10 && total > maxRows; threshold += 1) {
+    const result = db
+      .prepare('DELETE FROM markov WHERE guild_id = ? AND channel_id = ? AND count <= ?')
+      .run(guildId, channelId, threshold);
+    removed += result.changes;
+    total -= result.changes;
+    if (!result.changes) break;
+  }
+  return removed;
 }
 
 export function countMarkovRows(guildId, channelId) {
@@ -338,20 +348,34 @@ export function countUserMessages(guildId, authorId) {
 
 export function wipeGuild(guildId) {
   const db = getDb();
+  const files = listImageFiles(guildId);
   inTransaction(() => {
     db.prepare('DELETE FROM messages WHERE guild_id = ?').run(guildId);
     db.prepare('DELETE FROM markov WHERE guild_id = ?').run(guildId);
     db.prepare('DELETE FROM images WHERE guild_id = ?').run(guildId);
   });
+  return files;
 }
 
 export function wipeChannel(guildId, channelId) {
   const db = getDb();
+  const files = listImageFiles(guildId, channelId);
   inTransaction(() => {
     db.prepare('DELETE FROM messages WHERE guild_id = ? AND channel_id = ?').run(guildId, channelId);
     db.prepare('DELETE FROM markov WHERE guild_id = ? AND channel_id = ?').run(guildId, channelId);
     db.prepare('DELETE FROM images WHERE guild_id = ? AND channel_id = ?').run(guildId, channelId);
   });
+  return files;
+}
+
+/** Delete stored images (all channels or one) and report their cache files. */
+export function wipeImages(guildId, channelId = null) {
+  const db = getDb();
+  const files = listImageFiles(guildId, channelId);
+  const removed = channelId
+    ? db.prepare('DELETE FROM images WHERE guild_id = ? AND channel_id = ?').run(guildId, channelId).changes
+    : db.prepare('DELETE FROM images WHERE guild_id = ?').run(guildId).changes;
+  return { removed, files };
 }
 
 /** Delete one member's messages; returns the channels they were stored in. */
@@ -402,34 +426,66 @@ export function removeFilter(guildId, word) {
  * Images
  * ------------------------------------------------------------------ */
 
-export function addImage({ guildId, url, channelId, authorId }) {
+export function addImage({ guildId, url, channelId, authorId, localPath = null }) {
   getDb()
     .prepare(
-      `INSERT INTO images (guild_id, url, channel_id, author_id, created_at) VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT (guild_id, url) DO NOTHING`,
+      `INSERT INTO images (guild_id, url, channel_id, author_id, created_at, local_path)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT (guild_id, url) DO UPDATE SET local_path = COALESCE(images.local_path, excluded.local_path)`,
     )
-    .run(guildId, url, channelId, authorId, Math.floor(Date.now() / 1000));
+    .run(guildId, url, channelId, authorId, Math.floor(Date.now() / 1000), localPath);
+}
+
+/** Attach (or clear) the local cache file for an already stored image. */
+export function setImageLocalPath(guildId, url, localPath) {
+  return getDb()
+    .prepare('UPDATE images SET local_path = ? WHERE guild_id = ? AND url = ?')
+    .run(localPath, guildId, url).changes;
+}
+
+export function removeImage(guildId, url) {
+  return getDb().prepare('DELETE FROM images WHERE guild_id = ? AND url = ?').run(guildId, url).changes;
+}
+
+/** Cache file names belonging to a guild (optionally one channel). */
+export function listImageFiles(guildId, channelId = null) {
+  const rows = channelId
+    ? getDb()
+        .prepare('SELECT local_path FROM images WHERE guild_id = ? AND channel_id = ? AND local_path IS NOT NULL')
+        .all(guildId, channelId)
+    : getDb().prepare('SELECT local_path FROM images WHERE guild_id = ? AND local_path IS NOT NULL').all(guildId);
+  return rows.map((row) => row.local_path);
 }
 
 export function randomImage(guildId, channelId = null) {
   if (channelId) {
     return getDb()
-      .prepare('SELECT url FROM images WHERE guild_id = ? AND channel_id = ? ORDER BY RANDOM() LIMIT 1')
+      .prepare('SELECT url, local_path FROM images WHERE guild_id = ? AND channel_id = ? ORDER BY RANDOM() LIMIT 1')
       .get(guildId, channelId);
   }
   return getDb()
-    .prepare('SELECT url FROM images WHERE guild_id = ? ORDER BY RANDOM() LIMIT 1')
+    .prepare('SELECT url, local_path FROM images WHERE guild_id = ? ORDER BY RANDOM() LIMIT 1')
     .get(guildId);
 }
 
+/** Trim the image pool; returns the cache files that are no longer referenced. */
 export function pruneImages(guildId, keep = 3000) {
-  getDb()
+  const db = getDb();
+  const dropped = db
     .prepare(
-      `DELETE FROM images WHERE guild_id = ? AND url NOT IN (
+      `SELECT local_path FROM images
+       WHERE guild_id = ? AND local_path IS NOT NULL AND url NOT IN (
          SELECT url FROM images WHERE guild_id = ? ORDER BY created_at DESC LIMIT ?
        )`,
     )
-    .run(guildId, guildId, keep);
+    .all(guildId, guildId, keep)
+    .map((row) => row.local_path);
+  db.prepare(
+    `DELETE FROM images WHERE guild_id = ? AND url NOT IN (
+       SELECT url FROM images WHERE guild_id = ? ORDER BY created_at DESC LIMIT ?
+     )`,
+  ).run(guildId, guildId, keep);
+  return dropped;
 }
 
 /* ------------------------------------------------------------------ *

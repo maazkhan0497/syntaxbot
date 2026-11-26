@@ -15,7 +15,13 @@ function int(value, fallback) {
 }
 
 function publicUrl() {
-  const raw = (process.env.PUBLIC_URL || `http://localhost:${process.env.DASHBOARD_PORT || 3000}`).trim();
+  // RENDER_EXTERNAL_URL is set automatically by Render, so a blueprint deploy
+  // gets a correct OAuth callback URL without hand-copying the service URL.
+  const raw = (
+    process.env.PUBLIC_URL ||
+    process.env.RENDER_EXTERNAL_URL ||
+    `http://localhost:${process.env.DASHBOARD_PORT || 3000}`
+  ).trim();
   return raw.replace(/\/+$/, '');
 }
 
@@ -45,6 +51,7 @@ export const config = {
     .map((id) => id.trim())
     .filter(Boolean),
   databasePath: path.resolve(root, process.env.DATABASE_PATH || './data/syntaxbot.db'),
+  imageCachePath: path.resolve(root, process.env.IMAGE_CACHE_DIR || './data/images'),
   logLevel: process.env.LOG_LEVEL || 'info',
   colors: {
     brand: 0x5865f2,

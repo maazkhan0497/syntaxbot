@@ -17,6 +17,7 @@ import {
 import { containsFilteredWord, isLowValue, normalizeContent } from './filters.js';
 import { markDirty, learnText } from './markov.js';
 import { isImageAttachment, attachmentUrl } from './media.js';
+import { cacheImageSoon, deleteCachedImages } from './imagecache.js';
 import { logger } from './logger.js';
 
 const log = logger.child('learning');
@@ -97,12 +98,15 @@ export async function learnMessage(message) {
   for (const attachment of message.attachments.values()) {
     if (!isImageAttachment(attachment)) continue;
     if (attachment.size && attachment.size > 8 * 1024 * 1024) continue;
+    const url = attachmentUrl(attachment);
     addImage({
       guildId,
-      url: attachmentUrl(attachment),
+      url,
       channelId: message.channel.id,
       authorId: message.author.id,
     });
+    // Signed CDN links expire; keep a local copy while the link still works.
+    cacheImageSoon(guildId, url);
   }
 
   const key = `${guildId}:${message.channel.id}`;
@@ -112,7 +116,7 @@ export async function learnMessage(message) {
     insertCounters.set(key, 0);
     pruneChannelMessages(guildId, message.channel.id, 5000);
     pruneMarkov(guildId, message.channel.id);
-    if (Math.random() < 0.2) pruneImages(guildId, 3000);
+    if (Math.random() < 0.2) deleteCachedImages(pruneImages(guildId, 3000));
   }
 
   return true;

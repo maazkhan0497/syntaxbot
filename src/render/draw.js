@@ -87,6 +87,17 @@ export async function fetchImage(url, { maxBytes = 8 * 1024 * 1024 } = {}) {
   }
 }
 
+/** Decode an already-downloaded image (local cache) without hitting the network. */
+export async function loadImageFromBuffer(buffer, fallback = null) {
+  if (!buffer || !buffer.length) return fallback;
+  try {
+    return await loadImage(buffer);
+  } catch (error) {
+    log.warn('cached image could not be decoded', error.message);
+    return fallback;
+  }
+}
+
 export async function loadImageSafe(url, fallback = null) {
   try {
     return await fetchImage(url);

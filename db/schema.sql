@@ -88,6 +88,8 @@ CREATE TABLE IF NOT EXISTS images (
   channel_id TEXT NOT NULL,
   author_id  TEXT NOT NULL,
   created_at INTEGER NOT NULL,
+  -- File name of the local copy in IMAGE_CACHE_DIR. NULL until it is cached.
+  local_path TEXT,
   PRIMARY KEY (guild_id, url)
 );
 

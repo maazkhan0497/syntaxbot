@@ -245,6 +245,7 @@ All configuration is environment variables; `.env` is loaded automatically.
 | `DASHBOARD_HOST` | no | `0.0.0.0` | Bind address |
 | `ADMIN_USER_IDS` | no | — | Comma-separated Discord IDs allowed to open `/admin` |
 | `DATABASE_PATH` | no | `./data/syntaxbot.db` | SQLite file |
+| `IMAGE_CACHE_DIR` | no | `./data/images` | Local copies of collected images, so meme generation survives expiring CDN links |
 | `LOG_LEVEL` | no | `info` | `trace…error,silent` |
 | `LOG_FORMAT` | no | `text` | `json` for log shippers |
 | `AUTO_DEPLOY_COMMANDS` | no | `false` | Register slash commands on every boot |
@@ -372,7 +373,7 @@ SQLite in WAL mode; schema in [`db/schema.sql`](db/schema.sql) is applied on boo
 | `markov` | `(guild, channel, prefix, token) → count`; pruned of one-off transitions past 200k rows |
 | `filters` | Custom ignored words |
 | `stats` | Daily `learned` / `generated` / `commands` counters |
-| `images` | Image URLs collected from readable channels |
+| `images` | Image URLs collected from readable channels, plus their local cache files |
 | `premium_keys` | Minted keys with redemption state |
 | `sessions` | Dashboard sessions |
 | `meta` | Autogen last-run times, daily-event markers, notes |
@@ -394,6 +395,23 @@ docker compose logs -f
 
 `docker-compose.yml` mounts `./data` for the database so containers can be recreated freely. The
 image runs as an unprivileged user and includes a healthcheck on `/healthz`.
+
+### Render (managed)
+
+`render.yaml` deploys the Docker image as a web service with a 1 GB persistent disk mounted at
+`/app/data` (database and image cache):
+
+1. Push the repository to GitHub.
+2. In Render choose **New → Blueprint**, select the repository and apply `render.yaml`.
+3. Fill the variables marked `sync: false`: `DISCORD_TOKEN`, `DISCORD_CLIENT_ID`,
+   `DISCORD_CLIENT_SECRET`. `SESSION_SECRET` is generated; `PUBLIC_URL` is taken from Render's
+   `RENDER_EXTERNAL_URL` automatically.
+4. Add `https://<service>.onrender.com/auth/callback` as an OAuth2 redirect in the Discord
+   developer portal.
+
+A Discord gateway bot must stay online, so Render's free tier (services sleep) is not enough — use
+an always-on instance with the disk. The entrypoint fixes ownership of the mounted volume before
+dropping to the unprivileged `node` user.
 
 ### systemd
 
@@ -508,7 +526,7 @@ data/                      SQLite database (created at runtime, gitignored)
 
 ```bash
 npm run check   # parse all files
-npm run smoke   # 60 checks: schema, learning, generation, filters, premium, all renderers, command bodies,
+npm run smoke   # 64 checks: schema, learning, generation, filters, premium, all renderers, command bodies,
                 # command registry, dashboard routes
 ```
 

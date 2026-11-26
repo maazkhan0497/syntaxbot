@@ -26,8 +26,15 @@ export function openDatabase(filename = config.databasePath) {
   applySchema(db);
 
   const version = db.pragma('user_version', { simple: true });
-  if (version === 0) {
+  if (version < 1) {
     db.pragma('user_version = 1');
+  }
+  // v2: keep a local copy of collected images so expiring Discord CDN links do
+  // not break meme generation. The column check keeps this idempotent.
+  if (version < 2) {
+    const columns = db.prepare('PRAGMA table_info(images)').all().map((column) => column.name);
+    if (!columns.includes('local_path')) db.exec('ALTER TABLE images ADD COLUMN local_path TEXT');
+    db.pragma('user_version = 2');
   }
   log.info(`database ready at ${filename}`);
   return db;

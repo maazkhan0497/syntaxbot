@@ -22,7 +22,7 @@ import {
   setMeta,
 } from './store.js';
 import { limitsFor } from './premium.js';
-import { channelSendable } from './permissions.js';
+import { channelAttachFiles, channelSendable } from './permissions.js';
 import { isAllowedGuild } from './config.js';
 import { logger } from './logger.js';
 
@@ -85,6 +85,9 @@ async function sendGenerated(client, guildId, channelId) {
     lang: getGuildSettings(guildId).language,
     premiumOverride: premium,
   });
+  // A channel without Attach Files would reject the whole message; keep the
+  // text part instead of failing the automatic post.
+  if (content.files.length && !channelAttachFiles(channel)) content.files.length = 0;
   if (!content.text && !content.files.length) return false;
 
   const payload = {};

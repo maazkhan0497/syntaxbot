@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import express from 'express';
 import session from 'express-session';
-import { ChannelType } from 'discord.js';
+import { ChannelType, PermissionFlagsBits } from 'discord.js';
 import { config, assertConfig, isAllowedGuild, isPrivateMode } from '../lib/config.js';
 import { logger } from '../lib/logger.js';
 import { activeChannels, resetChannelTimer } from '../lib/autogen.js';
@@ -58,6 +58,27 @@ function botGuilds(client) {
   return new Set(
     client?.guilds?.cache ? [...client.guilds.cache.keys()].filter((id) => isAllowedGuild(id)) : [],
   );
+}
+
+/**
+ * Re-check Manage Server against the live guild, not the OAuth snapshot stored
+ * in the session at login time. Without this a removed admin keeps dashboard
+ * access for the whole 7-day session.
+ */
+async function canStillManage(client, userId, guildId) {
+  const guild = client?.guilds?.cache?.get(guildId);
+  if (!guild || !userId) return true; // bot not in the guild yet: trust the snapshot
+  if (guild.ownerId === userId) return true;
+  try {
+    const member = guild.members.cache.get(userId) || (await guild.members.fetch(userId));
+    if (!member) return false;
+    return (
+      member.permissions.has(PermissionFlagsBits.Administrator) ||
+      member.permissions.has(PermissionFlagsBits.ManageGuild)
+    );
+  } catch {
+    return false; // member left the server or cannot be fetched
+  }
 }
 
 function guildView(sessionGuild) {
@@ -181,21 +202,25 @@ export function createApp(client) {
     next();
   };
 
-  const requireGuild = (req, res, next) => {
-    if (!isAllowedGuild(req.params.guildId)) {
-      res.status(403);
-      render(res, errorPage({ ...viewBase(req), title: 'Private bot', message: 'This bot is private and only serves its own server.', status: 403 }));
-      return;
+  const requireGuild = async (req, res, next) => {
+    try {
+      if (!isAllowedGuild(req.params.guildId)) {
+        res.status(403);
+        render(res, errorPage({ ...viewBase(req), title: 'Private bot', message: 'This bot is private and only serves its own server.', status: 403 }));
+        return;
+      }
+      const guild = (req.session.guilds || []).find((entry) => entry.id === req.params.guildId);
+      if (!guild || !(await canStillManage(client, req.session.user?.id, guild.id))) {
+        res.status(403);
+        render(res, errorPage({ ...viewBase(req), title: 'No access', message: 'You do not have Manage Server on that server, or your session is out of date. Sign in again.', status: 403 }));
+        return;
+      }
+      req.guildMeta = guild;
+      req.guild = guildView(guild);
+      next();
+    } catch (error) {
+      next(error);
     }
-    const guild = (req.session.guilds || []).find((entry) => entry.id === req.params.guildId);
-    if (!guild) {
-      res.status(403);
-      render(res, errorPage({ ...viewBase(req), title: 'No access', message: 'You do not have Manage Server on that server, or your session is out of date. Sign in again.', status: 403 }));
-      return;
-    }
-    req.guildMeta = guild;
-    req.guild = guildView(guild);
-    next();
   };
 
   const requireAdmin = (req, res, next) => {

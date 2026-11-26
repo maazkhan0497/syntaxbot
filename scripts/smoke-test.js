@@ -5,12 +5,14 @@
  * every canvas renderer, the command registry and the dashboard routes.
  */
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 process.env.DATABASE_PATH = './data/smoke-test.db';
+process.env.IMAGE_CACHE_DIR = './data/smoke-test-images';
 process.env.DISCORD_CLIENT_ID = process.env.DISCORD_CLIENT_ID || '1234567890';
 process.env.DISCORD_CLIENT_SECRET = process.env.DISCORD_CLIENT_SECRET || 'smoke-secret';
 process.env.SESSION_SECRET = process.env.SESSION_SECRET || 'smoke-session-secret-value';
@@ -181,6 +183,14 @@ async function main() {
     assert.ok(!/@everyone/.test(safe));
     assert.ok(!safe.includes('<@123>'));
   });
+  check('markov pruning gets back under the cap', () => {
+    store.clearChannelMarkov('100', '205');
+    const rows = [];
+    for (let i = 0; i < 50; i += 1) rows.push([`p${i}`, `t${i}`, 1 + (i % 3)]);
+    store.addMarkovTransitions('100', '205', rows);
+    store.pruneMarkov('100', '205', 10);
+    assert.ok(store.countMarkovRows('100', '205') <= 10, `still ${store.countMarkovRows('100', '205')} rows`);
+  });
   check('wipe removes channel data only', () => {
     store.wipeChannel('100', '201');
     assert.equal(store.countMarkovRows('100', '201'), 0);
@@ -231,6 +241,64 @@ async function main() {
     assert.ok(buffer.length > 1000, `${label} image suspiciously small (${buffer.length} bytes)`);
     assert.equal(buffer.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', `${label} is not a PNG`);
   };
+
+  console.log('\nImage cache');
+  const imageCache = await import('../src/lib/imagecache.js');
+  const media = await import('../src/lib/media.js');
+  check('cache file names are deterministic and stay inside the cache dir', () => {
+    const url = 'https://cdn.discordapp.com/attachments/1/2/pic.png?ex=abc&is=def';
+    const name = imageCache.cachedFileName('100', url);
+    assert.equal(name, imageCache.cachedFileName('100', url));
+    assert.match(name, /^[a-f0-9]{40}\.png$/);
+    assert.notEqual(name, imageCache.cachedFileName('101', url));
+    assert.equal(imageCache.cachedFileName('100', '../escape.png'), path.basename(imageCache.cachedFileName('100', '../escape.png')));
+  });
+  await checkAsync('collected image survives its CDN link expiring', async () => {
+    const png = sourceCanvas.toBuffer('image/png');
+    let served = 0;
+    const server = http.createServer((req, res) => {
+      served += 1;
+      if (served === 1) {
+        res.writeHead(200, { 'content-type': 'image/png' });
+        res.end(png);
+      } else {
+        res.writeHead(404);
+        res.end();
+      }
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const url = `http://127.0.0.1:${server.address().port}/shot.png`;
+    try {
+      store.addImage({ guildId: '999', url, channelId: '998', authorId: '1' });
+      const first = await media.pickStoredImage('999', '998');
+      assert.ok(first?.image, 'first pick should download the image');
+      const row = store.randomImage('999', '998');
+      assert.ok(row.local_path, 'image should be copied to the cache');
+      const cached = await imageCache.readCachedImage(row.local_path);
+      assert.ok(cached && cached.length > 1000, 'cache file is missing');
+      const second = await media.pickStoredImage('999', '998');
+      assert.ok(second?.image, 'cached image should load after the link dies');
+    } finally {
+      imageCache.deleteCachedImages(store.wipeImages('999').files);
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+  await checkAsync('expired image link is dropped and falls back cleanly', async () => {
+    const server = http.createServer((req, res) => {
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const url = `http://127.0.0.1:${server.address().port}/gone.png`;
+    try {
+      store.addImage({ guildId: '997', url, channelId: '996', authorId: '1' });
+      assert.equal(await media.pickStoredImage('997', '996'), null);
+      assert.equal(store.randomImage('997', '996'), undefined, 'dead image row should be removed');
+    } finally {
+      store.wipeImages('997');
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
 
   const renders = [
     ['impact', () => memes.renderImpact({ image, top: 'when the bot', bottom: 'actually works' })],
@@ -445,6 +513,7 @@ async function main() {
   fs.rmSync(dbFile, { force: true });
   fs.rmSync(`${dbFile}-wal`, { force: true });
   fs.rmSync(`${dbFile}-shm`, { force: true });
+  fs.rmSync(path.join(root, 'data', 'smoke-test-images'), { recursive: true, force: true });
 
   const failed = results.filter((result) => !result.ok);
   console.log(`\n${results.length - failed.length}/${results.length} checks passed`);

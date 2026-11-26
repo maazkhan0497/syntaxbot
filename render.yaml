@@ -1,0 +1,32 @@
+# Render Blueprint: https://render.com/docs/blueprint-spec
+# Deploy with Render → New → Blueprint, pick this repository, then fill in the
+# variables marked `sync: false` in the dashboard.
+services:
+  - type: web
+    name: syntaxbot
+    runtime: docker
+    plan: starter
+    healthCheckPath: /healthz
+    disk:
+      name: syntaxbot-data
+      mountPath: /app/data
+      sizeGB: 1
+    envVars:
+      - key: DATABASE_PATH
+        value: /app/data/syntaxbot.db
+      - key: IMAGE_CACHE_DIR
+        value: /app/data/images
+      - key: DASHBOARD_HOST
+        value: 0.0.0.0
+      - key: DASHBOARD_PORT
+        value: "10000"
+      - key: ALLOWED_GUILD_IDS
+        value: "1516423038516858971"
+      - key: DISCORD_TOKEN
+        sync: false
+      - key: DISCORD_CLIENT_ID
+        sync: false
+      - key: DISCORD_CLIENT_SECRET
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true

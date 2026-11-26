@@ -1,7 +1,8 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, SlashCommandBuilder } from 'discord.js';
 import { slash, respond, langOf, safeExecute, canManageGuild } from './util.js';
-import { wipeChannel, wipeGuild, wipeUser } from '../lib/store.js';
+import { wipeChannel, wipeGuild, wipeImages, wipeUser } from '../lib/store.js';
 import { rebuildChannelChains } from '../lib/learning.js';
+import { deleteCachedImages } from '../lib/imagecache.js';
 import { markDirty } from '../lib/markov.js';
 import { corpusStats } from '../lib/store.js';
 
@@ -124,10 +125,10 @@ export async function execute(interaction) {
       }
 
       if (scope === 'guild') {
-        wipeGuild(interaction.guildId);
+        deleteCachedImages(wipeGuild(interaction.guildId));
         markDirty(interaction.guildId);
       } else if (scope === 'channel') {
-        wipeChannel(interaction.guildId, channel.id);
+        deleteCachedImages(wipeChannel(interaction.guildId, channel.id));
         markDirty(interaction.guildId, channel.id);
       } else if (scope === 'user') {
         const affected = wipeUser(interaction.guildId, user.id);
@@ -135,8 +136,8 @@ export async function execute(interaction) {
         await rebuildChannelChains(interaction.guildId, affected);
         markDirty(interaction.guildId);
       } else {
-        const { getDb } = await import('../lib/db.js');
-        const removed = getDb().prepare('DELETE FROM images WHERE guild_id = ?').run(interaction.guildId).changes;
+        const { removed, files } = wipeImages(interaction.guildId);
+        deleteCachedImages(files);
         if (!removed) {
           await confirmation.update({ content: t('noImages'), components: [] });
           return;
