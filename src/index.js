@@ -1,7 +1,7 @@
 /**
  * SyntaxBot entrypoint: Discord client + optional web dashboard.
  */
-import { Client, Events, GatewayIntentBits, Partials, ActivityType } from 'discord.js';
+import { Client, Events, GatewayIntentBits, Partials, ActivityType, PermissionsBitField } from 'discord.js';
 import { config, assertConfig, dashboardConfigIssues, isAllowedGuild, isPrivateMode } from './lib/config.js';
 import { logger } from './lib/logger.js';
 import { openDatabase, closeDatabase } from './lib/db.js';
@@ -117,6 +117,32 @@ async function main() {
   });
 
   client.on(Events.InteractionCreate, async (interaction) => {
+    if (interaction.isButton() && interaction.customId.startsWith('verify:')) {
+      const [, guildId, roleId] = interaction.customId.split(':');
+      if (!interaction.inGuild() || interaction.guildId !== guildId || interaction.message.author.id !== interaction.client.user.id) {
+        await interaction.reply({ content: 'This verification button is invalid for this server.', ephemeral: true }).catch(() => {});
+        return;
+      }
+      try {
+        const role = await interaction.guild.roles.fetch(roleId);
+        const member = await interaction.guild.members.fetch(interaction.user.id);
+        const me = interaction.guild.members.me;
+        if (!role || role.id === interaction.guildId || role.managed || !me?.permissions.has(PermissionsBitField.Flags.ManageRoles) || me.roles.highest.comparePositionTo(role) <= 0) {
+          await interaction.reply({ content: 'The verification role is no longer assignable. Please contact a server moderator.', ephemeral: true });
+          return;
+        }
+        if (member.roles.cache.has(role.id)) {
+          await interaction.reply({ content: 'You are already verified in this server.', ephemeral: true });
+          return;
+        }
+        await member.roles.add(role, 'Member completed the server verification button');
+        await interaction.reply({ content: `You are verified in this server and received **${role.name}**.`, ephemeral: true });
+      } catch (error) {
+        log.error('verification role assignment failed', error);
+        await interaction.reply({ content: 'Verification could not be completed. Please contact a server moderator.', ephemeral: true }).catch(() => {});
+      }
+      return;
+    }
     if (!interaction.isChatInputCommand()) return;
     if (!isAllowedGuild(interaction.guildId)) {
       await respond(interaction, {

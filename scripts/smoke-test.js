@@ -338,7 +338,7 @@ async function main() {
     assert.ok(commandModule.commands.size >= 29, `only ${commandModule.commands.size} commands`);
     const names = commandModule.commandPayload.map((command) => command.name);
     assert.equal(new Set(names).size, names.length, 'duplicate command names');
-    for (const name of ['generate', 'write', 'bugurt', 'dialog', 'string', 'bruge', 'impact', 'demotivator', 'rage', 'jacque', 'lobster', 'comics', 'autogen', 'interval', 'randominterval', 'event', 'config', 'read', 'language', 'prefix', 'wizard', 'filters', 'wipe', 'requestdata', 'togglementions', 'togglelinks', 'help', 'premium', 'botinfo', 'information', 'messages', 'modstats', 'embed']) {
+    for (const name of ['generate', 'write', 'bugurt', 'dialog', 'string', 'bruge', 'impact', 'demotivator', 'rage', 'jacque', 'lobster', 'comics', 'autogen', 'interval', 'randominterval', 'event', 'config', 'read', 'language', 'prefix', 'wizard', 'filters', 'wipe', 'requestdata', 'togglementions', 'togglelinks', 'help', 'premium', 'botinfo', 'information', 'messages', 'modstats', 'embed', 'verify']) {
       if (name === 'bruge') continue;
       assert.ok(names.includes(name), `missing command ${name}`);
     }

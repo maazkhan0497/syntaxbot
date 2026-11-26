@@ -48,6 +48,7 @@ const COMMANDS = {
     ['/requestdata', 'export the data stored about a member'],
   ],
   moderation: [
+    ['/verify', 'post a same-server verification role button'],
     ['/modstats view', 'moderation totals for 7 days, 14 days and all time'],
     ['/modstats record', 'record a staff moderation action for the statistics'],
     ['/embed', 'create a custom embed (Manage Messages required)'],
