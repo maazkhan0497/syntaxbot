@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import express from 'express';
 import session from 'express-session';
 import { ChannelType } from 'discord.js';
-import { config, assertConfig } from '../lib/config.js';
+import { config, assertConfig, isAllowedGuild, isPrivateMode } from '../lib/config.js';
 import { logger } from '../lib/logger.js';
 import { activeChannels, resetChannelTimer } from '../lib/autogen.js';
 import {
@@ -55,7 +55,9 @@ function takeFlash(req) {
 }
 
 function botGuilds(client) {
-  return new Set(client?.guilds?.cache ? [...client.guilds.cache.keys()] : []);
+  return new Set(
+    client?.guilds?.cache ? [...client.guilds.cache.keys()].filter((id) => isAllowedGuild(id)) : [],
+  );
 }
 
 function guildView(sessionGuild) {
@@ -180,6 +182,11 @@ export function createApp(client) {
   };
 
   const requireGuild = (req, res, next) => {
+    if (!isAllowedGuild(req.params.guildId)) {
+      res.status(403);
+      render(res, errorPage({ ...viewBase(req), title: 'Private bot', message: 'This bot is private and only serves its own server.', status: 403 }));
+      return;
+    }
     const guild = (req.session.guilds || []).find((entry) => entry.id === req.params.guildId);
     if (!guild) {
       res.status(403);
@@ -205,7 +212,7 @@ export function createApp(client) {
   });
 
   app.get('/', (req, res) => {
-    render(res, landingPage({ ...viewBase(req), stats: globalStats() }));
+    render(res, landingPage({ ...viewBase(req), stats: globalStats(), privateMode: isPrivateMode() }));
   });
 
   app.get('/auth/login', (req, res) => {
@@ -255,10 +262,12 @@ export function createApp(client) {
   });
 
   app.get('/dashboard', requireAuth, (req, res) => {
-    const guilds = (req.session.guilds || []).map((guild) => ({
-      ...guild,
-      icon: guildIconUrl(guild.id, guild.icon, 128),
-    }));
+    const guilds = (req.session.guilds || [])
+      .filter((guild) => isAllowedGuild(guild.id))
+      .map((guild) => ({
+        ...guild,
+        icon: guildIconUrl(guild.id, guild.icon, 128),
+      }));
     render(res, guildPicker({ ...viewBase(req), guilds, botGuilds: botGuilds(client) }));
   });
 

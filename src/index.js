@@ -2,7 +2,7 @@
  * SyntaxBot entrypoint: Discord client + optional web dashboard.
  */
 import { Client, Events, GatewayIntentBits, Partials, ActivityType } from 'discord.js';
-import { config, assertConfig } from './lib/config.js';
+import { config, assertConfig, isAllowedGuild, isPrivateMode } from './lib/config.js';
 import { logger } from './lib/logger.js';
 import { openDatabase, closeDatabase } from './lib/db.js';
 import { getGuildSettings, listGuilds, bumpStat } from './lib/store.js';
@@ -22,6 +22,17 @@ async function registerCommands(client) {
       const guild = await client.guilds.fetch(config.devGuildId);
       await guild.commands.set(commandPayload);
       log.info(`registered ${commandPayload.length} commands in dev guild ${guild.name}`);
+    } else if (isPrivateMode()) {
+      // Private mode: guild-scoped commands, registered only in allowed guilds.
+      for (const guildId of config.allowedGuildIds) {
+        const guild = await client.guilds.fetch(guildId).catch(() => null);
+        if (!guild) {
+          log.warn(`cannot register commands: the bot is not a member of guild ${guildId}`);
+          continue;
+        }
+        await guild.commands.set(commandPayload);
+        log.info(`registered ${commandPayload.length} commands in ${guild.name} (${guild.id})`);
+      }
     } else {
       await client.application.commands.set(commandPayload);
       log.info(`registered ${commandPayload.length} global commands`);
@@ -52,7 +63,13 @@ async function main() {
       status: 'online',
     });
 
+    if (isPrivateMode()) log.info(`private mode: only guilds ${config.allowedGuildIds.join(', ')} are served`);
     for (const guild of ready.guilds.cache.values()) {
+      if (!isAllowedGuild(guild.id)) {
+        log.warn(`leaving guild ${guild.name} (${guild.id}) — not listed in ALLOWED_GUILD_IDS`);
+        guild.leave().catch((error) => log.error(`could not leave guild ${guild.id}`, error));
+        continue;
+      }
       getGuildSettings(guild.id); // ensure a settings row exists for the dashboard
     }
     startScheduler(ready);
@@ -67,6 +84,7 @@ async function main() {
 
   client.on(Events.MessageCreate, async (message) => {
     if (!message.guild || message.author.bot || message.system) return;
+    if (!isAllowedGuild(message.guild.id)) return;
     try {
       const settings = getGuildSettings(message.guild.id);
       if (settings.prefix && message.content.startsWith(settings.prefix)) {
@@ -82,6 +100,13 @@ async function main() {
 
   client.on(Events.InteractionCreate, async (interaction) => {
     if (!interaction.isChatInputCommand()) return;
+    if (!isAllowedGuild(interaction.guildId)) {
+      await respond(interaction, {
+        content: 'This bot is private and only works inside its own server.',
+        ephemeral: true,
+      }).catch(() => {});
+      return;
+    }
     const command = commands.get(interaction.commandName);
     if (!command) return;
     try {
@@ -102,21 +127,27 @@ async function main() {
   });
 
   client.on(Events.GuildCreate, (guild) => {
+    if (!isAllowedGuild(guild.id)) {
+      log.warn(`joined ${guild.name} (${guild.id}) but it is not allowed — leaving`);
+      guild.leave().catch((error) => log.error(`could not leave guild ${guild.id}`, error));
+      return;
+    }
     log.info(`joined guild ${guild.name} (${guild.id})`);
     getGuildSettings(guild.id);
   });
 
   client.on(Events.GuildMemberAdd, async (member) => {
-    if (member.user.bot) return;
+    if (member.user.bot || !isAllowedGuild(member.guild.id)) return;
     await triggerEvent(member.guild, 'member_join').catch((error) => log.error('member_join event failed', error));
   });
 
   client.on(Events.GuildMemberRemove, async (member) => {
-    if (member.user?.bot) return;
+    if (member.user?.bot || !isAllowedGuild(member.guild.id)) return;
     await triggerEvent(member.guild, 'member_leave').catch((error) => log.error('member_leave event failed', error));
   });
 
   client.on(Events.GuildMemberUpdate, async (oldMember, newMember) => {
+    if (!isAllowedGuild(newMember.guild.id)) return;
     if (!oldMember.premiumSince && newMember.premiumSince) {
       await triggerEvent(newMember.guild, 'boost').catch((error) => log.error('boost event failed', error));
     }

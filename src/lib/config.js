@@ -37,6 +37,13 @@ export const config = {
     .split(',')
     .map((id) => id.trim())
     .filter(Boolean),
+  // Private-bot allowlist. When non-empty the bot only serves these guilds:
+  // it leaves every other guild, ignores their messages and interactions, and
+  // their dashboard pages are unreachable.
+  allowedGuildIds: (process.env.ALLOWED_GUILD_IDS || '')
+    .split(',')
+    .map((id) => id.trim())
+    .filter(Boolean),
   databasePath: path.resolve(root, process.env.DATABASE_PATH || './data/syntaxbot.db'),
   logLevel: process.env.LOG_LEVEL || 'info',
   colors: {
@@ -47,6 +54,17 @@ export const config = {
     muted: 0x2b2d31,
   },
 };
+
+/** True when the guild may use the bot. An empty allowlist means public mode. */
+export function isAllowedGuild(guildId) {
+  if (!config.allowedGuildIds.length) return true;
+  return config.allowedGuildIds.includes(String(guildId || ''));
+}
+
+/** True when ALLOWED_GUILD_IDS restricts the bot to a fixed set of servers. */
+export function isPrivateMode() {
+  return config.allowedGuildIds.length > 0;
+}
 
 export function assertConfig({ requireToken, requireOAuth }) {
   const missing = [];

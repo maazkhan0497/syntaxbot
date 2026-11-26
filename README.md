@@ -239,6 +239,7 @@ All configuration is environment variables; `.env` is loaded automatically.
 | `PUBLIC_URL` | dashboard | `http://localhost:3000` | Public origin, no trailing slash |
 | `SESSION_SECRET` | dashboard | dev placeholder | Long random string for session cookies |
 | `DISCORD_DEV_GUILD_ID` | no | — | Register commands instantly in one guild |
+| `ALLOWED_GUILD_IDS` | no | — | Personal-server lock. Comma-separated server IDs the bot may serve; empty = public |
 | `DASHBOARD_ENABLED` | no | `true` | Start the web dashboard with the bot |
 | `DASHBOARD_PORT` | no | `3000` | Listen port |
 | `DASHBOARD_HOST` | no | `0.0.0.0` | Bind address |
@@ -270,6 +271,27 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 
 Slash commands can take up to an hour to appear globally. During development set
 `DISCORD_DEV_GUILD_ID` and deploy again for instant availability.
+
+### Private (single-server) mode
+
+Set `ALLOWED_GUILD_IDS` to your server ID to make the bot personal rather than
+public:
+
+```env
+ALLOWED_GUILD_IDS=123456789012345678
+```
+
+With that set the bot
+
+- registers its slash commands as guild commands inside those servers only, so
+  no other server ever sees them;
+- leaves any other server it is added to, and ignores messages, interactions and
+  member events from servers not on the list (the scheduler skips them too);
+- rejects dashboard requests for any other server with a 403, even for users who
+  have Manage Server there.
+
+Multiple IDs are allowed (`ALLOWED_GUILD_IDS=111…,222…`). Leave it empty to run a
+normal public bot.
 
 ---
 

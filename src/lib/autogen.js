@@ -23,6 +23,7 @@ import {
 } from './store.js';
 import { limitsFor } from './premium.js';
 import { channelSendable } from './permissions.js';
+import { isAllowedGuild } from './config.js';
 import { logger } from './logger.js';
 
 const log = logger.child('autogen');
@@ -115,6 +116,7 @@ async function runDailyEvents() {
   const hour = new Date().getUTCHours();
   if (hour < 10) return;
   for (const guildRow of listGuilds()) {
+    if (!isAllowedGuild(guildRow.guild_id)) continue;
     if (!guildRow.event_types?.includes?.('daily')) continue;
     const key = `autogen:daily:${guildRow.guild_id}`;
     if (getMeta(key) === today) continue;
@@ -132,6 +134,7 @@ async function tick() {
     const now = Math.floor(Date.now() / 1000);
     await runDailyEvents();
     for (const guildRow of listGuilds()) {
+      if (!isAllowedGuild(guildRow.guild_id)) continue;
       if (!guildRow.autogen_enabled) continue;
       const premium = isPremiumGuild(guildRow.guild_id);
       const limits = limitsFor(premium);
@@ -173,6 +176,7 @@ export function stopScheduler() {
 
 /** Generate for an event; channels come from the guild's active autogen list. */
 export async function triggerEvent(guild, eventName) {
+  if (!isAllowedGuild(guild.id)) return false;
   const settings = getGuildSettings(guild.id);
   if (!settings.event_types?.includes(eventName)) return false;
   const channels = activeChannels(guild.id);
