@@ -437,10 +437,10 @@ export function getWelcomeSettings(guildId) {
   return getDb().prepare('SELECT * FROM welcome_settings WHERE guild_id=?').get(guildId) || null;
 }
 
-export function saveWelcomeSettings({ guildId, channelId, title, description }) {
-  getDb().prepare(`INSERT INTO welcome_settings (guild_id,channel_id,title,description) VALUES (?,?,?,?)
-    ON CONFLICT(guild_id) DO UPDATE SET channel_id=excluded.channel_id,title=excluded.title,description=excluded.description`)
-    .run(guildId, channelId, title, description);
+export function saveWelcomeSettings({ guildId, channelId, title, description, bannerUrl = null }) {
+  getDb().prepare(`INSERT INTO welcome_settings (guild_id,channel_id,title,description,banner_url) VALUES (?,?,?,?,?)
+    ON CONFLICT(guild_id) DO UPDATE SET channel_id=excluded.channel_id,title=excluded.title,description=excluded.description,banner_url=excluded.banner_url`)
+    .run(guildId, channelId, title, description, bannerUrl);
 }
 
 export function deleteWelcomeSettings(guildId) {

@@ -290,9 +290,11 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 5. Open the dashboard, sign in with Discord, pick the server.
 
 For a same-server role gate, run `/verify role:@Verified channel:#verify`. Set the welcome embed with
-`/welcome setup channel:#welcome`; its optional `title` and `message` accept `{user}`, `{server}`,
-`{memberCount}`, `{accountAge}`, and `{joinedAt}` placeholders. Use `/welcome test` for a private
-preview and `/welcome disable` to stop automatic posts.
+`/welcome setup channel:#welcome`; it includes member count, invite attribution when identifiable,
+account age, join time, and the member avatar. Optional `title` and `message` accept `{user}`, `{server}`,
+`{memberCount}`, `{accountAge}`, `{joinedAt}`, and `{invitedBy}`; `banner` accepts an HTTPS image URL.
+Invite attribution requires the bot to have Manage Server permission and is shown as Unknown when
+Discord cannot identify one. Use `/welcome test` for a private preview and `/welcome disable` to stop posts.
 
 Slash commands can take up to an hour to appear globally. During development set
 `DISCORD_DEV_GUILD_ID` and deploy again for instant availability.

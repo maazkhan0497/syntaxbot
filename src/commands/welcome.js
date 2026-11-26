@@ -3,32 +3,45 @@ import { slash, respond, safeExecute } from './util.js';
 import { deleteWelcomeSettings, getWelcomeSettings, saveWelcomeSettings } from '../lib/store.js';
 
 const DEFAULT_TITLE = 'Welcome to {server}!';
-const DEFAULT_DESCRIPTION = 'Hello {user}, welcome to **{server}**! We now have **{memberCount}** members.\n\nAccount age: {accountAge}\nJoined: {joinedAt}\n\nWe hope you enjoy your time here!';
+const DEFAULT_DESCRIPTION = 'Hello {user}, welcome to **{server}**! We hope you enjoy your time here!';
 
 export const data = slash('welcome', 'Set up a welcome embed for new members')
   .addSubcommand((s) => s.setName('setup').setDescription('Post a welcome embed for every new member')
     .addChannelOption((o) => o.setName('channel').setDescription('Channel for welcome messages').setRequired(true).addChannelTypes(ChannelType.GuildText))
     .addStringOption((o) => o.setName('title').setDescription('Supports {server} and {user}').setMaxLength(256))
-    .addStringOption((o) => o.setName('message').setDescription('Supports {user}, {server}, {memberCount}, {accountAge}, {joinedAt}').setMaxLength(3500)))
+    .addStringOption((o) => o.setName('message').setDescription('Supports {user}, {server}, {memberCount}, {accountAge}, {joinedAt}, {invitedBy}').setMaxLength(3500))
+    .addStringOption((o) => o.setName('banner').setDescription('Optional HTTPS banner image URL').setMaxLength(500)))
   .addSubcommand((s) => s.setName('test').setDescription('Preview your saved welcome embed privately'))
   .addSubcommand((s) => s.setName('disable').setDescription('Stop automatic welcome embeds'));
 
-export function renderWelcomeEmbed(member, settings, timestamp = Date.now()) {
+export function renderWelcomeEmbed(member, settings, timestamp = Date.now(), inviter = null) {
   const ageDays = Math.max(0, Math.floor((timestamp - member.user.createdTimestamp) / 86400000));
-  const age = ageDays >= 365 ? `${Math.floor(ageDays / 365)} years` : ageDays >= 30 ? `${Math.floor(ageDays / 30)} months` : `${ageDays} days`;
+  const years = Math.floor(ageDays / 365);
+  const months = Math.floor((ageDays % 365) / 30);
+  const age = years ? `${years} year${years === 1 ? '' : 's'}${months ? `, ${months} month${months === 1 ? '' : 's'}` : ''}`
+    : ageDays >= 30 ? `${months} month${months === 1 ? '' : 's'}` : `${ageDays} day${ageDays === 1 ? '' : 's'}`;
   const joined = member.joinedTimestamp || timestamp;
   const replace = (text) => text
     .replaceAll('{user}', `<@${member.id}>`)
     .replaceAll('{server}', member.guild.name)
     .replaceAll('{memberCount}', String(member.guild.memberCount))
     .replaceAll('{accountAge}', age)
-    .replaceAll('{joinedAt}', `<t:${Math.floor(joined / 1000)}:R>`);
-  return new EmbedBuilder()
+    .replaceAll('{joinedAt}', `<t:${Math.floor(joined / 1000)}:R> · <t:${Math.floor(joined / 1000)}:f>`)
+    .replaceAll('{invitedBy}', inviter ? `<@${inviter.id}>` : 'Unknown');
+  const builder = new EmbedBuilder()
     .setColor(0x5865f2)
     .setTitle(replace(settings.title).slice(0, 256))
     .setDescription(replace(settings.description).slice(0, 4096))
     .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
+    .addFields(
+      { name: '📊 Members', value: `We now have **${member.guild.memberCount}** members`, inline: false },
+      { name: '🎟️ Invited by', value: inviter ? `<@${inviter.id}>` : 'Unknown', inline: true },
+      { name: '🟢 Account age', value: age, inline: true },
+      { name: '⏱️ Joined at', value: `<t:${Math.floor(joined / 1000)}:R>\n<t:${Math.floor(joined / 1000)}:f>`, inline: false },
+    )
     .setFooter({ text: `${member.guild.name} · ${new Date(timestamp).toISOString()}` });
+  if (settings.banner_url) builder.setImage(settings.banner_url);
+  return builder;
 }
 
 export async function execute(interaction) {
@@ -46,7 +59,7 @@ export async function execute(interaction) {
       if (!settings) {
         await respond(interaction, { content: 'Set up welcome embeds first with `/welcome setup`.', ephemeral: true }); return;
       }
-      await respond(interaction, { content: `Private preview of the welcome embed configured for <#${settings.channel_id}>:`, embeds: [renderWelcomeEmbed(interaction.member, settings)], ephemeral: true });
+      await respond(interaction, { content: `Private preview for <#${settings.channel_id}>. Invite attribution is **Unknown** in a test preview; real joins use tracked invite usage when Discord makes it identifiable.`, embeds: [renderWelcomeEmbed(interaction.member, settings)], ephemeral: true });
       return;
     }
     const channel = interaction.options.getChannel('channel', true);
@@ -57,7 +70,12 @@ export async function execute(interaction) {
     }
     const title = interaction.options.getString('title') || DEFAULT_TITLE;
     const description = interaction.options.getString('message') || DEFAULT_DESCRIPTION;
-    saveWelcomeSettings({ guildId: interaction.guildId, channelId: channel.id, title, description });
-    await respond(interaction, { content: `Welcome embeds will be posted in ${channel}. Placeholders: {user}, {server}, {memberCount}, {accountAge}, {joinedAt}.`, ephemeral: true });
+    const bannerUrl = interaction.options.getString('banner');
+    if (bannerUrl) {
+      try { if (new URL(bannerUrl).protocol !== 'https:') throw new Error('https required'); }
+      catch { await respond(interaction, { content: 'Banner must be a valid HTTPS image URL.', ephemeral: true }); return; }
+    }
+    saveWelcomeSettings({ guildId: interaction.guildId, channelId: channel.id, title, description, bannerUrl });
+    await respond(interaction, { content: `Welcome embeds will be posted in ${channel}. They include member count, inviter when identifiable, account age, join time, and avatar${bannerUrl ? ' plus the banner image' : ''}. Placeholders: {user}, {server}, {memberCount}, {accountAge}, {joinedAt}, {invitedBy}.`, ephemeral: true });
   });
 }

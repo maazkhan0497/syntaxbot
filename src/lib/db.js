@@ -40,6 +40,15 @@ export function openDatabase(filename = config.databasePath) {
   if (version < 3) {
     db.pragma('user_version = 3');
   }
+  // v4: optional banner image for configurable welcome embeds.
+  if (version < 4) {
+    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='welcome_settings'").all();
+    if (tables.length) {
+      const columns = db.prepare('PRAGMA table_info(welcome_settings)').all().map((column) => column.name);
+      if (!columns.includes('banner_url')) db.exec('ALTER TABLE welcome_settings ADD COLUMN banner_url TEXT');
+    }
+    db.pragma('user_version = 4');
+  }
   log.info(`database ready at ${filename}`);
   return db;
 }

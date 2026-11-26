@@ -130,6 +130,26 @@ async function main() {
     const json = rendered.toJSON();
     assert.equal(json.title, 'Hi <@300> at Smoke Guild');
     assert.match(json.description, /12 · 2 years · <t:/);
+    assert.equal(json.fields.length, 4);
+    assert.match(json.fields[0].value, /12/);
+    assert.equal(json.fields[1].value, 'Unknown');
+    assert.match(json.fields[2].value, /2 years/);
+    assert.match(json.fields[3].value, /<t:/);
+  });
+
+  await checkAsync('invite attribution identifies one changed invite and rejects ambiguity', async () => {
+    const { refreshInviteSnapshot, identifyInviter } = await import('../src/lib/invites.js');
+    let entries = [['one', { code: 'one', uses: 2, inviter: { id: 'inviter-1' } }], ['two', { code: 'two', uses: 4, inviter: { id: 'inviter-2' } }]];
+    const guild = {
+      id: 'invite-test',
+      invites: { fetch: async () => new Map(entries) },
+      client: { users: { fetch: async (id) => ({ id }) } },
+    };
+    assert.equal(await refreshInviteSnapshot(guild), true);
+    entries = [['one', { code: 'one', uses: 3, inviter: { id: 'inviter-1' } }], ['two', { code: 'two', uses: 4, inviter: { id: 'inviter-2' } }]];
+    assert.deepEqual(await identifyInviter(guild), { id: 'inviter-1' });
+    entries = [['one', { code: 'one', uses: 4, inviter: { id: 'inviter-1' } }], ['two', { code: 'two', uses: 5, inviter: { id: 'inviter-2' } }]];
+    assert.equal(await identifyInviter(guild), null);
   });
 
   check('message counts aggregate by day and member', () => {

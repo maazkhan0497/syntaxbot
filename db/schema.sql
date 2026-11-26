@@ -106,7 +106,8 @@ CREATE TABLE IF NOT EXISTS welcome_settings (
   guild_id TEXT PRIMARY KEY,
   channel_id TEXT NOT NULL,
   title TEXT NOT NULL DEFAULT 'Welcome to {server}!',
-  description TEXT NOT NULL DEFAULT 'Hello {user}, welcome to **{server}**! We now have **{memberCount}** members.\n\nAccount age: {accountAge}\nJoined: {joinedAt}\n\nWe hope you enjoy your time here!'
+  description TEXT NOT NULL DEFAULT 'Hello {user}, welcome to **{server}**! We hope you enjoy your time here!',
+  banner_url TEXT
 );
 
 -- Images collected from channels that allow reading, used as meme material.

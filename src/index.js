@@ -12,6 +12,7 @@ import { commands, commandPayload } from './commands/index.js';
 import { handleLegacyCommand } from './commands/legacy.js';
 import { cleanupBoosterRole } from './commands/booster.js';
 import { renderWelcomeEmbed } from './commands/welcome.js';
+import { identifyInviter, noteInviteCreated, noteInviteDeleted, refreshInviteSnapshot } from './lib/invites.js';
 import { langOf, respond } from './commands/util.js';
 
 const log = logger.child('bot');
@@ -56,6 +57,7 @@ async function main() {
       GatewayIntentBits.GuildMessages,
       GatewayIntentBits.MessageContent,
       GatewayIntentBits.GuildMembers,
+      GatewayIntentBits.GuildInvites,
     ],
     partials: [Partials.Channel, Partials.Message],
   });
@@ -75,6 +77,7 @@ async function main() {
         continue;
       }
       getGuildSettings(guild.id); // ensure a settings row exists for the dashboard
+      await refreshInviteSnapshot(guild);
     }
     startScheduler(ready);
     await registerCommands(ready);
@@ -189,7 +192,8 @@ async function main() {
         const channel = await member.guild.channels.fetch(settings.channel_id).catch(() => null);
         if (channel?.isTextBased()) {
           const now = Date.now();
-          await channel.send({ embeds: [renderWelcomeEmbed(member, settings, now)], allowedMentions: { users: [member.id], parse: [] } });
+          const inviter = await identifyInviter(member.guild);
+          await channel.send({ embeds: [renderWelcomeEmbed(member, settings, now, inviter)], allowedMentions: { users: [member.id], parse: [] } });
         }
       }
     } catch (error) {
@@ -197,6 +201,9 @@ async function main() {
     }
     await triggerEvent(member.guild, 'member_join').catch((error) => log.error('member_join event failed', error));
   });
+
+  client.on(Events.InviteCreate, noteInviteCreated);
+  client.on(Events.InviteDelete, noteInviteDeleted);
 
   client.on(Events.GuildMemberRemove, async (member) => {
     if (member.user?.bot || !isAllowedGuild(member.guild.id)) return;
