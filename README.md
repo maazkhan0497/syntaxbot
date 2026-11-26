@@ -413,6 +413,20 @@ A Discord gateway bot must stay online, so Render's free tier (services sleep) i
 an always-on instance with the disk. The entrypoint fixes ownership of the mounted volume before
 dropping to the unprivileged `node` user.
 
+### Railway (managed worker)
+
+`railway.json` builds the included Dockerfile as a continuously running worker. In Railway, create a
+project from the private GitHub repository, then configure:
+
+1. Add a persistent volume mounted at `/app/data`.
+2. Set `DISCORD_TOKEN` to the bot token and `ALLOWED_GUILD_IDS` to the private server ID.
+3. Set `DASHBOARD_ENABLED=false` unless you have configured Discord OAuth for the dashboard.
+4. Set `DATABASE_PATH=/app/data/syntaxbot.db` and `IMAGE_CACHE_DIR=/app/data/images` so SQLite
+   data and collected images survive restarts and redeploys.
+5. Deploy the service and check its logs for `ready`.
+
+The dashboard is optional; this worker does not need a public domain or an exposed HTTP port.
+
 ### systemd
 
 ```bash
