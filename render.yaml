@@ -18,8 +18,6 @@ services:
         value: /app/data/images
       - key: DASHBOARD_HOST
         value: 0.0.0.0
-      - key: DASHBOARD_PORT
-        value: "10000"
       - key: ALLOWED_GUILD_IDS
         value: "1516423038516858971"
       - key: DISCORD_TOKEN

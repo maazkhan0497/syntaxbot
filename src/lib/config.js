@@ -14,13 +14,18 @@ function int(value, fallback) {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
+// Managed hosts (Render, Railway, Fly) assign the HTTP port through PORT.
+function dashboardPort() {
+  return int(process.env.DASHBOARD_PORT || process.env.PORT, 3000);
+}
+
 function publicUrl() {
   // RENDER_EXTERNAL_URL is set automatically by Render, so a blueprint deploy
   // gets a correct OAuth callback URL without hand-copying the service URL.
   const raw = (
     process.env.PUBLIC_URL ||
     process.env.RENDER_EXTERNAL_URL ||
-    `http://localhost:${process.env.DASHBOARD_PORT || 3000}`
+    `http://localhost:${dashboardPort()}`
   ).trim();
   return raw.replace(/\/+$/, '');
 }
@@ -35,7 +40,7 @@ export const config = {
   sessionSecret: process.env.SESSION_SECRET || 'insecure-development-secret-change-me',
   dashboard: {
     enabled: bool(process.env.DASHBOARD_ENABLED, true),
-    port: int(process.env.DASHBOARD_PORT, 3000),
+    port: dashboardPort(),
     host: process.env.DASHBOARD_HOST || '0.0.0.0',
     trustProxy: bool(process.env.TRUST_PROXY, false),
   },
