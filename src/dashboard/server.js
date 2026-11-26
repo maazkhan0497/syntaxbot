@@ -375,6 +375,13 @@ export function createApp(client) {
       flash(req, 'error', 'Invalid channel id.');
       return res.redirect(`/dashboard/${guildId}/channels`);
     }
+    // Only channels that really live in this guild may be configured, so a
+    // crafted form cannot create settings rows for another server's channel.
+    const knownChannels = textChannels(client, guildId);
+    if (knownChannels.length && !knownChannels.some((channel) => channel.id === channelId)) {
+      flash(req, 'error', 'That channel does not belong to this server.');
+      return res.redirect(`/dashboard/${guildId}/channels`);
+    }
     const premium = isPremiumGuild(guildId);
     const limits = limitsFor(premium);
     const autogenEnabled = bool(req.body.autogen_enabled);

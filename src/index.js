@@ -23,7 +23,9 @@ async function registerCommands(client) {
       await guild.commands.set(commandPayload);
       log.info(`registered ${commandPayload.length} commands in dev guild ${guild.name}`);
     } else if (isPrivateMode()) {
-      // Private mode: guild-scoped commands, registered only in allowed guilds.
+      // Private mode: guild-scoped commands only. Clear any global commands left
+      // over from a public run so they never show up in other servers.
+      await client.application.commands.set([]).catch((error) => log.warn('could not clear global commands', error.message));
       for (const guildId of config.allowedGuildIds) {
         const guild = await client.guilds.fetch(guildId).catch(() => null);
         if (!guild) {

@@ -2,7 +2,9 @@ import { ChannelType } from 'discord.js';
 import {
   addImage,
   bumpStat,
+  clearChannelMarkov,
   countMarkovRows,
+  listChannelMessageContents,
   effectiveChannelConfig,
   getGuildSettings,
   insertMessage,
@@ -59,8 +61,16 @@ export async function learnMessage(message) {
   const raw = message.content.trim();
   if (raw.length < LEARN_MIN_LENGTH) return false;
 
-  // Commands are never learned (ours or other bots').
-  if (raw.startsWith(settings.prefix) || raw.startsWith('/') || raw.startsWith('!') || raw.startsWith('.')) return false;
+  // Commands are never learned (ours or other bots'). An empty custom prefix
+  // must not match every message, so only test it when one is configured.
+  if (
+    (settings.prefix && raw.startsWith(settings.prefix)) ||
+    raw.startsWith('/') ||
+    raw.startsWith('!') ||
+    raw.startsWith('.')
+  ) {
+    return false;
+  }
 
   const text = normalizeContent(raw, { keepLinks: false });
   if (!text || text.length < LEARN_MIN_LENGTH) return false;
@@ -69,7 +79,7 @@ export async function learnMessage(message) {
   // Pure mention replies with no content are already stripped to empty, double check.
   if (!/[\p{L}\p{N}]/u.test(text)) return false;
 
-  insertMessage({
+  const inserted = insertMessage({
     id: message.id,
     guildId,
     channelId: message.channel.id,
@@ -77,6 +87,9 @@ export async function learnMessage(message) {
     content: text,
     createdAt: Math.floor(message.createdTimestamp / 1000),
   });
+  // Already learned (re-run backfill, duplicate gateway event): adding the same
+  // transitions again would skew the chain and inflate the stats.
+  if (!inserted) return false;
   learnText(guildId, message.channel.id, text);
   bumpStat(guildId, 'learned');
 
@@ -122,6 +135,23 @@ export function disableChannel(channel) {
 export function corpusIsEmpty(guildId, channelId) {
   if (channelId) return countMarkovRows(guildId, channelId) === 0;
   return false;
+}
+
+/**
+ * Rebuild channel chains from the messages that are still stored. Markov counts
+ * are per channel and not per author, so deleting one member's messages means
+ * replaying what remains — otherwise their words stay in generated output.
+ */
+export async function rebuildChannelChains(guildId, channelIds) {
+  let replayed = 0;
+  for (const channelId of channelIds || []) {
+    const rows = listChannelMessageContents(guildId, channelId);
+    clearChannelMarkov(guildId, channelId);
+    for (const row of rows) learnText(guildId, channelId, row.content);
+    markDirty(guildId, channelId);
+    replayed += rows.length;
+  }
+  return replayed;
 }
 
 /** Backfill recent messages when an admin asks the bot to start reading. */

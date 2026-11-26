@@ -1,5 +1,5 @@
 import { AttachmentBuilder } from 'discord.js';
-import { slash, respond, langOf, safeExecute } from './util.js';
+import { slash, respond, langOf, safeExecute, canManageGuild } from './util.js';
 import { countUserMessages, getGuildSettings, getUserMessages, corpusStats } from '../lib/store.js';
 
 const messages = {
@@ -7,11 +7,13 @@ const messages = {
     none: 'I have no stored messages for {user}.',
     sent: 'Here is the data I store about {user} on this server. It stays ephemeral — only you can see it.',
     guildOnly: 'Data is stored per server, so this command only works inside a server.',
+    otherUser: 'You can only download your own data. Server managers can export another member’s data.',
   },
   ru: {
     none: 'У меня нет сохранённых сообщений для {user}.',
     sent: 'Данные, которые я храню о {user} на этом сервере. Сообщение видно только вам.',
     guildOnly: 'Данные хранятся по серверам, команда работает только на сервере.',
+    otherUser: 'Скачать можно только свои данные. Выгрузка данных другого участника — для управляющих сервером.',
   },
 };
 
@@ -26,6 +28,11 @@ export async function execute(interaction) {
     interaction,
     async () => {
       const target = interaction.options.getUser('user') || interaction.user;
+      // Privacy: members may export their own data, managers may export anyone's.
+      if (target.id !== interaction.user.id && !canManageGuild(interaction)) {
+        await respond(interaction, { content: t('otherUser'), ephemeral: true });
+        return;
+      }
       const total = countUserMessages(interaction.guildId, target.id);
       if (!total) {
         await respond(interaction, { content: t('none', { user: `<@${target.id}>` }), ephemeral: true });

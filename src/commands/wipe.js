@@ -1,6 +1,7 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, SlashCommandBuilder } from 'discord.js';
 import { slash, respond, langOf, safeExecute, canManageGuild } from './util.js';
 import { wipeChannel, wipeGuild, wipeUser } from '../lib/store.js';
+import { rebuildChannelChains } from '../lib/learning.js';
 import { markDirty } from '../lib/markov.js';
 import { corpusStats } from '../lib/store.js';
 
@@ -129,7 +130,9 @@ export async function execute(interaction) {
         wipeChannel(interaction.guildId, channel.id);
         markDirty(interaction.guildId, channel.id);
       } else if (scope === 'user') {
-        wipeUser(interaction.guildId, user.id);
+        const affected = wipeUser(interaction.guildId, user.id);
+        // Replay the remaining messages so their words leave the chains too.
+        await rebuildChannelChains(interaction.guildId, affected);
         markDirty(interaction.guildId);
       } else {
         const { getDb } = await import('../lib/db.js');

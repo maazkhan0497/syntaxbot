@@ -223,14 +223,19 @@ export function listPremiumKeys(limit = 50) {
  * Message corpus + Markov chain
  * ------------------------------------------------------------------ */
 
+/**
+ * Store one message. Returns the number of rows written: 0 means the message was
+ * already known, and callers must not learn from it a second time (otherwise a
+ * repeated backfill doubles every transition count).
+ */
 export function insertMessage({ id, guildId, channelId, authorId, content, createdAt }) {
-  getDb()
+  return getDb()
     .prepare(
       `INSERT INTO messages (id, guild_id, channel_id, author_id, content, created_at)
        VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT (id) DO NOTHING`,
     )
-    .run(id, guildId, channelId, authorId, content, createdAt);
+    .run(id, guildId, channelId, authorId, content, createdAt).changes;
 }
 
 export function pruneChannelMessages(guildId, channelId, keep = 5000) {
@@ -349,11 +354,28 @@ export function wipeChannel(guildId, channelId) {
   });
 }
 
+/** Delete one member's messages; returns the channels they were stored in. */
 export function wipeUser(guildId, authorId) {
   const db = getDb();
+  const channels = db
+    .prepare('SELECT DISTINCT channel_id FROM messages WHERE guild_id = ? AND author_id = ?')
+    .all(guildId, authorId)
+    .map((row) => row.channel_id);
   inTransaction(() => {
     db.prepare('DELETE FROM messages WHERE guild_id = ? AND author_id = ?').run(guildId, authorId);
   });
+  return channels;
+}
+
+/** Every stored message body for one channel, oldest first (chain rebuilds). */
+export function listChannelMessageContents(guildId, channelId) {
+  return getDb()
+    .prepare('SELECT content FROM messages WHERE guild_id = ? AND channel_id = ? ORDER BY created_at')
+    .all(guildId, channelId);
+}
+
+export function clearChannelMarkov(guildId, channelId) {
+  getDb().prepare('DELETE FROM markov WHERE guild_id = ? AND channel_id = ?').run(guildId, channelId);
 }
 
 /* ------------------------------------------------------------------ *

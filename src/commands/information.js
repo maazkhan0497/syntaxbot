@@ -18,7 +18,10 @@ export async function execute(interaction) {
       const premium = isPremiumGuild(guildId);
       const limits = limitsFor(premium);
       const daily = guildStats(guildId, 7);
-      const today = daily[daily.length - 1];
+      // guildStats is ascending by day; the last row may be an older day when
+      // nothing happened today, so look today up explicitly.
+      const todayKey = new Date().toISOString().slice(0, 10);
+      const today = daily.find((row) => row.day === todayKey);
 
       const fields = [
         { name: 'Stored messages', value: `${stats.messages.toLocaleString('en-US')}`, inline: true },

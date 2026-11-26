@@ -159,8 +159,7 @@ export async function execute(interaction) {
         const key = interaction.options.getString('key', true);
         const value = interaction.options.getBoolean('value', true);
         if (key === 'default') {
-          updateGuildSettings(interaction.guildId, {});
-          // Clear the override by setting all fields to NULL.
+          // Drop the row so every field inherits from the guild again.
           const { getDb } = await import('../lib/db.js');
           getDb().prepare('DELETE FROM channels WHERE guild_id = ? AND channel_id = ?').run(interaction.guildId, channel.id);
           await respond(interaction, { content: `Channel override removed for <#${channel.id}>.`, ephemeral: true });
