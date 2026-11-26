@@ -239,7 +239,7 @@ All configuration is environment variables; `.env` is loaded automatically.
 | `PUBLIC_URL` | dashboard | `http://localhost:3000` | Public origin, no trailing slash |
 | `SESSION_SECRET` | dashboard | dev placeholder | Long random string for session cookies |
 | `DISCORD_DEV_GUILD_ID` | no | — | Register commands instantly in one guild |
-| `ALLOWED_GUILD_IDS` | no | — | Personal-server lock. Comma-separated server IDs the bot may serve; empty = public |
+| `ALLOWED_GUILD_IDS` | no | `1516423038516858971` | Personal-server lock. Comma-separated server IDs the bot may serve; empty = public |
 | `DASHBOARD_ENABLED` | no | `true` | Start the web dashboard with the bot |
 | `DASHBOARD_PORT` | no | `3000` | Listen port |
 | `DASHBOARD_HOST` | no | `0.0.0.0` | Bind address |
@@ -278,8 +278,11 @@ Set `ALLOWED_GUILD_IDS` to your server ID to make the bot personal rather than
 public:
 
 ```env
-ALLOWED_GUILD_IDS=123456789012345678
+ALLOWED_GUILD_IDS=1516423038516858971
 ```
+
+This repository ships preset to its owner's server; replace the ID or leave the
+variable empty to serve a different server, or any server.
 
 With that set the bot
 
