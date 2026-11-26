@@ -2,7 +2,7 @@
  * SyntaxBot entrypoint: Discord client + optional web dashboard.
  */
 import { Client, Events, GatewayIntentBits, Partials, ActivityType } from 'discord.js';
-import { config, assertConfig, isAllowedGuild, isPrivateMode } from './lib/config.js';
+import { config, assertConfig, dashboardConfigIssues, isAllowedGuild, isPrivateMode } from './lib/config.js';
 import { logger } from './lib/logger.js';
 import { openDatabase, closeDatabase } from './lib/db.js';
 import { getGuildSettings, listGuilds, bumpStat } from './lib/store.js';
@@ -78,8 +78,16 @@ async function main() {
     await registerCommands(ready);
 
     if (config.dashboard.enabled) {
-      const { startDashboard } = await import('./dashboard/server.js');
-      startDashboard(ready).catch((error) => log.error('dashboard failed to start', error));
+      const missing = dashboardConfigIssues();
+      if (missing.length) {
+        log.warn(
+          `dashboard skipped — missing ${missing.join(', ')}. ` +
+            'The bot keeps running without it; add the values to .env (or set DASHBOARD_ENABLED=false) and restart to enable the web dashboard.',
+        );
+      } else {
+        const { startDashboard } = await import('./dashboard/server.js');
+        startDashboard(ready).catch((error) => log.error('dashboard failed to start', error));
+      }
     }
     log.info(`ready in ${Date.now() - startedAt} ms`);
   });

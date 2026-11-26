@@ -78,16 +78,27 @@ export function isPrivateMode() {
   return config.allowedGuildIds.length > 0;
 }
 
+/**
+ * Settings the web dashboard needs on top of the bot token. The bot itself
+ * runs without them; only the OAuth login does. Returns an empty array when
+ * the dashboard is fully configured.
+ */
+export function dashboardConfigIssues() {
+  const missing = [];
+  if (!config.clientSecret) missing.push('DISCORD_CLIENT_SECRET');
+  if (!config.clientId) missing.push('DISCORD_CLIENT_ID');
+  if (!config.publicUrl) missing.push('PUBLIC_URL');
+  if (config.sessionSecret === 'insecure-development-secret-change-me') {
+    missing.push('SESSION_SECRET (set a long random value)');
+  }
+  return missing;
+}
+
 export function assertConfig({ requireToken, requireOAuth }) {
   const missing = [];
   if (requireToken && !config.token) missing.push('DISCORD_TOKEN');
   if (requireToken && !config.clientId) missing.push('DISCORD_CLIENT_ID');
-  if (requireOAuth && !config.clientSecret) missing.push('DISCORD_CLIENT_SECRET');
-  if (requireOAuth && !config.clientId) missing.push('DISCORD_CLIENT_ID');
-  if (requireOAuth && !config.publicUrl) missing.push('PUBLIC_URL');
-  if (requireOAuth && config.sessionSecret === 'insecure-development-secret-change-me') {
-    missing.push('SESSION_SECRET (set a long random value)');
-  }
+  if (requireOAuth) missing.push(...dashboardConfigIssues());
   if (missing.length) {
     throw new Error(
       `Missing required configuration: ${missing.join(', ')}. Copy .env.example to .env and fill it in.`,
