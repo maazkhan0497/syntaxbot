@@ -1,0 +1,332 @@
+import {
+  PermissionFlagsBits,
+  SlashCommandSubcommandBuilder,
+  SlashCommandSubcommandGroupBuilder,
+} from 'discord.js';
+import { config } from '../lib/config.js';
+import { logger } from '../lib/logger.js';
+import {
+  countBoosterRoles,
+  deleteBoosterRole,
+  getBoosterRole,
+  getBoosterSettings,
+  saveBoosterRole,
+  updateBoosterSettings,
+} from '../lib/store.js';
+import { canManageGuild, respond, safeExecute, slash } from './util.js';
+
+const log = logger.child('booster');
+const DEFAULT_COLOR = '#5865F2';
+
+const enable = new SlashCommandSubcommandBuilder()
+  .setName('enable')
+  .setDescription('Enable personal roles for server boosters')
+  .addStringOption((option) => option.setName('default_color').setDescription('Default hex color, for example #5865F2').setMaxLength(7));
+
+const disable = new SlashCommandSubcommandBuilder()
+  .setName('disable')
+  .setDescription('Disable new booster role creation and editing');
+
+const setupStatus = new SlashCommandSubcommandBuilder()
+  .setName('status')
+  .setDescription('Show the booster role setup status');
+
+const setup = new SlashCommandSubcommandGroupBuilder()
+  .setName('setup')
+  .setDescription('Configure booster roles for this server')
+  .addSubcommand(enable)
+  .addSubcommand(disable)
+  .addSubcommand(setupStatus);
+
+const create = new SlashCommandSubcommandBuilder()
+  .setName('create')
+  .setDescription('Create your personal booster role')
+  .addStringOption((option) => option.setName('name').setDescription('Role name (optional)').setMaxLength(60))
+  .addStringOption((option) => option.setName('color').setDescription('Hex color, for example #FF8844').setMaxLength(7));
+
+const rename = new SlashCommandSubcommandBuilder()
+  .setName('rename')
+  .setDescription('Rename your personal booster role')
+  .addStringOption((option) => option.setName('name').setDescription('New role name').setRequired(true).setMaxLength(60));
+
+const color = new SlashCommandSubcommandBuilder()
+  .setName('color')
+  .setDescription('Change your personal booster role color')
+  .addStringOption((option) => option.setName('color').setDescription('Hex color, for example #FF8844').setRequired(true).setMaxLength(7));
+
+const remove = new SlashCommandSubcommandBuilder()
+  .setName('delete')
+  .setDescription('Delete your personal booster role');
+
+export const data = slash('booster', 'Set up and manage personal booster roles')
+  .addSubcommandGroup(setup)
+  .addSubcommand(create)
+  .addSubcommand(rename)
+  .addSubcommand(color)
+  .addSubcommand(remove);
+
+function normalizeColor(input) {
+  const match = /^#?([0-9a-f]{6})$/i.exec(String(input || '').trim());
+  return match ? `#${match[1].toUpperCase()}` : null;
+}
+
+function safeRoleName(input) {
+  const name = String(input || '')
+    .trim()
+    .replace(/@(everyone|here)/gi, '@\u200b$1');
+  if (name.length < 2 || name.length > 100) return null;
+  return name;
+}
+
+async function botMemberFor(guild) {
+  return guild.members.me || guild.members.fetch(guild.client.user.id);
+}
+
+async function canBotManageRoles(guild) {
+  const botMember = await botMemberFor(guild);
+  return botMember.permissions.has(PermissionFlagsBits.ManageRoles) ? botMember : null;
+}
+
+async function isBotOwner(interaction) {
+  if (config.adminUserIds.includes(interaction.user.id)) return true;
+  const app = interaction.client.application;
+  let owner = app?.owner;
+  if (!owner && app?.fetch) {
+    try {
+      owner = (await app.fetch()).owner;
+    } catch (error) {
+      log.warn('could not fetch application owner', error.message);
+    }
+  }
+  return owner?.id === interaction.user.id || owner?.ownerId === interaction.user.id;
+}
+
+async function currentMember(interaction) {
+  return interaction.guild.members.fetch(interaction.user.id);
+}
+
+async function roleRecord(interaction) {
+  return getBoosterRole(interaction.guildId, interaction.user.id);
+}
+
+async function roleForRecord(guild, record) {
+  if (!record) return null;
+  const cached = guild.roles.cache.get(record.role_id);
+  if (cached) return cached;
+  try {
+    return await guild.roles.fetch(record.role_id);
+  } catch (error) {
+    if (error.code === 10011 || error.status === 404) return null;
+    throw error;
+  }
+}
+
+async function canUseOwnRole(interaction, record, member, botOwner) {
+  if (!record) {
+    await respond(interaction, { content: 'You do not have a personal booster role yet. Use `/booster create`.', ephemeral: true });
+    return false;
+  }
+  if (record.owner_override || member.premiumSince || botOwner) return true;
+  await respond(interaction, {
+    content: 'You need to be boosting this server to edit your role. You can still delete it with `/booster delete`.',
+    ephemeral: true,
+  });
+  return false;
+}
+
+async function setupCommand(interaction, action) {
+  const settings = getBoosterSettings(interaction.guildId);
+  if (action === 'status') {
+    const colorValue = settings.default_color || DEFAULT_COLOR;
+    await respond(interaction, {
+      content: `Booster roles are **${settings.enabled ? 'enabled' : 'disabled'}**. Default color: \`${colorValue}\`. Active personal roles: **${countBoosterRoles(interaction.guildId)}**.\n\nServer boosters can use \`/booster create\`, \`/booster rename\`, \`/booster color\`, and \`/booster delete\`. The bot owner can create and edit a role without boosting.`,
+      ephemeral: true,
+    });
+    return;
+  }
+  if (!canManageGuild(interaction)) {
+    await respond(interaction, { content: 'You need **Manage Server** to change booster-role setup.', ephemeral: true });
+    return;
+  }
+  if (action === 'enable') {
+    const botMember = await canBotManageRoles(interaction.guild);
+    if (!botMember) {
+      await respond(interaction, { content: 'I need the **Manage Roles** permission before booster roles can be enabled.', ephemeral: true });
+      return;
+    }
+    const colorInput = interaction.options.getString('default_color');
+    const defaultColor = colorInput ? normalizeColor(colorInput) : settings.default_color || DEFAULT_COLOR;
+    if (!defaultColor) {
+      await respond(interaction, { content: 'Use a six-digit hex color such as `#5865F2`.', ephemeral: true });
+      return;
+    }
+    updateBoosterSettings(interaction.guildId, { enabled: 1, default_color: defaultColor });
+    await respond(interaction, {
+      content: `Booster roles are enabled. Boosters can create one personal role with \`/booster create\`; its default color is \`${defaultColor}\`. The bot owner can create one without boosting.`,
+      ephemeral: true,
+    });
+    return;
+  }
+  updateBoosterSettings(interaction.guildId, { enabled: 0 });
+  await respond(interaction, {
+    content: 'Booster-role creation and editing are disabled. Existing personal roles remain; they will still be cleaned up when their booster stops boosting.',
+    ephemeral: true,
+  });
+}
+
+async function createRole(interaction) {
+  const settings = getBoosterSettings(interaction.guildId);
+  if (!settings.enabled) {
+    await respond(interaction, { content: 'Booster roles are not enabled here. Ask a server admin to run `/booster setup enable`.', ephemeral: true });
+    return;
+  }
+  const member = await currentMember(interaction);
+  const botOwner = await isBotOwner(interaction);
+  if (!member.premiumSince && !botOwner) {
+    await respond(interaction, { content: 'You need to be boosting this server to create a role. The bot owner can use this without boosting.', ephemeral: true });
+    return;
+  }
+  const botMember = await canBotManageRoles(interaction.guild);
+  if (!botMember) {
+    await respond(interaction, { content: 'I need the **Manage Roles** permission to create booster roles.', ephemeral: true });
+    return;
+  }
+
+  const existingRecord = await roleRecord(interaction);
+  if (existingRecord) {
+    const existingRole = await roleForRecord(interaction.guild, existingRecord);
+    if (existingRole) {
+      if (!member.roles.cache.has(existingRole.id)) await member.roles.add(existingRole, 'Restore the member’s personal booster role');
+      await respond(interaction, { content: `You already have ${existingRole}. Use \`/booster rename\` or \`/booster color\` to customize it.`, ephemeral: true });
+      return;
+    }
+    deleteBoosterRole(interaction.guildId, interaction.user.id);
+  }
+
+  const inputName = interaction.options.getString('name');
+  const name = safeRoleName(inputName || `${member.displayName}'s Booster Role`);
+  const colorInput = interaction.options.getString('color');
+  const roleColor = colorInput ? normalizeColor(colorInput) : settings.default_color || DEFAULT_COLOR;
+  if (!name) {
+    await respond(interaction, { content: 'Role names must contain 2–100 characters.', ephemeral: true });
+    return;
+  }
+  if (!roleColor) {
+    await respond(interaction, { content: 'Use a six-digit hex color such as `#FF8844`.', ephemeral: true });
+    return;
+  }
+
+  const role = await interaction.guild.roles.create({
+    name,
+    color: roleColor,
+    permissions: [],
+    hoist: false,
+    mentionable: false,
+    reason: `Personal booster role for ${interaction.user.tag}`,
+  });
+  try {
+    const targetPosition = Math.max(1, botMember.roles.highest.position - 1);
+    if (role.position !== targetPosition) await role.setPosition(targetPosition, { reason: 'Place the personal role below the bot role' });
+    if (!role.editable) throw new Error('Move my highest role above the new role so I can manage it.');
+    await member.roles.add(role, 'Assign the member’s personal booster role');
+    saveBoosterRole({
+      guildId: interaction.guildId,
+      userId: interaction.user.id,
+      roleId: role.id,
+      ownerOverride: !member.premiumSince,
+    });
+  } catch (error) {
+    await role.delete('Clean up an incomplete personal booster role').catch(() => {});
+    const detail = /Move my highest role/.test(error.message)
+      ? 'Move my highest role above the new role, then run `/booster create` again.'
+      : 'I could not assign the role. Check my role hierarchy and Manage Roles permission.';
+    await respond(interaction, { content: detail, ephemeral: true });
+    return;
+  }
+
+  await respond(interaction, { content: `Created and assigned ${role} with color \`${roleColor}\`.`, ephemeral: true });
+}
+
+async function editRole(interaction, kind) {
+  const settings = getBoosterSettings(interaction.guildId);
+  if (!settings.enabled) {
+    await respond(interaction, { content: 'Booster-role editing is disabled here. Ask a server admin to run `/booster setup enable`.', ephemeral: true });
+    return;
+  }
+  const member = await currentMember(interaction);
+  const record = await roleRecord(interaction);
+  const botOwner = await isBotOwner(interaction);
+  if (!(await canUseOwnRole(interaction, record, member, botOwner))) return;
+  const role = await roleForRecord(interaction.guild, record);
+  if (!role) {
+    deleteBoosterRole(interaction.guildId, interaction.user.id);
+    await respond(interaction, { content: 'Your role no longer exists. Create a new one with `/booster create`.', ephemeral: true });
+    return;
+  }
+  const botMember = await canBotManageRoles(interaction.guild);
+  if (!botMember || !role.editable) {
+    await respond(interaction, { content: 'I cannot manage that role. Check that I have **Manage Roles** and that my highest role is above it.', ephemeral: true });
+    return;
+  }
+
+  if (kind === 'name') {
+    const name = safeRoleName(interaction.options.getString('name'));
+    if (!name) {
+      await respond(interaction, { content: 'Role names must contain 2–100 characters.', ephemeral: true });
+      return;
+    }
+    await role.setName(name, `Renamed by ${interaction.user.tag}`);
+    await respond(interaction, { content: `Your role is now named **${name}**.`, ephemeral: true });
+    return;
+  }
+
+  const roleColor = normalizeColor(interaction.options.getString('color'));
+  if (!roleColor) {
+    await respond(interaction, { content: 'Use a six-digit hex color such as `#FF8844`.', ephemeral: true });
+    return;
+  }
+  await role.setColor(roleColor, `Color changed by ${interaction.user.tag}`);
+  await respond(interaction, { content: `Your role color is now \`${roleColor}\`.`, ephemeral: true });
+}
+
+async function deleteRole(interaction) {
+  const record = await roleRecord(interaction);
+  if (!record) {
+    await respond(interaction, { content: 'You do not have a personal booster role.', ephemeral: true });
+    return;
+  }
+  const role = await roleForRecord(interaction.guild, record);
+  if (role) {
+    const botMember = await canBotManageRoles(interaction.guild);
+    if (!botMember || !role.editable) {
+      await respond(interaction, { content: 'I cannot delete that role. Check that I have **Manage Roles** and that my highest role is above it.', ephemeral: true });
+      return;
+    }
+    await role.delete(`Personal booster role removed by ${interaction.user.tag}`);
+  }
+  deleteBoosterRole(interaction.guildId, record.user_id);
+  await respond(interaction, { content: 'Your personal booster role has been deleted.', ephemeral: true });
+}
+
+export async function cleanupBoosterRole(member, reason, { preserveOwnerOverride = false } = {}) {
+  const record = getBoosterRole(member.guild.id, member.id);
+  if (!record || (preserveOwnerOverride && record.owner_override)) return false;
+  const role = await roleForRecord(member.guild, record);
+  if (role) await role.delete(reason);
+  deleteBoosterRole(member.guild.id, member.id);
+  return true;
+}
+
+export async function execute(interaction) {
+  await safeExecute(interaction, async () => {
+    const group = interaction.options.getSubcommandGroup(false);
+    if (group === 'setup') {
+      await setupCommand(interaction, interaction.options.getSubcommand());
+      return;
+    }
+    const subcommand = interaction.options.getSubcommand();
+    if (subcommand === 'create') return createRole(interaction);
+    if (subcommand === 'rename' || subcommand === 'color') return editRole(interaction, subcommand);
+    if (subcommand === 'delete') return deleteRole(interaction);
+  });
+}

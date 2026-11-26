@@ -36,6 +36,10 @@ export function openDatabase(filename = config.databasePath) {
     if (!columns.includes('local_path')) db.exec('ALTER TABLE images ADD COLUMN local_path TEXT');
     db.pragma('user_version = 2');
   }
+  // v3: add guild settings and role ownership records for booster roles.
+  if (version < 3) {
+    db.pragma('user_version = 3');
+  }
   log.info(`database ready at ${filename}`);
   return db;
 }

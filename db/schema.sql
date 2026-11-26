@@ -104,6 +104,26 @@ CREATE TABLE IF NOT EXISTS premium_keys (
   redeemed_by   TEXT
 );
 
+-- Optional per-guild personal roles for server boosters.
+CREATE TABLE IF NOT EXISTS booster_settings (
+  guild_id     TEXT PRIMARY KEY,
+  enabled      INTEGER NOT NULL DEFAULT 0,
+  default_color TEXT NOT NULL DEFAULT '#5865F2',
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+);
+
+-- Only roles created by this feature are tracked and eligible for cleanup.
+CREATE TABLE IF NOT EXISTS booster_roles (
+  guild_id       TEXT NOT NULL,
+  user_id        TEXT NOT NULL,
+  role_id        TEXT NOT NULL UNIQUE,
+  owner_override INTEGER NOT NULL DEFAULT 0,
+  created_at     INTEGER NOT NULL,
+  updated_at     INTEGER NOT NULL,
+  PRIMARY KEY (guild_id, user_id)
+);
+
 -- Dashboard login sessions (express-session store).
 CREATE TABLE IF NOT EXISTS sessions (
   sid    TEXT PRIMARY KEY,

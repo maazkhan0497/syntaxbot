@@ -35,6 +35,13 @@ const COMMANDS = {
     ['/togglementions', 'mentions in generated content'],
     ['/togglelinks', 'links in generated content'],
   ],
+  roles: [
+    ['/booster setup', 'enable or disable personal roles for boosters'],
+    ['/booster create', 'create a personal name-and-color role'],
+    ['/booster rename', 'rename your personal role'],
+    ['/booster color', 'change your personal role color'],
+    ['/booster delete', 'delete your personal role'],
+  ],
   privacy: [
     ['/wipe', 'delete stored messages or images'],
     ['/requestdata', 'export the data stored about a member'],

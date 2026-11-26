@@ -1,7 +1,7 @@
 # SyntaxBot
 
 A self-hosted Discord bot that learns how a server actually talks, then generates text, memes and
-comics from those patterns — on demand or automatically. It ships with 30 slash commands, a canvas
+comics from those patterns — on demand or automatically. It ships with 31 slash commands, a canvas
 rendering engine for every image type, per-channel Markov chains in SQLite, and a Discord OAuth2 web
 dashboard for server admins.
 
@@ -97,6 +97,23 @@ automation settings, filters, premium activation and an operator page for mintin
 | `/randominterval` | `enabled` `channel` | Randomise between min and max |
 | `/event` | `event` `enabled` | `member_join`, `member_leave`, `boost`, `daily` |
 
+### Booster roles
+
+| Command | What it does |
+| --- | --- |
+| `/booster setup enable` | Let server boosters create one personal name-and-color role; optionally choose its default color |
+| `/booster setup disable` | Stop new role creation and editing while keeping existing roles |
+| `/booster setup status` | Show whether the feature is enabled and how many personal roles exist |
+| `/booster create` | Create and receive a personal role; optional `name` and hex `color` |
+| `/booster rename` / `/booster color` | Customize your personal role while you boost |
+| `/booster delete` | Remove your personal role |
+
+Server admins enable the feature with `/booster setup enable`. The bot needs **Manage Roles** and
+its highest role must be above the personal roles it creates. A user must be boosting the server to
+create or edit a personal role. The Discord application owner, and users listed in `ADMIN_USER_IDS`,
+can create and edit one without boosting. Roles created by boosters are removed when they stop
+boosting or leave; owner-override roles remain if the owner stops boosting.
+
 ### Configuration and privacy
 
 | Command | Options | Notes |
@@ -119,8 +136,9 @@ automation settings, filters, premium activation and an operator page for mintin
 
 `/help`, `/information`, `/botinfo`, `/premium`, `/premium redeem key:<key>`.
 
-All commands are guild-only and use Discord's application commands API. Commands that change server
-state require **Manage Server** (or Administrator).
+All commands are guild-only and use Discord's application commands API. Server configuration and
+booster-role setup require **Manage Server** (or Administrator). Boosters can manage their personal
+role, and the bot owner can use the booster-role override without boosting.
 
 ### Legacy prefix commands
 
@@ -243,7 +261,7 @@ All configuration is environment variables; `.env` is loaded automatically.
 | `DASHBOARD_ENABLED` | no | `true` | Start the web dashboard with the bot |
 | `DASHBOARD_PORT` | no | `3000` | Listen port |
 | `DASHBOARD_HOST` | no | `0.0.0.0` | Bind address |
-| `ADMIN_USER_IDS` | no | — | Comma-separated Discord IDs allowed to open `/admin` |
+| `ADMIN_USER_IDS` | no | — | Comma-separated operator IDs allowed to open `/admin` and use the booster-role owner override |
 | `DATABASE_PATH` | no | `./data/syntaxbot.db` | SQLite file |
 | `IMAGE_CACHE_DIR` | no | `./data/images` | Local copies of collected images, so meme generation survives expiring CDN links |
 | `LOG_LEVEL` | no | `info` | `trace…error,silent` |
@@ -375,6 +393,8 @@ SQLite in WAL mode; schema in [`db/schema.sql`](db/schema.sql) is applied on boo
 | `stats` | Daily `learned` / `generated` / `commands` counters |
 | `images` | Image URLs collected from readable channels, plus their local cache files |
 | `premium_keys` | Minted keys with redemption state |
+| `booster_settings` | Per-guild booster role enablement and default color |
+| `booster_roles` | Personal role IDs and owner override state for cleanup |
 | `sessions` | Dashboard sessions |
 | `meta` | Autogen last-run times, daily-event markers, notes |
 

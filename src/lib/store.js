@@ -220,6 +220,63 @@ export function listPremiumKeys(limit = 50) {
 }
 
 /* ------------------------------------------------------------------ *
+ * Booster roles
+ * ------------------------------------------------------------------ */
+
+export function getBoosterSettings(guildId) {
+  const db = getDb();
+  const now = Math.floor(Date.now() / 1000);
+  db.prepare(
+    `INSERT INTO booster_settings (guild_id, created_at, updated_at)
+     VALUES (?, ?, ?) ON CONFLICT (guild_id) DO NOTHING`,
+  ).run(guildId, now, now);
+  return db.prepare('SELECT * FROM booster_settings WHERE guild_id = ?').get(guildId);
+}
+
+export function updateBoosterSettings(guildId, patch) {
+  getBoosterSettings(guildId);
+  const allowed = ['enabled', 'default_color'];
+  const fields = [];
+  const params = [];
+  for (const key of allowed) {
+    if (patch[key] === undefined) continue;
+    fields.push(`${key} = ?`);
+    params.push(patch[key]);
+  }
+  if (!fields.length) return getBoosterSettings(guildId);
+  fields.push('updated_at = ?');
+  params.push(Math.floor(Date.now() / 1000), guildId);
+  getDb().prepare(`UPDATE booster_settings SET ${fields.join(', ')} WHERE guild_id = ?`).run(...params);
+  return getBoosterSettings(guildId);
+}
+
+export function getBoosterRole(guildId, userId) {
+  return getDb().prepare('SELECT * FROM booster_roles WHERE guild_id = ? AND user_id = ?').get(guildId, userId) || null;
+}
+
+export function saveBoosterRole({ guildId, userId, roleId, ownerOverride = false }) {
+  const now = Math.floor(Date.now() / 1000);
+  getDb()
+    .prepare(
+      `INSERT INTO booster_roles (guild_id, user_id, role_id, owner_override, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT (guild_id, user_id) DO UPDATE SET
+         role_id = excluded.role_id,
+         owner_override = excluded.owner_override,
+         updated_at = excluded.updated_at`,
+    )
+    .run(guildId, userId, roleId, ownerOverride ? 1 : 0, now, now);
+}
+
+export function deleteBoosterRole(guildId, userId) {
+  return getDb().prepare('DELETE FROM booster_roles WHERE guild_id = ? AND user_id = ?').run(guildId, userId).changes > 0;
+}
+
+export function countBoosterRoles(guildId) {
+  return getDb().prepare('SELECT COUNT(*) AS count FROM booster_roles WHERE guild_id = ?').get(guildId).count;
+}
+
+/* ------------------------------------------------------------------ *
  * Message corpus + Markov chain
  * ------------------------------------------------------------------ */
 

@@ -10,6 +10,7 @@ import { learnMessage } from './lib/learning.js';
 import { noteMessage, startScheduler, stopScheduler, triggerEvent } from './lib/autogen.js';
 import { commands, commandPayload } from './commands/index.js';
 import { handleLegacyCommand } from './commands/legacy.js';
+import { cleanupBoosterRole } from './commands/booster.js';
 import { langOf, respond } from './commands/util.js';
 
 const log = logger.child('bot');
@@ -153,6 +154,8 @@ async function main() {
 
   client.on(Events.GuildMemberRemove, async (member) => {
     if (member.user?.bot || !isAllowedGuild(member.guild.id)) return;
+    await cleanupBoosterRole(member, 'Remove the member’s personal booster role after they leave')
+      .catch((error) => log.error('could not clean up the departing member’s booster role', error));
     await triggerEvent(member.guild, 'member_leave').catch((error) => log.error('member_leave event failed', error));
   });
 
@@ -160,6 +163,11 @@ async function main() {
     if (!isAllowedGuild(newMember.guild.id)) return;
     if (!oldMember.premiumSince && newMember.premiumSince) {
       await triggerEvent(newMember.guild, 'boost').catch((error) => log.error('boost event failed', error));
+    }
+    if (oldMember.premiumSince && !newMember.premiumSince) {
+      await cleanupBoosterRole(newMember, 'Remove the personal booster role after the member stops boosting', {
+        preserveOwnerOverride: true,
+      }).catch((error) => log.error('could not clean up the former booster’s role', error));
     }
   });
 
