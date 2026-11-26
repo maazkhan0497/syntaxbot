@@ -237,7 +237,7 @@ npm start                   # bot + dashboard
 | `npm run dashboard` | Dashboard only, in a separate process/container |
 | `npm run deploy-commands` | Register commands |
 | `npm run premium-key -- --days 30` | Mint a premium key |
-| `npm run smoke` | 60-check self test with no Discord token needed |
+| `npm run smoke` | self test with no Discord token needed |
 | `npm run check` | Parse every source file |
 
 Fonts are optional: without them the renderer falls back to system fonts. If the download is blocked,
@@ -288,6 +288,10 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
    `/autogen types list:text,impact`.
 4. Try `/generate`, `/impact`, `/bruh`, `/comics`.
 5. Open the dashboard, sign in with Discord, pick the server.
+
+For a same-server role gate, run `/verify role:@Verified channel:#verify`. Set the welcome embed with
+`/welcome setup channel:#welcome`; its optional `title` and `message` accept `{user}`, `{server}`,
+`{memberCount}`, `{accountAge}`, and `{joinedAt}` placeholders. Use `/welcome disable` to stop it.
 
 Slash commands can take up to an hour to appear globally. During development set
 `DISCORD_DEV_GUILD_ID` and deploy again for instant availability.

@@ -433,6 +433,20 @@ export function getModerationStats(guildId, now = Math.floor(Date.now()/1000)) {
   return Object.fromEntries(actions.map((action) => { const r=byAction.get(action); return [action,{days7:r?.d7||0,days14:r?.d14||0,all:r?.total||0}]; }));
 }
 
+export function getWelcomeSettings(guildId) {
+  return getDb().prepare('SELECT * FROM welcome_settings WHERE guild_id=?').get(guildId) || null;
+}
+
+export function saveWelcomeSettings({ guildId, channelId, title, description }) {
+  getDb().prepare(`INSERT INTO welcome_settings (guild_id,channel_id,title,description) VALUES (?,?,?,?)
+    ON CONFLICT(guild_id) DO UPDATE SET channel_id=excluded.channel_id,title=excluded.title,description=excluded.description`)
+    .run(guildId, channelId, title, description);
+}
+
+export function deleteWelcomeSettings(guildId) {
+  return getDb().prepare('DELETE FROM welcome_settings WHERE guild_id=?').run(guildId).changes > 0;
+}
+
 export function wipeGuild(guildId) {
   const db = getDb();
   const files = listImageFiles(guildId);

@@ -5,7 +5,7 @@ import { Client, Events, GatewayIntentBits, Partials, ActivityType, PermissionsB
 import { config, assertConfig, dashboardConfigIssues, isAllowedGuild, isPrivateMode } from './lib/config.js';
 import { logger } from './lib/logger.js';
 import { openDatabase, closeDatabase } from './lib/db.js';
-import { getGuildSettings, listGuilds, bumpStat, recordMessageCount, getMessageCounts } from './lib/store.js';
+import { getGuildSettings, listGuilds, bumpStat, recordMessageCount, getMessageCounts, getWelcomeSettings } from './lib/store.js';
 import { learnMessage } from './lib/learning.js';
 import { noteMessage, startScheduler, stopScheduler, triggerEvent } from './lib/autogen.js';
 import { commands, commandPayload } from './commands/index.js';
@@ -182,6 +182,29 @@ async function main() {
 
   client.on(Events.GuildMemberAdd, async (member) => {
     if (member.user.bot || !isAllowedGuild(member.guild.id)) return;
+    try {
+      const settings = getWelcomeSettings(member.guild.id);
+      if (settings) {
+        const channel = await member.guild.channels.fetch(settings.channel_id).catch(() => null);
+        if (channel?.isTextBased()) {
+          const now = Date.now();
+          const ageDays = Math.max(0, Math.floor((now - member.user.createdTimestamp) / 86400000));
+          const age = ageDays >= 365 ? `${Math.floor(ageDays / 365)} years` : ageDays >= 30 ? `${Math.floor(ageDays / 30)} months` : `${ageDays} days`;
+          const replace = (text) => text
+            .replaceAll('{user}', `<@${member.id}>`)
+            .replaceAll('{server}', member.guild.name)
+            .replaceAll('{memberCount}', String(member.guild.memberCount))
+            .replaceAll('{accountAge}', age)
+            .replaceAll('{joinedAt}', `<t:${Math.floor(now / 1000)}:R>`);
+          const title = replace(settings.title).slice(0, 256);
+          const description = replace(settings.description).slice(0, 4096);
+          const welcomeEmbed = { color: 0x5865f2, title, description, thumbnail: { url: member.user.displayAvatarURL({ size: 256 }) }, footer: { text: `${member.guild.name} · ${new Date(now).toISOString()}` } };
+          await channel.send({ embeds: [welcomeEmbed], allowedMentions: { users: [member.id], parse: [] } });
+        }
+      }
+    } catch (error) {
+      log.error('welcome message failed', error);
+    }
     await triggerEvent(member.guild, 'member_join').catch((error) => log.error('member_join event failed', error));
   });
 

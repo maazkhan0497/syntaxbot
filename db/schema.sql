@@ -102,6 +102,13 @@ CREATE TABLE IF NOT EXISTS moderation_actions (
 );
 CREATE INDEX IF NOT EXISTS idx_moderation_actions_guild_time ON moderation_actions (guild_id, created_at);
 
+CREATE TABLE IF NOT EXISTS welcome_settings (
+  guild_id TEXT PRIMARY KEY,
+  channel_id TEXT NOT NULL,
+  title TEXT NOT NULL DEFAULT 'Welcome to {server}!',
+  description TEXT NOT NULL DEFAULT 'Hello {user}, welcome to **{server}**! We now have **{memberCount}** members.\n\nAccount age: {accountAge}\nJoined: {joinedAt}\n\nWe hope you enjoy your time here!'
+);
+
 -- Images collected from channels that allow reading, used as meme material.
 CREATE TABLE IF NOT EXISTS images (
   guild_id   TEXT NOT NULL,

@@ -88,7 +88,7 @@ async function main() {
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
       .all()
       .map((row) => row.name);
-    for (const table of ['guilds', 'channels', 'messages', 'markov', 'filters', 'stats', 'images', 'premium_keys', 'sessions']) {
+    for (const table of ['guilds', 'channels', 'messages', 'markov', 'filters', 'stats', 'images', 'premium_keys', 'sessions', 'welcome_settings']) {
       assert.ok(rows.includes(table), `missing table ${table}`);
     }
   });
@@ -108,6 +108,15 @@ async function main() {
     assert.equal(effective.autogenEnabled, true);
     assert.equal(effective.autogenEvery, 55);
     assert.equal(effective.readEnabled, true);
+  });
+
+  check('welcome settings save, update and disable', () => {
+    store.saveWelcomeSettings({ guildId: '100', channelId: '900', title: 'Welcome {user}', description: 'Hello {server}' });
+    assert.equal(store.getWelcomeSettings('100').channel_id, '900');
+    store.saveWelcomeSettings({ guildId: '100', channelId: '901', title: 'Hi', description: 'Welcome' });
+    assert.equal(store.getWelcomeSettings('100').channel_id, '901');
+    assert.equal(store.deleteWelcomeSettings('100'), true);
+    assert.equal(store.getWelcomeSettings('100'), null);
   });
 
   check('message counts aggregate by day and member', () => {
@@ -338,7 +347,7 @@ async function main() {
     assert.ok(commandModule.commands.size >= 29, `only ${commandModule.commands.size} commands`);
     const names = commandModule.commandPayload.map((command) => command.name);
     assert.equal(new Set(names).size, names.length, 'duplicate command names');
-    for (const name of ['generate', 'write', 'bugurt', 'dialog', 'string', 'bruge', 'impact', 'demotivator', 'rage', 'jacque', 'lobster', 'comics', 'autogen', 'interval', 'randominterval', 'event', 'config', 'read', 'language', 'prefix', 'wizard', 'filters', 'wipe', 'requestdata', 'togglementions', 'togglelinks', 'help', 'premium', 'botinfo', 'information', 'messages', 'modstats', 'embed', 'verify']) {
+    for (const name of ['generate', 'write', 'bugurt', 'dialog', 'string', 'bruge', 'impact', 'demotivator', 'rage', 'jacque', 'lobster', 'comics', 'autogen', 'interval', 'randominterval', 'event', 'config', 'read', 'language', 'prefix', 'wizard', 'filters', 'wipe', 'requestdata', 'togglementions', 'togglelinks', 'help', 'premium', 'botinfo', 'information', 'messages', 'modstats', 'embed', 'verify', 'welcome']) {
       if (name === 'bruge') continue;
       assert.ok(names.includes(name), `missing command ${name}`);
     }
