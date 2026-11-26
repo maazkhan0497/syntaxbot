@@ -1,0 +1,579 @@
+import crypto from 'node:crypto';
+import express from 'express';
+import session from 'express-session';
+import { ChannelType } from 'discord.js';
+import { config, assertConfig } from '../lib/config.js';
+import { logger } from '../lib/logger.js';
+import { activeChannels, resetChannelTimer } from '../lib/autogen.js';
+import {
+  addFilter,
+  corpusStats,
+  createPremiumKey,
+  getGuildSettings,
+  globalStats,
+  guildStats,
+  isPremiumGuild,
+  listChannelSettings,
+  listFilters,
+  listPremiumKeys,
+  redeemPremiumKey,
+  removeFilter,
+  updateGuildSettings,
+  upsertChannelSettings,
+} from '../lib/store.js';
+import { limitsFor, PREMIUM_LIMITS } from '../lib/premium.js';
+import { GENERATION_TYPES } from '../lib/generator.js';
+import { SqliteSessionStore } from './session-store.js';
+import { buildAuthUrl, createState, exchangeCode, fetchGuilds, fetchIdentity, guildIconUrl, normalizeUser } from './auth.js';
+import {
+  adminPage,
+  automationPage,
+  channelsPage,
+  errorPage,
+  filtersPage,
+  guildPicker,
+  landingPage,
+  overviewPage,
+  premiumPage,
+  settingsPage,
+  statsPage,
+} from './views.js';
+
+const log = logger.child('dashboard');
+
+const FLASH_KEY = 'flash';
+const STATE_KEY = 'oauthState';
+
+function flash(req, type, message) {
+  req.session[FLASH_KEY] = { type, message };
+}
+
+function takeFlash(req) {
+  const value = req.session?.[FLASH_KEY] || null;
+  if (req.session) delete req.session[FLASH_KEY];
+  return value;
+}
+
+function botGuilds(client) {
+  return new Set(client?.guilds?.cache ? [...client.guilds.cache.keys()] : []);
+}
+
+function guildView(sessionGuild) {
+  return {
+    id: sessionGuild.id,
+    name: sessionGuild.name,
+    icon: guildIconUrl(sessionGuild.id, sessionGuild.icon, 128),
+  };
+}
+
+function inviteUrl() {
+  return `https://discord.com/oauth2/authorize?client_id=${config.clientId}&permissions=277025508352&scope=bot%20applications.commands`;
+}
+
+function textChannels(client, guildId) {
+  const guild = client?.guilds?.cache?.get(guildId);
+  if (!guild) return [];
+  return [...guild.channels.cache.values()]
+    .filter((channel) => channel.type === ChannelType.GuildText || channel.type === ChannelType.GuildAnnouncement)
+    .sort((a, b) => (a.rawPosition ?? 0) - (b.rawPosition ?? 0))
+    .map((channel) => ({ id: channel.id, name: channel.name }));
+}
+
+function bool(value) {
+  return value === '1' || value === 'on' || value === 'true' ? 1 : 0;
+}
+
+function toInt(value, fallback) {
+  const parsed = Number.parseInt(value, 10);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
+
+function render(res, html) {
+  res.type('html').send(html);
+}
+
+export function createApp(client) {
+  assertConfig({ requireOAuth: true });
+
+  const app = express();
+  app.disable('x-powered-by');
+  if (config.dashboard.trustProxy) app.set('trust proxy', 1);
+
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'same-origin');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; img-src 'self' https://cdn.discordapp.com data:; style-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'self'",
+    );
+    next();
+  });
+
+  app.use(express.urlencoded({ extended: false, limit: '64kb' }));
+  app.use(
+    session({
+      name: 'syntaxbot.sid',
+      secret: config.sessionSecret,
+      store: new SqliteSessionStore(),
+      resave: false,
+      saveUninitialized: false,
+      rolling: true,
+      cookie: {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: config.publicUrl.startsWith('https://'),
+        maxAge: 7 * 24 * 60 * 60 * 1000,
+      },
+    }),
+  );
+
+  // CSRF token per session, checked on every state-changing request.
+  app.use((req, res, next) => {
+    if (!req.session.csrf) req.session.csrf = crypto.randomBytes(24).toString('hex');
+    res.locals.csrf = req.session.csrf;
+    if (req.method === 'POST') {
+      const token = req.body?._csrf;
+      if (!token || token !== req.session.csrf) {
+        res.status(403);
+        render(res, errorPage({ user: req.session.user, loginUrl: '/auth/login', title: 'Session expired', message: 'Your form token was missing or stale. Reload the page and try again.', status: 403 }));
+        return;
+      }
+    }
+    next();
+  });
+
+  // Inject the per-session CSRF token into every rendered POST form so views
+  // never have to thread it through by hand.
+  app.use((req, res, next) => {
+    const originalSend = res.send.bind(res);
+    res.send = (body) => {
+      if (typeof body === 'string' && req.session?.csrf && body.includes('<form method="post"')) {
+        body = body.replace(
+          /<form method="post"/g,
+          `<form method="post"><input type="hidden" name="_csrf" value="${req.session.csrf}">`,
+        );
+      }
+      return originalSend(body);
+    };
+    next();
+  });
+
+  const loginUrl = '/auth/login';
+  const viewBase = (req) => ({
+    user: req.session.user || null,
+    loginUrl,
+    flash: takeFlash(req),
+  });
+
+  const requireAuth = (req, res, next) => {
+    if (!req.session.user) {
+      req.session.returnTo = req.originalUrl;
+      res.redirect(loginUrl);
+      return;
+    }
+    next();
+  };
+
+  const requireGuild = (req, res, next) => {
+    const guild = (req.session.guilds || []).find((entry) => entry.id === req.params.guildId);
+    if (!guild) {
+      res.status(403);
+      render(res, errorPage({ ...viewBase(req), title: 'No access', message: 'You do not have Manage Server on that server, or your session is out of date. Sign in again.', status: 403 }));
+      return;
+    }
+    req.guildMeta = guild;
+    req.guild = guildView(guild);
+    next();
+  };
+
+  const requireAdmin = (req, res, next) => {
+    if (!req.session.user || !config.adminUserIds.includes(req.session.user.id)) {
+      res.status(403);
+      render(res, errorPage({ ...viewBase(req), title: 'Operators only', message: 'This page is limited to operator accounts listed in ADMIN_USER_IDS.', status: 403 }));
+      return;
+    }
+    next();
+  };
+
+  app.get('/healthz', (req, res) => {
+    res.json({ ok: true, uptime: Math.round(process.uptime()), bot: client?.user?.tag || null });
+  });
+
+  app.get('/', (req, res) => {
+    render(res, landingPage({ ...viewBase(req), stats: globalStats() }));
+  });
+
+  app.get('/auth/login', (req, res) => {
+    const state = createState();
+    req.session[STATE_KEY] = state;
+    req.session.save(() => res.redirect(buildAuthUrl(state)));
+  });
+
+  app.get('/auth/callback', async (req, res) => {
+    const { code, state, error } = req.query;
+    if (error) {
+      flash(req, 'error', 'Discord denied the login request.');
+      return res.redirect('/');
+    }
+    if (!code || !state || state !== req.session[STATE_KEY]) {
+      flash(req, 'error', 'Login state did not match. Please try again.');
+      return res.redirect('/');
+    }
+    delete req.session[STATE_KEY];
+    try {
+      const token = await exchangeCode(String(code));
+      const [identity, guilds] = await Promise.all([fetchIdentity(token.access_token), fetchGuilds(token.access_token)]);
+      const user = normalizeUser(identity);
+      const returnTo = req.session.returnTo;
+      req.session.regenerate((regenerateError) => {
+        if (regenerateError) {
+          flash(req, 'error', 'Could not start your session.');
+          return res.redirect('/');
+        }
+        req.session.user = user;
+        req.session.guilds = guilds;
+        req.session.csrf = crypto.randomBytes(24).toString('hex');
+        req.session.save(() => res.redirect(returnTo || '/dashboard'));
+      });
+    } catch (loginError) {
+      log.warn('login failed', loginError.message);
+      flash(req, 'error', loginError.message.includes('CLIENT_SECRET') ? loginError.message : 'Login failed. Please try again.');
+      res.redirect('/');
+    }
+  });
+
+  app.get('/auth/logout', (req, res) => {
+    req.session.destroy(() => {
+      res.clearCookie('syntaxbot.sid');
+      res.redirect('/');
+    });
+  });
+
+  app.get('/dashboard', requireAuth, (req, res) => {
+    const guilds = (req.session.guilds || []).map((guild) => ({
+      ...guild,
+      icon: guildIconUrl(guild.id, guild.icon, 128),
+    }));
+    render(res, guildPicker({ ...viewBase(req), guilds, botGuilds: botGuilds(client) }));
+  });
+
+  app.get('/dashboard/:guildId', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    const settings = getGuildSettings(guildId);
+    const premium = isPremiumGuild(guildId);
+    const stats = corpusStats(guildId);
+    const daily = guildStats(guildId, 14);
+    const present = botGuilds(client).has(guildId);
+    render(
+      res,
+      overviewPage({
+        ...viewBase(req),
+        guild: req.guild,
+        guildMeta: { invite: inviteUrl() },
+        settings,
+        stats,
+        daily,
+        channels: activeChannels(guildId).length,
+        premium,
+        limits: limitsFor(premium),
+        botPresent: present,
+      }),
+    );
+  });
+
+  app.get('/dashboard/:guildId/settings', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    const premium = isPremiumGuild(guildId);
+    render(
+      res,
+      settingsPage({
+        ...viewBase(req),
+        guild: req.guild,
+        settings: getGuildSettings(guildId),
+        premium,
+        limits: limitsFor(premium),
+        botPresent: botGuilds(client).has(guildId),
+      }),
+    );
+  });
+
+  app.post('/dashboard/:guildId/settings', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    const premium = isPremiumGuild(guildId);
+    const limits = limitsFor(premium);
+    const current = getGuildSettings(guildId);
+
+    const language = ['en', 'ru'].includes(req.body.language) ? req.body.language : current.language;
+    const prefixRaw = String(req.body.prefix || '').trim();
+    if (prefixRaw && (prefixRaw.length > 3 || /\s/.test(prefixRaw) || prefixRaw.includes('/'))) {
+      flash(req, 'error', 'Prefix must be at most 3 characters and cannot contain spaces or “/”.');
+      return res.redirect(`/dashboard/${guildId}/settings`);
+    }
+
+    const every = clamp(toInt(req.body.autogen_every, current.autogen_every), limits.minAutogenEvery, 10000);
+    let intervalMin = clamp(toInt(req.body.interval_min, 0), 0, 1440);
+    let intervalMax = clamp(toInt(req.body.interval_max, 0), 0, 1440);
+    if (intervalMin > 0 && intervalMin < limits.minIntervalMinutes) intervalMin = limits.minIntervalMinutes;
+    if (intervalMax < intervalMin) intervalMax = intervalMin;
+
+    const requestedTypes = Array.isArray(req.body.types) ? req.body.types : req.body.types ? [req.body.types] : [];
+    const types = requestedTypes.filter((type) => GENERATION_TYPES.includes(type) && limits.autogenTypes.includes(type));
+    const allowedTypes = types.length ? types : ['text'];
+
+    updateGuildSettings(guildId, {
+      language,
+      prefix: prefixRaw,
+      read_enabled: bool(req.body.read_enabled),
+      autogen_enabled: bool(req.body.autogen_enabled),
+      autogen_every: every,
+      interval_min: intervalMin,
+      interval_max: intervalMax,
+      mentions_enabled: bool(req.body.mentions_enabled),
+      links_enabled: bool(req.body.links_enabled),
+      autogen_types: JSON.stringify(allowedTypes),
+    });
+    for (const channel of activeChannels(guildId)) resetChannelTimer(guildId, channel.channel_id);
+    flash(req, 'ok', 'Settings saved.');
+    res.redirect(`/dashboard/${guildId}/settings`);
+  });
+
+  app.get('/dashboard/:guildId/channels', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    const premium = isPremiumGuild(guildId);
+    render(
+      res,
+      channelsPage({
+        ...viewBase(req),
+        guild: req.guild,
+        channels: textChannels(client, guildId),
+        overrides: listChannelSettings(guildId),
+        premium,
+        limits: limitsFor(premium),
+        botPresent: botGuilds(client).has(guildId),
+      }),
+    );
+  });
+
+  app.post('/dashboard/:guildId/channels/:channelId', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    const channelId = req.params.channelId;
+    if (!/^\d{5,32}$/.test(channelId)) {
+      flash(req, 'error', 'Invalid channel id.');
+      return res.redirect(`/dashboard/${guildId}/channels`);
+    }
+    const premium = isPremiumGuild(guildId);
+    const limits = limitsFor(premium);
+    const autogenEnabled = bool(req.body.autogen_enabled);
+    const existing = activeChannels(guildId);
+    const alreadyActive = existing.some((row) => row.channel_id === channelId);
+    if (autogenEnabled && !alreadyActive && existing.length >= limits.maxAutogenChannels) {
+      flash(req, 'error', `Your plan allows automatic generation in ${limits.maxAutogenChannels} channels.`);
+      return res.redirect(`/dashboard/${guildId}/channels`);
+    }
+
+    const patch = {
+      read_enabled: bool(req.body.read_enabled),
+      autogen_enabled: autogenEnabled,
+    };
+    const every = toInt(req.body.autogen_every, 0);
+    if (every > 0) patch.autogen_every = clamp(every, limits.minAutogenEvery, 10000);
+    upsertChannelSettings(guildId, channelId, patch);
+    if (autogenEnabled) updateGuildSettings(guildId, { autogen_enabled: 1 });
+    resetChannelTimer(guildId, channelId);
+    flash(req, 'ok', `Channel ${req.body.name ? `#${req.body.name} ` : ''}saved.`);
+    res.redirect(`/dashboard/${guildId}/channels`);
+  });
+
+  app.get('/dashboard/:guildId/automation', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    const premium = isPremiumGuild(guildId);
+    const names = new Map(textChannels(client, guildId).map((channel) => [channel.id, channel.name]));
+    const active = activeChannels(guildId).map((row) => ({
+      id: row.channel_id,
+      name: names.get(row.channel_id) || row.channel_id,
+    }));
+    render(
+      res,
+      automationPage({
+        ...viewBase(req),
+        guild: req.guild,
+        settings: getGuildSettings(guildId),
+        activeChannels: active,
+        premium,
+        limits: limitsFor(premium),
+        botPresent: botGuilds(client).has(guildId),
+      }),
+    );
+  });
+
+  app.post('/dashboard/:guildId/automation', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    const premium = isPremiumGuild(guildId);
+    const limits = limitsFor(premium);
+    const current = getGuildSettings(guildId);
+    let intervalMin = clamp(toInt(req.body.interval_min, 0), 0, 1440);
+    let intervalMax = clamp(toInt(req.body.interval_max, 0), 0, 1440);
+    if (intervalMin > 0 && intervalMin < limits.minIntervalMinutes) intervalMin = limits.minIntervalMinutes;
+    if (intervalMax < intervalMin) intervalMax = intervalMin;
+    const events = (Array.isArray(req.body.events) ? req.body.events : req.body.events ? [req.body.events] : []).filter((name) =>
+      ['member_join', 'member_leave', 'boost', 'daily'].includes(name),
+    );
+
+    updateGuildSettings(guildId, {
+      autogen_enabled: bool(req.body.autogen_enabled),
+      randomize_interval: bool(req.body.randomize_interval),
+      interval_min: intervalMin,
+      interval_max: intervalMax,
+      autogen_every: clamp(toInt(req.body.autogen_every, current.autogen_every), limits.minAutogenEvery, 10000),
+      event_types: JSON.stringify(events),
+    });
+    flash(req, 'ok', 'Automation saved.');
+    res.redirect(`/dashboard/${guildId}/automation`);
+  });
+
+  app.post('/dashboard/:guildId/automation/channels/:channelId', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    if (req.body.action === 'remove') {
+      upsertChannelSettings(guildId, req.params.channelId, { autogen_enabled: 0 });
+      flash(req, 'ok', 'Channel removed from automation.');
+    }
+    res.redirect(`/dashboard/${guildId}/automation`);
+  });
+
+  app.get('/dashboard/:guildId/filters', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    const premium = isPremiumGuild(guildId);
+    render(
+      res,
+      filtersPage({
+        ...viewBase(req),
+        guild: req.guild,
+        filters: listFilters(guildId),
+        premium,
+        limits: limitsFor(premium),
+        botPresent: botGuilds(client).has(guildId),
+      }),
+    );
+  });
+
+  app.post('/dashboard/:guildId/filters', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    const premium = isPremiumGuild(guildId);
+    const limits = limitsFor(premium);
+    const action = req.body.action;
+
+    if (action === 'add') {
+      const word = String(req.body.word || '').trim().toLowerCase();
+      if (!/^[\p{L}\p{N}_'-]{1,40}$/u.test(word)) {
+        flash(req, 'error', 'Filters must be a single word up to 40 characters.');
+      } else if (listFilters(guildId).length >= limits.maxFilters) {
+        flash(req, 'error', `Your plan allows ${limits.maxFilters} filters.`);
+      } else {
+        addFilter(guildId, word, req.session.user.id);
+        flash(req, 'ok', `Filter “${word}” added.`);
+      }
+    } else if (action === 'remove') {
+      removeFilter(guildId, String(req.body.word || ''));
+      flash(req, 'ok', 'Filter removed.');
+    }
+    res.redirect(`/dashboard/${guildId}/filters`);
+  });
+
+  app.get('/dashboard/:guildId/stats', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    const premium = isPremiumGuild(guildId);
+    render(
+      res,
+      statsPage({
+        ...viewBase(req),
+        guild: req.guild,
+        settings: getGuildSettings(guildId),
+        stats: corpusStats(guildId),
+        daily: guildStats(guildId, 14),
+        premium,
+        botPresent: botGuilds(client).has(guildId),
+      }),
+    );
+  });
+
+  app.get('/dashboard/:guildId/premium', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    const premium = isPremiumGuild(guildId);
+    render(
+      res,
+      premiumPage({
+        ...viewBase(req),
+        guild: req.guild,
+        settings: getGuildSettings(guildId),
+        premium,
+        limits: PREMIUM_LIMITS.premium,
+        freeLimits: PREMIUM_LIMITS.free,
+        botPresent: botGuilds(client).has(guildId),
+      }),
+    );
+  });
+
+  app.post('/dashboard/:guildId/premium/redeem', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    const key = String(req.body.key || '').trim();
+    const result = redeemPremiumKey(key, guildId, req.session.user.id);
+    if (result.ok) flash(req, 'ok', `Premium activated for ${result.days} days.`);
+    else flash(req, 'error', result.reason === 'redeemed' ? 'That key has already been used.' : 'That key does not exist.');
+    res.redirect(`/dashboard/${guildId}/premium`);
+  });
+
+  app.get('/admin', requireAuth, requireAdmin, (req, res) => {
+    render(res, adminPage({ ...viewBase(req), keys: listPremiumKeys(50), stats: globalStats() }));
+  });
+
+  app.post('/admin/keys', requireAuth, requireAdmin, (req, res) => {
+    const days = clamp(toInt(req.body.days, 30), 1, 3650);
+    const note = String(req.body.note || '').slice(0, 120) || null;
+    const key = `SB-${crypto.randomBytes(4).toString('hex').toUpperCase()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+    createPremiumKey({ key, days, note });
+    flash(req, 'ok', `Key created: ${key}`);
+    res.redirect('/admin');
+  });
+
+  app.use((req, res) => {
+    res.status(404);
+    render(res, errorPage({ ...viewBase(req), title: 'Page not found', message: 'That page does not exist.', status: 404 }));
+  });
+
+  app.use((error, req, res, next) => {
+    log.error('unhandled dashboard error', error);
+    if (res.headersSent) return next(error);
+    res.status(500);
+    render(res, errorPage({ ...viewBase(req), title: 'Server error', message: 'Something broke while rendering that page. The error was logged.', status: 500 }));
+  });
+
+  return app;
+}
+
+let server = null;
+
+export async function startDashboard(client) {
+  if (server) return server;
+  const app = createApp(client);
+  await new Promise((resolve, reject) => {
+    server = app.listen(config.dashboard.port, config.dashboard.host, (error) => {
+      if (error) reject(error);
+      else resolve();
+    });
+    server.on('error', reject);
+  });
+  log.info(`dashboard listening on http://${config.dashboard.host}:${config.dashboard.port}`);
+  return server;
+}
+
+export function stopDashboard() {
+  if (server) {
+    server.close();
+    server = null;
+  }
+}

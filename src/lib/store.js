@@ -1,0 +1,466 @@
+import { getDb, inTransaction } from './db.js';
+
+/* ------------------------------------------------------------------ *
+ * Settings
+ * ------------------------------------------------------------------ */
+
+export const DEFAULT_GUILD = {
+  prefix: '!',
+  language: 'en',
+  premium_until: 0,
+  read_enabled: 1,
+  autogen_enabled: 0,
+  autogen_every: 120,
+  autogen_types: '["text"]',
+  interval_min: 0,
+  interval_max: 0,
+  randomize_interval: 0,
+  event_types: '[]',
+  mentions_enabled: 1,
+  links_enabled: 1,
+};
+
+const guildCache = new Map();
+const CACHE_TTL = 5_000;
+
+export function getGuildSettings(guildId) {
+  const cached = guildCache.get(guildId);
+  const now = Date.now();
+  if (cached && now - cached.at < CACHE_TTL) return cached.value;
+
+  const row = getDb().prepare('SELECT * FROM guilds WHERE guild_id = ?').get(guildId);
+  let value;
+  if (row) {
+    value = row;
+  } else {
+    const ts = Math.floor(now / 1000);
+    getDb()
+      .prepare(
+        `INSERT INTO guilds (guild_id, created_at, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT (guild_id) DO NOTHING`,
+      )
+      .run(guildId, ts, ts);
+    value = { guild_id: guildId, ...DEFAULT_GUILD, created_at: ts, updated_at: ts };
+  }
+  const parsed = {
+    ...value,
+    autogen_types: safeParse(value.autogen_types, ['text']),
+    event_types: safeParse(value.event_types, []),
+    // keep raw column names for direct DB writers
+    autogen_types_raw: value.autogen_types,
+    event_types_raw: value.event_types,
+  };
+  guildCache.set(guildId, { at: now, value: parsed });
+  return parsed;
+}
+
+export function updateGuildSettings(guildId, patch) {
+  getGuildSettings(guildId); // ensure the row exists
+  const fields = [];
+  const params = [];
+  const allowed = Object.keys(DEFAULT_GUILD);
+  for (const [key, value] of Object.entries(patch)) {
+    if (!allowed.includes(key)) continue;
+    fields.push(`${key} = ?`);
+    params.push(value);
+  }
+  if (!fields.length) return getGuildSettings(guildId);
+  fields.push('updated_at = ?');
+  params.push(Math.floor(Date.now() / 1000), guildId);
+  getDb().prepare(`UPDATE guilds SET ${fields.join(', ')} WHERE guild_id = ?`).run(...params);
+  guildCache.delete(guildId);
+  return getGuildSettings(guildId);
+}
+
+export function listGuilds() {
+  return getDb().prepare('SELECT * FROM guilds ORDER BY guild_id').all();
+}
+
+export function clearGuildCache(guildId) {
+  if (guildId) guildCache.delete(guildId);
+  else guildCache.clear();
+}
+
+export function getChannelSettings(guildId, channelId) {
+  const row = getDb()
+    .prepare('SELECT * FROM channels WHERE guild_id = ? AND channel_id = ?')
+    .get(guildId, channelId);
+  return row || null;
+}
+
+export function listChannelSettings(guildId) {
+  return getDb().prepare('SELECT * FROM channels WHERE guild_id = ? ORDER BY channel_id').all(guildId);
+}
+
+export function upsertChannelSettings(guildId, channelId, patch) {
+  const allowed = [
+    'read_enabled',
+    'autogen_enabled',
+    'autogen_every',
+    'interval_min',
+    'interval_max',
+    'randomize_interval',
+    'types',
+  ];
+  const existing = getChannelSettings(guildId, channelId);
+  const ts = Math.floor(Date.now() / 1000);
+  if (!existing) {
+    const cols = ['guild_id', 'channel_id', 'updated_at'];
+    const values = [guildId, channelId, ts];
+    for (const key of allowed) {
+      if (patch[key] !== undefined) {
+        cols.push(key);
+        values.push(patch[key]);
+      }
+    }
+    getDb()
+      .prepare(`INSERT INTO channels (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`)
+      .run(...values);
+    return getChannelSettings(guildId, channelId);
+  }
+  const fields = [];
+  const params = [];
+  for (const key of allowed) {
+    if (patch[key] === undefined) continue;
+    fields.push(`${key} = ?`);
+    params.push(patch[key]);
+  }
+  if (fields.length) {
+    fields.push('updated_at = ?');
+    params.push(ts, guildId, channelId);
+    getDb().prepare(`UPDATE channels SET ${fields.join(', ')} WHERE guild_id = ? AND channel_id = ?`).run(...params);
+  }
+  return getChannelSettings(guildId, channelId);
+}
+
+/** Effective settings for a channel (channel overrides on top of guild defaults). */
+export function effectiveChannelConfig(guildId, channelId) {
+  const guild = getGuildSettings(guildId);
+  const channel = getChannelSettings(guildId, channelId);
+  const pick = (key, fallback) => {
+    if (!channel) return guild[key] ?? fallback;
+    return channel[key] === null || channel[key] === undefined ? guild[key] ?? fallback : channel[key];
+  };
+  return {
+    guild,
+    channel,
+    readEnabled: Boolean(pick('read_enabled', 1)),
+    autogenEnabled: Boolean(pick('autogen_enabled', 0)),
+    autogenEvery: pick('autogen_every', 120),
+    intervalMin: pick('interval_min', 0),
+    intervalMax: pick('interval_max', 0),
+    randomize: Boolean(pick('randomize_interval', 0)),
+    types: channel?.types ? safeParse(channel.types, guild.autogen_types) : guild.autogen_types,
+    language: guild.language,
+    mentionsEnabled: Boolean(guild.mentions_enabled),
+    linksEnabled: Boolean(guild.links_enabled),
+    premium: isPremiumGuild(guildId),
+  };
+}
+
+/* ------------------------------------------------------------------ *
+ * Premium
+ * ------------------------------------------------------------------ */
+
+export function isPremiumGuild(guildId) {
+  if (!guildId) return false;
+  const row = getDb().prepare('SELECT premium_until FROM guilds WHERE guild_id = ?').get(guildId);
+  if (!row) return false;
+  return row.premium_until > Math.floor(Date.now() / 1000);
+}
+
+export function grantPremium(guildId, days, { note = null } = {}) {
+  getGuildSettings(guildId);
+  const now = Math.floor(Date.now() / 1000);
+  const row = getDb().prepare('SELECT premium_until FROM guilds WHERE guild_id = ?').get(guildId);
+  const base = Math.max(now, row?.premium_until || 0);
+  const until = base + days * 86_400;
+  getDb()
+    .prepare('UPDATE guilds SET premium_until = ?, updated_at = ? WHERE guild_id = ?')
+    .run(until, now, guildId);
+  clearGuildCache(guildId);
+  if (note) getDb().prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run(`premium_note:${guildId}`, note);
+  return until;
+}
+
+export function revokePremium(guildId) {
+  getDb()
+    .prepare('UPDATE guilds SET premium_until = 0, updated_at = ? WHERE guild_id = ?')
+    .run(Math.floor(Date.now() / 1000), guildId);
+  clearGuildCache(guildId);
+}
+
+export function createPremiumKey({ key, days, note = null }) {
+  getDb()
+    .prepare('INSERT INTO premium_keys (key, duration_days, note, created_at) VALUES (?, ?, ?, ?)')
+    .run(key, days, note, Math.floor(Date.now() / 1000));
+  return key;
+}
+
+export function redeemPremiumKey(key, guildId, userId) {
+  const row = getDb().prepare('SELECT * FROM premium_keys WHERE key = ?').get(key);
+  if (!row) return { ok: false, reason: 'not_found' };
+  if (row.redeemed_at) return { ok: false, reason: 'redeemed' };
+  const ts = Math.floor(Date.now() / 1000);
+  const result = getDb()
+    .prepare(
+      `UPDATE premium_keys SET redeemed_at = ?, redeemed_guild = ?, redeemed_by = ?
+       WHERE key = ? AND redeemed_at IS NULL`,
+    )
+    .run(ts, guildId, userId || null, key);
+  if (result.changes === 0) return { ok: false, reason: 'redeemed' };
+  const until = grantPremium(guildId, row.duration_days, { note: row.note });
+  return { ok: true, days: row.duration_days, until };
+}
+
+export function listPremiumKeys(limit = 50) {
+  return getDb()
+    .prepare('SELECT * FROM premium_keys ORDER BY created_at DESC LIMIT ?')
+    .all(limit);
+}
+
+/* ------------------------------------------------------------------ *
+ * Message corpus + Markov chain
+ * ------------------------------------------------------------------ */
+
+export function insertMessage({ id, guildId, channelId, authorId, content, createdAt }) {
+  getDb()
+    .prepare(
+      `INSERT INTO messages (id, guild_id, channel_id, author_id, content, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT (id) DO NOTHING`,
+    )
+    .run(id, guildId, channelId, authorId, content, createdAt);
+}
+
+export function pruneChannelMessages(guildId, channelId, keep = 5000) {
+  getDb()
+    .prepare(
+      `DELETE FROM messages WHERE guild_id = ? AND channel_id = ? AND id NOT IN (
+         SELECT id FROM messages WHERE guild_id = ? AND channel_id = ?
+         ORDER BY created_at DESC LIMIT ?
+       )`,
+    )
+    .run(guildId, channelId, guildId, channelId, keep);
+}
+
+export function addMarkovTransitions(guildId, channelId, transitions) {
+  if (!transitions.length) return;
+  const stmt = getDb().prepare(
+    `INSERT INTO markov (guild_id, channel_id, prefix, token, count) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT (guild_id, channel_id, prefix, token) DO UPDATE SET count = count + excluded.count`,
+  );
+  inTransaction(() => {
+    for (const [prefix, token, count] of transitions) {
+      stmt.run(guildId, channelId, prefix, token, count);
+    }
+  });
+}
+
+export function getMarkovRows(guildId, channelId) {
+  return getDb()
+    .prepare('SELECT prefix, token, count FROM markov WHERE guild_id = ? AND channel_id = ?')
+    .all(guildId, channelId);
+}
+
+export function listLearnedChannels(guildId) {
+  return getDb()
+    .prepare(
+      `SELECT channel_id, SUM(count) AS weight FROM markov
+       WHERE guild_id = ? GROUP BY channel_id ORDER BY weight DESC LIMIT 20`,
+    )
+    .all(guildId);
+}
+
+/**
+ * Keep a channel's chain bounded. Called after pruning the message corpus:
+ * once a channel exceeds the cap, drop one-off transitions and keep the
+ * frequent ones, which are what generation actually uses.
+ */
+export function pruneMarkov(guildId, channelId, maxRows = 200_000) {
+  const total = countMarkovRows(guildId, channelId);
+  if (total <= maxRows) return 0;
+  return getDb()
+    .prepare('DELETE FROM markov WHERE guild_id = ? AND channel_id = ? AND count = 1')
+    .run(guildId, channelId).changes;
+}
+
+export function countMarkovRows(guildId, channelId) {
+  return getDb()
+    .prepare('SELECT COUNT(*) AS c FROM markov WHERE guild_id = ? AND channel_id = ?')
+    .get(guildId, channelId).c;
+}
+
+export function corpusStats(guildId) {
+  const db = getDb();
+  const messages = db
+    .prepare('SELECT COUNT(*) AS c FROM messages WHERE guild_id = ?')
+    .get(guildId).c;
+  const channels = db
+    .prepare('SELECT COUNT(DISTINCT channel_id) AS c FROM messages WHERE guild_id = ?')
+    .get(guildId).c;
+  const transitions = db
+    .prepare('SELECT COUNT(*) AS c FROM markov WHERE guild_id = ?')
+    .get(guildId).c;
+  const images = db.prepare('SELECT COUNT(*) AS c FROM images WHERE guild_id = ?').get(guildId).c;
+  return { messages, channels, transitions, images };
+}
+
+export function getRecentMessages(guildId, channelId, limit = 200) {
+  return getDb()
+    .prepare(
+      `SELECT author_id, content, created_at FROM messages
+       WHERE guild_id = ? AND channel_id = ?
+       ORDER BY created_at DESC LIMIT ?`,
+    )
+    .all(guildId, channelId, limit);
+}
+
+export function getUserMessages(guildId, authorId, limit = 100) {
+  return getDb()
+    .prepare(
+      `SELECT channel_id, content, created_at FROM messages
+       WHERE guild_id = ? AND author_id = ? ORDER BY created_at DESC LIMIT ?`,
+    )
+    .all(guildId, authorId, limit);
+}
+
+export function countUserMessages(guildId, authorId) {
+  return getDb()
+    .prepare('SELECT COUNT(*) AS c FROM messages WHERE guild_id = ? AND author_id = ?')
+    .get(guildId, authorId).c;
+}
+
+export function wipeGuild(guildId) {
+  const db = getDb();
+  inTransaction(() => {
+    db.prepare('DELETE FROM messages WHERE guild_id = ?').run(guildId);
+    db.prepare('DELETE FROM markov WHERE guild_id = ?').run(guildId);
+    db.prepare('DELETE FROM images WHERE guild_id = ?').run(guildId);
+  });
+}
+
+export function wipeChannel(guildId, channelId) {
+  const db = getDb();
+  inTransaction(() => {
+    db.prepare('DELETE FROM messages WHERE guild_id = ? AND channel_id = ?').run(guildId, channelId);
+    db.prepare('DELETE FROM markov WHERE guild_id = ? AND channel_id = ?').run(guildId, channelId);
+    db.prepare('DELETE FROM images WHERE guild_id = ? AND channel_id = ?').run(guildId, channelId);
+  });
+}
+
+export function wipeUser(guildId, authorId) {
+  const db = getDb();
+  inTransaction(() => {
+    db.prepare('DELETE FROM messages WHERE guild_id = ? AND author_id = ?').run(guildId, authorId);
+  });
+}
+
+/* ------------------------------------------------------------------ *
+ * Filters
+ * ------------------------------------------------------------------ */
+
+export function listFilters(guildId) {
+  return getDb().prepare('SELECT word FROM filters WHERE guild_id = ? ORDER BY word').all(guildId).map((r) => r.word);
+}
+
+export function addFilter(guildId, word, addedBy = null) {
+  getDb()
+    .prepare('INSERT OR IGNORE INTO filters (guild_id, word, added_by, created_at) VALUES (?, ?, ?, ?)')
+    .run(guildId, word.toLowerCase(), addedBy, Math.floor(Date.now() / 1000));
+}
+
+export function removeFilter(guildId, word) {
+  return getDb()
+    .prepare('DELETE FROM filters WHERE guild_id = ? AND word = ?')
+    .run(guildId, word.toLowerCase()).changes;
+}
+
+/* ------------------------------------------------------------------ *
+ * Images
+ * ------------------------------------------------------------------ */
+
+export function addImage({ guildId, url, channelId, authorId }) {
+  getDb()
+    .prepare(
+      `INSERT INTO images (guild_id, url, channel_id, author_id, created_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (guild_id, url) DO NOTHING`,
+    )
+    .run(guildId, url, channelId, authorId, Math.floor(Date.now() / 1000));
+}
+
+export function randomImage(guildId, channelId = null) {
+  if (channelId) {
+    return getDb()
+      .prepare('SELECT url FROM images WHERE guild_id = ? AND channel_id = ? ORDER BY RANDOM() LIMIT 1')
+      .get(guildId, channelId);
+  }
+  return getDb()
+    .prepare('SELECT url FROM images WHERE guild_id = ? ORDER BY RANDOM() LIMIT 1')
+    .get(guildId);
+}
+
+export function pruneImages(guildId, keep = 3000) {
+  getDb()
+    .prepare(
+      `DELETE FROM images WHERE guild_id = ? AND url NOT IN (
+         SELECT url FROM images WHERE guild_id = ? ORDER BY created_at DESC LIMIT ?
+       )`,
+    )
+    .run(guildId, guildId, keep);
+}
+
+/* ------------------------------------------------------------------ *
+ * Stats
+ * ------------------------------------------------------------------ */
+
+function today() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+export function bumpStat(guildId, field, amount = 1) {
+  if (!['learned', 'generated', 'commands'].includes(field)) return;
+  getDb()
+    .prepare(
+      `INSERT INTO stats (guild_id, day, ${field}) VALUES (?, ?, ?)
+       ON CONFLICT (guild_id, day) DO UPDATE SET ${field} = ${field} + excluded.${field}`,
+    )
+    .run(guildId, today(), amount);
+}
+
+export function guildStats(guildId, days = 14) {
+  return getDb()
+    .prepare('SELECT day, learned, generated, commands FROM stats WHERE guild_id = ? ORDER BY day DESC LIMIT ?')
+    .all(guildId, days)
+    .reverse();
+}
+
+export function globalStats() {
+  const db = getDb();
+  return {
+    guilds: db.prepare('SELECT COUNT(*) AS c FROM guilds').get().c,
+    messages: db.prepare('SELECT COUNT(*) AS c FROM messages').get().c,
+    images: db.prepare('SELECT COUNT(*) AS c FROM images').get().c,
+    generated: db.prepare('SELECT COALESCE(SUM(generated), 0) AS c FROM stats').get().c,
+  };
+}
+
+export function getMeta(key, fallback = null) {
+  const row = getDb().prepare('SELECT value FROM meta WHERE key = ?').get(key);
+  return row ? row.value : fallback;
+}
+
+export function setMeta(key, value) {
+  getDb().prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run(key, String(value));
+}
+
+function safeParse(value, fallback) {
+  if (Array.isArray(value)) return value;
+  if (!value) return fallback;
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : fallback;
+  } catch {
+    return fallback;
+  }
+}

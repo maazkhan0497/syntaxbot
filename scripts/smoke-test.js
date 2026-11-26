@@ -1,0 +1,461 @@
+#!/usr/bin/env node
+/**
+ * End-to-end smoke test that does not need a Discord token:
+ * database schema, Markov learning + generation, premium keys, filters,
+ * every canvas renderer, the command registry and the dashboard routes.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+process.env.DATABASE_PATH = './data/smoke-test.db';
+process.env.DISCORD_CLIENT_ID = process.env.DISCORD_CLIENT_ID || '1234567890';
+process.env.DISCORD_CLIENT_SECRET = process.env.DISCORD_CLIENT_SECRET || 'smoke-secret';
+process.env.SESSION_SECRET = process.env.SESSION_SECRET || 'smoke-session-secret-value';
+process.env.PUBLIC_URL = process.env.PUBLIC_URL || 'http://localhost:3123';
+process.env.LOG_LEVEL = process.env.LOG_LEVEL || 'warn';
+process.env.ADMIN_USER_IDS = '1';
+
+const dbFile = path.join(root, 'data', 'smoke-test.db');
+for (const suffix of ['', '-wal', '-shm']) fs.rmSync(dbFile + suffix, { force: true });
+
+const results = [];
+function check(name, fn) {
+  try {
+    fn();
+    results.push({ name, ok: true });
+    console.log(`  ✓ ${name}`);
+  } catch (error) {
+    results.push({ name, ok: false, error });
+    console.error(`  ✗ ${name}: ${error.message}`);
+  }
+}
+
+async function checkAsync(name, fn) {
+  try {
+    await fn();
+    results.push({ name, ok: true });
+    console.log(`  ✓ ${name}`);
+  } catch (error) {
+    results.push({ name, ok: false, error });
+    console.error(`  ✗ ${name}: ${error.message}`);
+  }
+}
+
+const SAMPLE = [
+  'honestly the new patch made the whole game feel different and i kind of love it',
+  'we should probably stop staying up until four in the morning playing ranked',
+  'did anyone else see how the server went down right in the middle of the match',
+  'i will bring snacks if someone else brings the terrible movie choices',
+  'my cat walked across the keyboard and somehow won the argument for me',
+  'the update notes are longer than my thesis and twice as confusing',
+  'nothing beats a cold drink and absolutely no plans for the evening',
+  'who keeps moving the chairs back to the wrong side of the room',
+  'that boss fight took us nine tries and i blame the lag completely',
+  'the coffee machine is broken again so today is officially cancelled',
+  'i think the pizza place changed their recipe and nobody told us',
+  'we need a plan before the weekend or we will just argue about it again',
+  'the train was late so i finished an entire book on the platform',
+  'somebody please explain why the printer only works when i look at it',
+  'new season starts next week and i am not emotionally prepared',
+];
+
+const SAMPLE_TWO = [
+  'the dungeon run was going fine until the healer fell asleep mid fight',
+  'i rolled a natural one and the dungeon master laughed for a full minute',
+  'we are absolutely not splitting the party again after last time',
+  'my character has thirty seven pages of backstory and zero survival skills',
+  'the tavern keeper knows too much and i do not trust the ale',
+];
+
+async function main() {
+  console.log('\nSyntaxBot smoke test\n');
+
+  const db = await import('../src/lib/db.js');
+  const store = await import('../src/lib/store.js');
+  const markov = await import('../src/lib/markov.js');
+  const filters = await import('../src/lib/filters.js');
+
+  console.log('Database');
+  db.openDatabase();
+  check('schema created with expected tables', () => {
+    const rows = db
+      .getDb()
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+      .all()
+      .map((row) => row.name);
+    for (const table of ['guilds', 'channels', 'messages', 'markov', 'filters', 'stats', 'images', 'premium_keys', 'sessions']) {
+      assert.ok(rows.includes(table), `missing table ${table}`);
+    }
+  });
+
+  check('guild settings get/update roundtrip', () => {
+    const created = store.getGuildSettings('100');
+    assert.equal(created.prefix, '!');
+    const updated = store.updateGuildSettings('100', { language: 'ru', autogen_every: 55, autogen_types: '["text","impact"]' });
+    assert.equal(updated.language, 'ru');
+    assert.equal(updated.autogen_every, 55);
+    assert.deepEqual(updated.autogen_types, ['text', 'impact']);
+  });
+
+  check('channel overrides fall back to guild values', () => {
+    store.upsertChannelSettings('100', '200', { read_enabled: 1, autogen_enabled: 1 });
+    const effective = store.effectiveChannelConfig('100', '200');
+    assert.equal(effective.autogenEnabled, true);
+    assert.equal(effective.autogenEvery, 55);
+    assert.equal(effective.readEnabled, true);
+  });
+
+  console.log('\nLearning + generation');
+  check('sample corpus is learned into two channels', () => {
+    for (const text of SAMPLE) {
+      store.insertMessage({
+        id: `m-${Math.random().toString(36).slice(2)}`,
+        guildId: '100',
+        channelId: '200',
+        authorId: '300',
+        content: text,
+        createdAt: Math.floor(Date.now() / 1000),
+      });
+      markov.learnText('100', '200', text);
+    }
+    for (const text of SAMPLE_TWO) markov.learnText('100', '201', text);
+    assert.ok(store.countMarkovRows('100', '200') > 50);
+    assert.ok(store.countMarkovRows('100', '201') > 10);
+  });
+
+  const generated = [];
+  check('markov generates text from a channel', () => {
+    for (let i = 0; i < 8; i += 1) {
+      const text = markov.generateText({ guildId: '100', channelId: '200', minWords: 6, maxWords: 20 });
+      assert.ok(text.length > 5, 'generated text was empty');
+      generated.push(text);
+    }
+  });
+  check('generated sentences vary', () => {
+    assert.ok(new Set(generated).size >= 5, `only ${new Set(generated).size} unique outputs`);
+  });
+  check('generation is independent per channel', () => {
+    const dungeonWords = [];
+    for (let i = 0; i < 15; i += 1) {
+      dungeonWords.push(markov.generateText({ guildId: '100', channelId: '201', minWords: 5, maxWords: 16 }));
+    }
+    const blob = dungeonWords.join(' ').toLowerCase();
+    assert.ok(/dungeon|healer|party|tavern|character|ale/.test(blob), 'channel 201 text did not reflect its own corpus');
+  });
+  check('continuation respects a starting phrase', () => {
+    const text = markov.continueText('100', '200', 'the coffee machine', { minWords: 5, maxWords: 20 });
+    assert.ok(text.length > 10, 'no continuation produced');
+    assert.ok(text.toLowerCase().startsWith('the coffee machine') || text.toLowerCase().includes('coffee'), text);
+  });
+  check('markov cache invalidates after learning', () => {
+    const before = markov.chainSize('100', '200');
+    markov.learnText('100', '200', 'a brand new sentence about a submarine made of cheese and ambition');
+    const after = markov.chainSize('100', '200');
+    assert.ok(after > before, 'chain did not grow after learning');
+  });
+  check('guild corpus stats', () => {
+    const stats = store.corpusStats('100');
+    assert.ok(stats.messages >= SAMPLE.length);
+    assert.ok(stats.transitions > 50);
+  });
+
+  console.log('\nFilters + privacy');
+  check('word filters block learning input', () => {
+    store.addFilter('100', 'pineapple');
+    assert.ok(store.listFilters('100').includes('pineapple'));
+    assert.equal(filters.containsFilteredWord('i like pineapple pizza', store.listFilters('100')), true);
+    store.removeFilter('100', 'pineapple');
+    assert.equal(store.listFilters('100').includes('pineapple'), false);
+  });
+  check('normalisation strips mentions, links and custom emoji', () => {
+    const text = filters.normalizeContent('hey <@123> look at <#456> https://example.com <:cat:789> now');
+    assert.ok(!text.includes('https://'));
+    assert.ok(!text.includes('<@'));
+    assert.ok(!text.includes('<:cat'));
+  });
+  check('sanitizeOutput neutralises everyone mentions', () => {
+    const safe = filters.sanitizeOutput('@everyone hello <@123>', { allowMentions: false });
+    assert.ok(!/@everyone/.test(safe));
+    assert.ok(!safe.includes('<@123>'));
+  });
+  check('wipe removes channel data only', () => {
+    store.wipeChannel('100', '201');
+    assert.equal(store.countMarkovRows('100', '201'), 0);
+    assert.ok(store.countMarkovRows('100', '200') > 0);
+    markov.markDirty('100', '201');
+  });
+
+  console.log('\nPremium');
+  check('premium keys create, redeem and grant access', () => {
+    store.createPremiumKey({ key: 'SB-TEST-KEY-0001', days: 30, note: 'smoke' });
+    assert.equal(store.isPremiumGuild('100'), false);
+    const result = store.redeemPremiumKey('SB-TEST-KEY-0001', '100', '1');
+    assert.equal(result.ok, true);
+    assert.equal(result.days, 30);
+    assert.equal(store.isPremiumGuild('100'), true);
+    const second = store.redeemPremiumKey('SB-TEST-KEY-0001', '100', '1');
+    assert.equal(second.ok, false);
+    assert.equal(second.reason, 'redeemed');
+  });
+  await checkAsync('free and premium limits differ', async () => {
+    const premium = await import('../src/lib/premium.js');
+    assert.ok(premium.PREMIUM_LIMITS.premium.cooldownSeconds < premium.PREMIUM_LIMITS.free.cooldownSeconds);
+    assert.ok(premium.PREMIUM_LIMITS.premium.maxFilters > premium.PREMIUM_LIMITS.free.maxFilters);
+    assert.equal(premium.isTypeAllowed('emoji', false), false);
+    assert.equal(premium.isTypeAllowed('emoji', true), true);
+  });
+
+  console.log('\nImage rendering');
+  const canvasModule = await import('@napi-rs/canvas');
+  const memes = await import('../src/render/memes.js');
+  const { loadImage } = await import('@napi-rs/canvas');
+
+  const sourceCanvas = canvasModule.createCanvas(640, 480);
+  const sourceCtx = sourceCanvas.getContext('2d');
+  const gradient = sourceCtx.createLinearGradient(0, 0, 640, 480);
+  gradient.addColorStop(0, '#20304a');
+  gradient.addColorStop(1, '#9a5b3a');
+  sourceCtx.fillStyle = gradient;
+  sourceCtx.fillRect(0, 0, 640, 480);
+  sourceCtx.fillStyle = '#f4e3c0';
+  sourceCtx.beginPath();
+  sourceCtx.arc(320, 240, 120, 0, Math.PI * 2);
+  sourceCtx.fill();
+  const image = await loadImage(sourceCanvas.toBuffer('image/png'));
+
+  const assertPng = (buffer, label) => {
+    assert.ok(Buffer.isBuffer(buffer), `${label} did not return a buffer`);
+    assert.ok(buffer.length > 1000, `${label} image suspiciously small (${buffer.length} bytes)`);
+    assert.equal(buffer.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', `${label} is not a PNG`);
+  };
+
+  const renders = [
+    ['impact', () => memes.renderImpact({ image, top: 'when the bot', bottom: 'actually works' })],
+    ['bruh', () => memes.renderBruh({ image, caption: 'bruh', author: 'tester' })],
+    ['demotivator', () => memes.renderDemotivator({ image, title: 'SOCIETY', subtitle: 'nobody asked but here we are' })],
+    ['jacque', () => memes.renderQuote({ image, quote: 'the coffee machine is broken so today is cancelled', author: 'tester' })],
+    ['lobster', () => memes.renderLobster({ image, text: 'bon appétit' })],
+    ['rage', () => memes.renderRage({ panels: [{ text: 'when it works', face: 'lol' }, { text: 'and then it does not', face: 'rage' }, { text: '', face: 'shock' }, { text: 'send help', face: 'cringe' }] })],
+    ['comics', () => memes.renderComic({ panels: [{ text: 'did you fix the bug', author: 'ana' }, { text: 'i fixed one bug and made two more', author: 'bo' }, { text: 'ship it', author: 'ana' }] })],
+    ['emoji', () => memes.renderEmojiImage({ text: 'hello world', faces: 4 })],
+    ['fallback backgrounds', () => memes.renderImpact({ image: null, top: 'no image', bottom: 'still works' })],
+  ];
+  for (const [name, run] of renders) {
+    await checkAsync(`render ${name}`, async () => assertPng(await run(), name));
+  }
+
+  console.log('\nCommands and dashboard');
+  const commandModule = await import('../src/commands/index.js');
+  check('every command registered with unique names', () => {
+    assert.ok(commandModule.commands.size >= 29, `only ${commandModule.commands.size} commands`);
+    const names = commandModule.commandPayload.map((command) => command.name);
+    assert.equal(new Set(names).size, names.length, 'duplicate command names');
+    for (const name of ['generate', 'write', 'bugurt', 'dialog', 'string', 'bruge', 'impact', 'demotivator', 'rage', 'jacque', 'lobster', 'comics', 'autogen', 'interval', 'randominterval', 'event', 'config', 'read', 'language', 'prefix', 'wizard', 'filters', 'wipe', 'requestdata', 'togglementions', 'togglelinks', 'help', 'premium', 'botinfo', 'information']) {
+      if (name === 'bruge') continue;
+      assert.ok(names.includes(name), `missing command ${name}`);
+    }
+  });
+
+  // Exercise real command execute() bodies with a mocked interaction.
+  const members = new Map();
+  const mockGuild = {
+    id: '100',
+    name: 'Smoke Guild',
+    members: { cache: members },
+    channels: { cache: new Map() },
+  };
+  function mockInteraction({ subcommand = undefined, strings = {}, numbers = {}, booleans = {}, channels = {}, users = {}, attachments = {}, permissions = true } = {}) {
+    const html = {
+      guildId: '100',
+      guild: mockGuild,
+      channel: { id: '200', name: 'general', guild: mockGuild },
+      channelId: '200',
+      user: { id: '1', username: 'tester', displayName: 'tester', bot: false },
+      member: { displayName: 'tester', user: { id: '1', bot: false } },
+      memberPermissions: { has: () => permissions },
+      client: {
+        guilds: { cache: new Map([['100', mockGuild]]) },
+        ws: { ping: 42 },
+        user: { tag: 'SyntaxBot#0001', displayAvatarURL: () => '' },
+      },
+      deferred: false,
+      replied: false,
+      responses: [],
+      inGuild: () => true,
+      options: {
+        getSubcommand: () => subcommand,
+        getSubcommandGroup: () => null,
+        getString: (name) => strings[name] ?? null,
+        getInteger: (name) => numbers[name] ?? null,
+        getBoolean: (name) => booleans[name] ?? null,
+        getChannel: (name) => channels[name] ?? null,
+        getUser: (name) => users[name] ?? null,
+        getAttachment: (name) => attachments[name] ?? null,
+      },
+      async reply(payload) {
+        html.responses.push(payload);
+        html.replied = true;
+        return payload;
+      },
+      async editReply(payload) {
+        html.responses.push(payload);
+        html.deferred = false;
+        return payload;
+      },
+      async followUp(payload) {
+        html.responses.push(payload);
+        return payload;
+      },
+      async deferReply() {
+        html.deferred = true;
+      },
+      async fetchReply() {
+        return { awaitMessageComponent: async () => { throw new Error('not used'); } };
+      },
+    };
+    return html;
+  }
+
+  const commandTests = [
+    ['generate', {}],
+    ['write', { numbers: { sentences: 2 } }],
+    ['bugurt', { numbers: { heat: 6 } }],
+    ['dialog', { numbers: { lines: 4 } }],
+    ['filters', { subcommand: 'list' }],
+    ['config', { subcommand: 'view' }],
+    ['information', {}],
+    ['premium', {}],
+    ['help', {}],
+    ['botinfo', {}],
+    ['autogen', { subcommand: 'status' }],
+    ['read', { subcommand: 'status' }],
+    ['rage', { numbers: { count: 2 } }],
+    ['bruh', {}],
+    ['language', { strings: { language: 'ru' } }],
+    ['togglementions', { booleans: { enabled: true } }],
+  ];
+
+  for (const [name, options] of commandTests) {
+    await checkAsync(`command /${name} executes`, async () => {
+      const module = commandModule.commands.get(name);
+      assert.ok(module, `command ${name} missing`);
+      const interaction = mockInteraction(options);
+      await module.execute(interaction);
+      assert.ok(interaction.responses.length > 0, 'command produced no response');
+      const first = interaction.responses[0];
+      assert.ok(first.content !== undefined || first.embeds || first.files, 'empty response payload');
+      if (typeof first.content === 'string') {
+        assert.ok(
+          !/Something went wrong|Что-то пошло не так|That command failed/i.test(first.content),
+          `error response: ${first.content}`,
+        );
+      }
+    });
+  }
+
+  await checkAsync('config rejects non-managers', async () => {
+    const module = commandModule.commands.get('config');
+    const interaction = mockInteraction({ subcommand: 'set', strings: { key: 'read', value: 'on' }, permissions: false });
+    await module.execute(interaction);
+    const refusal = interaction.responses[0];
+    assert.ok(refusal.ephemeral === true || Boolean(refusal.flags), 'expected an ephemeral refusal');
+    assert.ok(/manage|управля/i.test(String(interaction.responses[0].content)), 'expected a permission message');
+  });
+
+  const views = await import('../src/dashboard/views.js');
+  const premiumModule = await import('../src/lib/premium.js');
+  const guild = { id: '100', name: 'Smoke Guild', icon: null };
+  const viewSettings = store.getGuildSettings('100');
+  const viewLimits = premiumModule.limitsFor(true);
+  const baseView = { user: { id: '1', username: 'tester', avatar: '' }, loginUrl: '/auth/login', flash: { type: 'ok', message: 'saved' } };
+  const pages = [
+    ['landing', () => views.landingPage({ ...baseView, stats: store.globalStats() })],
+    ['guild picker', () => views.guildPicker({ ...baseView, guilds: [{ ...guild, manageable: true }], botGuilds: new Set(['100']) })],
+    ['overview', () => views.overviewPage({ ...baseView, guild, guildMeta: { invite: '#' }, settings: viewSettings, stats: store.corpusStats('100'), daily: store.guildStats('100', 14), channels: 1, premium: true, limits: viewLimits, botPresent: true })],
+    ['settings', () => views.settingsPage({ ...baseView, guild, settings: viewSettings, premium: false, limits: premiumModule.limitsFor(false), botPresent: true })],
+    ['channels', () => views.channelsPage({ ...baseView, guild, channels: [{ id: '200', name: 'general' }], overrides: store.listChannelSettings('100'), premium: false, limits: premiumModule.limitsFor(false), botPresent: true })],
+    ['automation', () => views.automationPage({ ...baseView, guild, settings: viewSettings, activeChannels: [{ id: '200', name: 'general' }], premium: true, limits: viewLimits, botPresent: true })],
+    ['filters', () => views.filtersPage({ ...baseView, guild, filters: ['spoilers'], premium: false, limits: premiumModule.limitsFor(false), botPresent: true })],
+    ['stats', () => views.statsPage({ ...baseView, guild, settings: viewSettings, stats: store.corpusStats('100'), daily: store.guildStats('100', 14), premium: false, botPresent: true })],
+    ['premium', () => views.premiumPage({ ...baseView, guild, settings: viewSettings, premium: false, limits: viewLimits, freeLimits: premiumModule.PREMIUM_LIMITS.free, botPresent: true })],
+    ['admin', () => views.adminPage({ ...baseView, keys: store.listPremiumKeys(5), stats: store.globalStats() })],
+    ['error page', () => views.errorPage({ ...baseView, title: 'Nope', message: 'missing', status: 404 })],
+  ];
+  for (const [name, build] of pages) {
+    check(`dashboard view: ${name}`, () => {
+      const html = build();
+      assert.ok(html.includes('<!doctype html>'), 'missing doctype');
+      assert.ok(html.length > 500, 'suspiciously small page');
+      assert.ok(!html.includes('undefined</'), 'template leaked undefined');
+    });
+  }
+
+  const { createApp } = await import('../src/dashboard/server.js');
+  const fakeClient = { guilds: { cache: new Map() }, user: { tag: 'SyntaxBot#0001' } };
+  const app = createApp(fakeClient);
+  const server = await new Promise((resolve) => {
+    const instance = app.listen(0, '127.0.0.1', () => resolve(instance));
+  });
+  const port = server.address().port;
+  const base = `http://127.0.0.1:${port}`;
+
+  await checkAsync('landing page renders', async () => {
+    const response = await fetch(`${base}/`);
+    const html = await response.text();
+    assert.equal(response.status, 200);
+    assert.ok(html.includes('SyntaxBot'));
+    assert.ok(html.includes('Let it speak for itself'));
+  });
+  await checkAsync('health endpoint', async () => {
+    const response = await fetch(`${base}/healthz`);
+    const body = await response.json();
+    assert.equal(body.ok, true);
+  });
+  await checkAsync('dashboard requires login', async () => {
+    const response = await fetch(`${base}/dashboard`, { redirect: 'manual' });
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get('location'), '/auth/login');
+  });
+  await checkAsync('oauth login redirects to Discord', async () => {
+    const response = await fetch(`${base}/auth/login`, { redirect: 'manual' });
+    assert.equal(response.status, 302);
+    const location = response.headers.get('location');
+    assert.ok(location.startsWith('https://discord.com/oauth2/authorize'), location);
+    assert.ok(location.includes('client_id='));
+  });
+  await checkAsync('form posts without csrf are rejected', async () => {
+    const response = await fetch(`${base}/dashboard/100/settings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'prefix=%3F',
+      redirect: 'manual',
+    });
+    assert.ok(response.status === 403 || response.status === 302, `unexpected status ${response.status}`);
+  });
+  await checkAsync('unknown page returns 404', async () => {
+    const response = await fetch(`${base}/nope`);
+    assert.equal(response.status, 404);
+  });
+  server.close();
+
+  db.closeDatabase();
+  fs.rmSync(dbFile, { force: true });
+  fs.rmSync(`${dbFile}-wal`, { force: true });
+  fs.rmSync(`${dbFile}-shm`, { force: true });
+
+  const failed = results.filter((result) => !result.ok);
+  console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
+  if (failed.length) {
+    console.error(`\n${failed.length} check(s) failed:`);
+    for (const failure of failed) console.error(` - ${failure.name}: ${failure.error?.stack || failure.error}`);
+    process.exit(1);
+  }
+}
+
+main().catch((error) => {
+  console.error('Smoke test crashed:', error);
+  process.exit(1);
+});

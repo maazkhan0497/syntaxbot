@@ -1,0 +1,31 @@
+[Unit]
+Description=SyntaxBot Discord bot and dashboard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=syntaxbot
+Group=syntaxbot
+WorkingDirectory=/srv/syntaxbot
+Environment=NODE_ENV=production
+EnvironmentFile=/srv/syntaxbot/.env
+ExecStart=/usr/bin/node /srv/syntaxbot/src/index.js
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=20
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/syntaxbot/data
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

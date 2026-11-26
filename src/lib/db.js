@@ -1,0 +1,56 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import Database from 'better-sqlite3';
+import { config } from './config.js';
+import { logger } from './logger.js';
+
+const log = logger.child('db');
+
+let db = null;
+
+function applySchema(handle) {
+  const schemaPath = path.join(config.root, 'db', 'schema.sql');
+  const sql = fs.readFileSync(schemaPath, 'utf8');
+  handle.exec(sql);
+}
+
+export function openDatabase(filename = config.databasePath) {
+  if (db) return db;
+  if (filename !== ':memory:') fs.mkdirSync(path.dirname(filename), { recursive: true });
+
+  db = new Database(filename);
+  db.pragma('journal_mode = WAL');
+  db.pragma('synchronous = NORMAL');
+  db.pragma('busy_timeout = 5000');
+  db.pragma('foreign_keys = ON');
+  applySchema(db);
+
+  const version = db.pragma('user_version', { simple: true });
+  if (version === 0) {
+    db.pragma('user_version = 1');
+  }
+  log.info(`database ready at ${filename}`);
+  return db;
+}
+
+export function getDb() {
+  if (!db) openDatabase();
+  return db;
+}
+
+export function closeDatabase() {
+  if (db) {
+    try {
+      db.close();
+    } catch (error) {
+      log.warn('failed to close database', error);
+    }
+    db = null;
+  }
+}
+
+export function inTransaction(fn) {
+  const handle = getDb();
+  const wrapped = handle.transaction(fn);
+  return wrapped();
+}

@@ -1,0 +1,154 @@
+/**
+ * SyntaxBot entrypoint: Discord client + optional web dashboard.
+ */
+import { Client, Events, GatewayIntentBits, Partials, ActivityType } from 'discord.js';
+import { config, assertConfig } from './lib/config.js';
+import { logger } from './lib/logger.js';
+import { openDatabase, closeDatabase } from './lib/db.js';
+import { getGuildSettings, listGuilds, bumpStat } from './lib/store.js';
+import { learnMessage } from './lib/learning.js';
+import { noteMessage, startScheduler, stopScheduler, triggerEvent } from './lib/autogen.js';
+import { commands, commandPayload } from './commands/index.js';
+import { handleLegacyCommand } from './commands/legacy.js';
+import { langOf, respond } from './commands/util.js';
+
+const log = logger.child('bot');
+const startedAt = Date.now();
+
+async function registerCommands(client) {
+  if (!['1', 'true', 'yes'].includes(String(process.env.AUTO_DEPLOY_COMMANDS || '').toLowerCase())) return;
+  try {
+    if (config.devGuildId) {
+      const guild = await client.guilds.fetch(config.devGuildId);
+      await guild.commands.set(commandPayload);
+      log.info(`registered ${commandPayload.length} commands in dev guild ${guild.name}`);
+    } else {
+      await client.application.commands.set(commandPayload);
+      log.info(`registered ${commandPayload.length} global commands`);
+    }
+  } catch (error) {
+    log.error('automatic command registration failed — run `npm run deploy-commands`', error);
+  }
+}
+
+async function main() {
+  assertConfig({ requireToken: true });
+  openDatabase();
+
+  const client = new Client({
+    intents: [
+      GatewayIntentBits.Guilds,
+      GatewayIntentBits.GuildMessages,
+      GatewayIntentBits.MessageContent,
+      GatewayIntentBits.GuildMembers,
+    ],
+    partials: [Partials.Channel, Partials.Message],
+  });
+
+  client.once(Events.ClientReady, async (ready) => {
+    log.info(`logged in as ${ready.user.tag} in ${ready.guilds.cache.size} guilds`);
+    ready.user.setPresence({
+      activities: [{ name: '/help', type: ActivityType.Watching }],
+      status: 'online',
+    });
+
+    for (const guild of ready.guilds.cache.values()) {
+      getGuildSettings(guild.id); // ensure a settings row exists for the dashboard
+    }
+    startScheduler(ready);
+    await registerCommands(ready);
+
+    if (config.dashboard.enabled) {
+      const { startDashboard } = await import('./dashboard/server.js');
+      startDashboard(ready).catch((error) => log.error('dashboard failed to start', error));
+    }
+    log.info(`ready in ${Date.now() - startedAt} ms`);
+  });
+
+  client.on(Events.MessageCreate, async (message) => {
+    if (!message.guild || message.author.bot || message.system) return;
+    try {
+      const settings = getGuildSettings(message.guild.id);
+      if (settings.prefix && message.content.startsWith(settings.prefix)) {
+        const handled = await handleLegacyCommand(message, settings.prefix);
+        if (handled) return;
+      }
+      const learned = await learnMessage(message);
+      if (learned) noteMessage(message.guild.id, message.channel.id);
+    } catch (error) {
+      log.error('message handling failed', error);
+    }
+  });
+
+  client.on(Events.InteractionCreate, async (interaction) => {
+    if (!interaction.isChatInputCommand()) return;
+    const command = commands.get(interaction.commandName);
+    if (!command) return;
+    try {
+      await command.execute(interaction);
+      if (interaction.guildId) bumpStat(interaction.guildId, 'commands');
+    } catch (error) {
+      log.error(`/${interaction.commandName} failed`, error);
+      try {
+        const lang = interaction.guildId ? langOf(interaction) : 'en';
+        await respond(interaction, {
+          content: lang === 'ru' ? 'Команда не удалась. Ошибка записана в журнал.' : 'That command failed. The error has been logged.',
+          ephemeral: true,
+        });
+      } catch {
+        /* interaction already closed */
+      }
+    }
+  });
+
+  client.on(Events.GuildCreate, (guild) => {
+    log.info(`joined guild ${guild.name} (${guild.id})`);
+    getGuildSettings(guild.id);
+  });
+
+  client.on(Events.GuildMemberAdd, async (member) => {
+    if (member.user.bot) return;
+    await triggerEvent(member.guild, 'member_join').catch((error) => log.error('member_join event failed', error));
+  });
+
+  client.on(Events.GuildMemberRemove, async (member) => {
+    if (member.user?.bot) return;
+    await triggerEvent(member.guild, 'member_leave').catch((error) => log.error('member_leave event failed', error));
+  });
+
+  client.on(Events.GuildMemberUpdate, async (oldMember, newMember) => {
+    if (!oldMember.premiumSince && newMember.premiumSince) {
+      await triggerEvent(newMember.guild, 'boost').catch((error) => log.error('boost event failed', error));
+    }
+  });
+
+  client.on(Events.Error, (error) => log.error('client error', error));
+  client.on(Events.Warn, (message) => log.warn(message));
+
+  const shutdown = async (signal) => {
+    log.info(`${signal} received — shutting down`);
+    stopScheduler();
+    try {
+      await client.destroy();
+    } catch {
+      /* ignore */
+    }
+    closeDatabase();
+    process.exit(0);
+  };
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('unhandledRejection', (reason) => log.error('unhandled rejection', reason));
+  process.on('uncaughtException', (error) => {
+    log.error('uncaught exception', error);
+  });
+
+  await client.login(config.token);
+}
+
+main().catch((error) => {
+  log.error('fatal startup error', error);
+  process.exit(1);
+});
+
+export { listGuilds };

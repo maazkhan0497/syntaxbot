@@ -1,0 +1,230 @@
+import { SlashCommandSubcommandBuilder, ChannelType } from 'discord.js';
+import { slash, respond, langOf, safeExecute, canManageGuild, embed } from './util.js';
+import { cooldownGate } from './guards.js';
+import { config } from '../lib/config.js';
+import {
+  corpusStats,
+  effectiveChannelConfig,
+  getGuildSettings,
+  isPremiumGuild,
+  listChannelSettings,
+  listFilters,
+  updateGuildSettings,
+  upsertChannelSettings,
+} from '../lib/store.js';
+import { limitsFor } from '../lib/premium.js';
+import { c, languageLabel } from '../lib/i18n.js';
+import { timeLeft } from './util.js';
+
+const messages = {
+  en: {
+    needManage: 'You need **Manage Server** to change the configuration.',
+    saved: 'Updated **{key}** to `{value}`.',
+    unknown: 'Unknown setting. Available: autogen_every, interval, read, mentions, links, reset.',
+    reset: 'Server configuration restored to defaults. Learned messages were kept.',
+    title: 'Server configuration',
+    premiumUntil: 'Premium',
+  },
+  ru: {
+    needManage: 'Нужно право **Управлять сервером**.',
+    saved: 'Параметр **{key}** теперь `{value}`.',
+    unknown: 'Неизвестный параметр. Доступно: autogen_every, interval, read, mentions, links, reset.',
+    reset: 'Настройки сброшены. Выученные сообщения сохранены.',
+    title: 'Настройки сервера',
+    premiumUntil: 'Premium',
+  },
+};
+
+const view = new SlashCommandSubcommandBuilder().setName('view').setDescription('Show the current configuration');
+
+const set = new SlashCommandSubcommandBuilder()
+  .setName('set')
+  .setDescription('Change a configuration value')
+  .addStringOption((option) =>
+    option
+      .setName('key')
+      .setDescription('Setting name')
+      .setRequired(true)
+      .addChoices(
+        { name: 'autogen_every (messages between posts)', value: 'autogen_every' },
+        { name: 'interval (minutes, 0 = off)', value: 'interval' },
+        { name: 'read (learn messages at all)', value: 'read' },
+        { name: 'mentions (allow mentions in output)', value: 'mentions' },
+        { name: 'links (allow links in output)', value: 'links' },
+      ),
+  )
+  .addStringOption((option) => option.setName('value').setDescription('New value').setRequired(true).setMaxLength(60));
+
+const reset = new SlashCommandSubcommandBuilder().setName('reset').setDescription('Reset all server settings to defaults');
+
+const channel = new SlashCommandSubcommandBuilder()
+  .setName('channel')
+  .setDescription('Configure a single channel')
+  .addChannelOption((option) =>
+    option.setName('channel').setDescription('Channel to configure').setRequired(true).addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement),
+  )
+  .addStringOption((option) =>
+    option
+      .setName('key')
+      .setDescription('Setting')
+      .setRequired(true)
+      .addChoices(
+        { name: 'read_enabled', value: 'read_enabled' },
+        { name: 'autogen_enabled', value: 'autogen_enabled' },
+        { name: 'default (inherit from server)', value: 'default' },
+      ),
+  )
+  .addBooleanOption((option) => option.setName('value').setDescription('On or off').setRequired(true));
+
+export const data = slash('config', 'View and change bot configuration')
+  .addSubcommand(view)
+  .addSubcommand(set)
+  .addSubcommand(reset)
+  .addSubcommand(channel);
+
+export async function execute(interaction) {
+  const lang = langOf(interaction);
+  const t = (key, vars) => messages[lang]?.[key] || messages.en[key];
+  await safeExecute(
+    interaction,
+    async () => {
+      const sub = interaction.options.getSubcommand();
+
+      if (sub === 'view') {
+        const settings = getGuildSettings(interaction.guildId);
+        const premium = isPremiumGuild(interaction.guildId);
+        const stats = corpusStats(interaction.guildId);
+        const channels = listChannelSettings(interaction.guildId);
+        const fields = [
+          { name: 'Prefix', value: settings.prefix ? `\`${settings.prefix}\`` : '—', inline: true },
+          { name: c(lang, 'language'), value: languageLabel(settings.language), inline: true },
+          {
+            name: t('premiumUntil'),
+            value: premium ? timeLeft(settings.premium_until) : c(lang, 'free'),
+            inline: true,
+          },
+          { name: 'Reading', value: settings.read_enabled ? c(lang, 'on') : c(lang, 'off'), inline: true },
+          { name: 'Autogen', value: settings.autogen_enabled ? c(lang, 'on') : c(lang, 'off'), inline: true },
+          { name: 'Autogen every', value: `${settings.autogen_every} msgs`, inline: true },
+          {
+            name: 'Interval',
+            value: settings.interval_min
+              ? `${settings.interval_min}–${settings.interval_max || settings.interval_min} min`
+              : '—',
+            inline: true,
+          },
+          { name: 'Mentions', value: settings.mentions_enabled ? c(lang, 'on') : c(lang, 'off'), inline: true },
+          { name: 'Links', value: settings.links_enabled ? c(lang, 'on') : c(lang, 'off'), inline: true },
+          {
+            name: 'Corpus',
+            value: `${stats.messages} messages · ${stats.transitions} transitions · ${stats.images} images`,
+          },
+          { name: 'Custom filters', value: `${listFilters(interaction.guildId).length} / ${limitsFor(premium).maxFilters}` },
+          { name: 'Channel overrides', value: channels.length ? `${channels.length} configured` : '—' },
+        ];
+        await respond(interaction, {
+          embeds: [embed({ title: t('title'), color: config.colors.brand, fields })],
+          ephemeral: true,
+        });
+        return;
+      }
+
+      if (!canManageGuild(interaction)) {
+        await respond(interaction, { content: t('needManage'), ephemeral: true });
+        return;
+      }
+      if (!(await cooldownGate(interaction, 'config', lang))) return;
+
+      if (sub === 'reset') {
+        updateGuildSettings(interaction.guildId, {
+          prefix: '!',
+          language: 'en',
+          read_enabled: 1,
+          autogen_enabled: 0,
+          autogen_every: 120,
+          autogen_types: '["text"]',
+          interval_min: 0,
+          interval_max: 0,
+          randomize_interval: 0,
+          event_types: '[]',
+          mentions_enabled: 1,
+          links_enabled: 1,
+        });
+        await respond(interaction, { content: t('reset'), ephemeral: true });
+        return;
+      }
+
+      if (sub === 'channel') {
+        const channel = interaction.options.getChannel('channel', true);
+        const key = interaction.options.getString('key', true);
+        const value = interaction.options.getBoolean('value', true);
+        if (key === 'default') {
+          updateGuildSettings(interaction.guildId, {});
+          // Clear the override by setting all fields to NULL.
+          const { getDb } = await import('../lib/db.js');
+          getDb().prepare('DELETE FROM channels WHERE guild_id = ? AND channel_id = ?').run(interaction.guildId, channel.id);
+          await respond(interaction, { content: `Channel override removed for <#${channel.id}>.`, ephemeral: true });
+          return;
+        }
+        upsertChannelSettings(interaction.guildId, channel.id, { [key]: value ? 1 : 0 });
+        await respond(interaction, {
+          content: t('saved', { key: `${key} for #${channel.name}`, value: value ? 'on' : 'off' }),
+          ephemeral: true,
+        });
+        return;
+      }
+
+      // set
+      const key = interaction.options.getString('key', true);
+      const raw = interaction.options.getString('value', true)?.trim().toLowerCase();
+      const premium = isPremiumGuild(interaction.guildId);
+      const limits = limitsFor(premium);
+
+      if (key === 'autogen_every') {
+        const every = Number.parseInt(raw, 10);
+        if (!Number.isFinite(every) || every < limits.minAutogenEvery || every > 10000) {
+          await respond(interaction, {
+            content: c(lang, 'invalidNumber', { value: raw, min: limits.minAutogenEvery, max: 10000 }),
+            ephemeral: true,
+          });
+          return;
+        }
+        updateGuildSettings(interaction.guildId, { autogen_every: every });
+        await respond(interaction, { content: t('saved', { key, value: every }), ephemeral: true });
+        return;
+      }
+      if (key === 'interval') {
+        const minutes = Number.parseInt(raw, 10);
+        if (!Number.isFinite(minutes) || minutes < 0 || minutes > 1440) {
+          await respond(interaction, { content: c(lang, 'invalidNumber', { value: raw, min: 0, max: 1440 }), ephemeral: true });
+          return;
+        }
+        if (minutes > 0 && minutes < limits.minIntervalMinutes) {
+          await respond(interaction, {
+            content: `Minimum interval is ${limits.minIntervalMinutes} minutes on your plan.`,
+            ephemeral: true,
+          });
+          return;
+        }
+        updateGuildSettings(interaction.guildId, { interval_min: minutes, interval_max: minutes });
+        await respond(interaction, { content: t('saved', { key, value: minutes }), ephemeral: true });
+        return;
+      }
+      if (['read', 'mentions', 'links'].includes(key)) {
+        const truthy = ['on', 'true', 'yes', '1', 'enable', 'enabled'].includes(raw);
+        const falsy = ['off', 'false', 'no', '0', 'disable', 'disabled'].includes(raw);
+        if (!truthy && !falsy) {
+          await respond(interaction, { content: 'Value must be `on` or `off`.', ephemeral: true });
+          return;
+        }
+        const column = { read: 'read_enabled', mentions: 'mentions_enabled', links: 'links_enabled' }[key];
+        updateGuildSettings(interaction.guildId, { [column]: truthy ? 1 : 0 });
+        await respond(interaction, { content: t('saved', { key, value: truthy ? 'on' : 'off' }), ephemeral: true });
+        return;
+      }
+
+      await respond(interaction, { content: t('unknown'), ephemeral: true });
+    },
+    lang,
+  );
+}

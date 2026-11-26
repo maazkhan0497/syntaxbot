@@ -1,0 +1,117 @@
+-- SyntaxBot database schema (SQLite).
+-- Applied automatically at startup; migrations are tracked with PRAGMA user_version.
+
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+
+-- One row per guild the bot has seen.
+CREATE TABLE IF NOT EXISTS guilds (
+  guild_id          TEXT PRIMARY KEY,
+  prefix            TEXT    NOT NULL DEFAULT '!',
+  language          TEXT    NOT NULL DEFAULT 'en',
+  premium_until     INTEGER NOT NULL DEFAULT 0,   -- unix seconds
+  read_enabled      INTEGER NOT NULL DEFAULT 1,   -- master switch for message learning
+  autogen_enabled   INTEGER NOT NULL DEFAULT 0,
+  autogen_every     INTEGER NOT NULL DEFAULT 120, -- messages between automatic posts
+  autogen_types     TEXT    NOT NULL DEFAULT '["text"]',
+  interval_min      INTEGER NOT NULL DEFAULT 0,   -- minutes, 0 = disabled
+  interval_max      INTEGER NOT NULL DEFAULT 0,
+  randomize_interval INTEGER NOT NULL DEFAULT 0,
+  event_types       TEXT    NOT NULL DEFAULT '[]',-- ["member_join","boost","daily"]
+  mentions_enabled  INTEGER NOT NULL DEFAULT 1,
+  links_enabled     INTEGER NOT NULL DEFAULT 1,
+  created_at        INTEGER NOT NULL,
+  updated_at        INTEGER NOT NULL
+);
+
+-- Per-channel overrides. NULL means "inherit from guild".
+CREATE TABLE IF NOT EXISTS channels (
+  guild_id          TEXT NOT NULL,
+  channel_id        TEXT NOT NULL,
+  read_enabled      INTEGER,
+  autogen_enabled   INTEGER,
+  autogen_every     INTEGER,
+  interval_min      INTEGER,
+  interval_max      INTEGER,
+  randomize_interval INTEGER,
+  types             TEXT,
+  updated_at        INTEGER NOT NULL,
+  PRIMARY KEY (guild_id, channel_id)
+);
+
+-- Learned message corpus. Pruned per channel to keep the database bounded.
+CREATE TABLE IF NOT EXISTS messages (
+  id          TEXT PRIMARY KEY,
+  guild_id    TEXT NOT NULL,
+  channel_id  TEXT NOT NULL,
+  author_id   TEXT NOT NULL,
+  content     TEXT NOT NULL,
+  created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_messages_channel ON messages (guild_id, channel_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_messages_author  ON messages (guild_id, author_id);
+
+-- Markov-chain transition counts: prefix (space-joined context) -> next token.
+CREATE TABLE IF NOT EXISTS markov (
+  guild_id   TEXT NOT NULL,
+  channel_id TEXT NOT NULL,
+  prefix     TEXT NOT NULL,
+  token      TEXT NOT NULL,
+  count      INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY (guild_id, channel_id, prefix, token)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_markov_prefix ON markov (guild_id, channel_id, prefix);
+
+-- Custom word filters.
+CREATE TABLE IF NOT EXISTS filters (
+  guild_id TEXT NOT NULL,
+  word     TEXT NOT NULL,
+  added_by TEXT,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (guild_id, word)
+);
+
+-- Daily counters for the dashboard and /information.
+CREATE TABLE IF NOT EXISTS stats (
+  guild_id  TEXT NOT NULL,
+  day       TEXT NOT NULL, -- YYYY-MM-DD (UTC)
+  learned   INTEGER NOT NULL DEFAULT 0,
+  generated INTEGER NOT NULL DEFAULT 0,
+  commands  INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (guild_id, day)
+);
+
+-- Images collected from channels that allow reading, used as meme material.
+CREATE TABLE IF NOT EXISTS images (
+  guild_id   TEXT NOT NULL,
+  url        TEXT NOT NULL,
+  channel_id TEXT NOT NULL,
+  author_id  TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (guild_id, url)
+);
+
+-- Premium activation keys (minted by the server owner, redeemed by guild admins).
+CREATE TABLE IF NOT EXISTS premium_keys (
+  key           TEXT PRIMARY KEY,
+  duration_days INTEGER NOT NULL,
+  note          TEXT,
+  created_at    INTEGER NOT NULL,
+  redeemed_at   INTEGER,
+  redeemed_guild TEXT,
+  redeemed_by   TEXT
+);
+
+-- Dashboard login sessions (express-session store).
+CREATE TABLE IF NOT EXISTS sessions (
+  sid    TEXT PRIMARY KEY,
+  sess   TEXT NOT NULL,
+  expire INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_expire ON sessions (expire);
+
+-- Legacy-prefix invocation counters (used by /botinfo and the dashboard).
+CREATE TABLE IF NOT EXISTS meta (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
