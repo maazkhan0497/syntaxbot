@@ -11,7 +11,8 @@ export const data = slash('welcome', 'Set up a welcome embed for new members')
     .addStringOption((o) => o.setName('title').setDescription('Supports {server} and {user}').setMaxLength(256))
     .addStringOption((o) => o.setName('message').setDescription('Supports {user}, {server}, {memberCount}, {accountAge}, {joinedAt}, {invitedBy}').setMaxLength(3500))
     .addStringOption((o) => o.setName('banner').setDescription('Optional HTTPS banner image URL').setMaxLength(500)))
-  .addSubcommand((s) => s.setName('test').setDescription('Preview your saved welcome embed privately'))
+  .addSubcommand((s) => s.setName('test').setDescription('Preview your saved welcome embed')
+    .addBooleanOption((o) => o.setName('public').setDescription('Show the preview to everyone in this channel')))
   .addSubcommand((s) => s.setName('disable').setDescription('Stop automatic welcome embeds'));
 
 export function renderWelcomeEmbed(member, settings, timestamp = Date.now(), inviter = null) {
@@ -59,7 +60,13 @@ export async function execute(interaction) {
       if (!settings) {
         await respond(interaction, { content: 'Set up welcome embeds first with `/welcome setup`.', ephemeral: true }); return;
       }
-      await respond(interaction, { content: `Private preview for <#${settings.channel_id}>. Invite attribution is **Unknown** in a test preview; real joins use tracked invite usage when Discord makes it identifiable.`, embeds: [renderWelcomeEmbed(interaction.member, settings)], ephemeral: true });
+      const isPublic = interaction.options.getBoolean('public') || false;
+      await respond(interaction, {
+        content: `${isPublic ? 'Public' : 'Private'} preview for <#${settings.channel_id}>. Invite attribution is **Unknown** in a test preview; real joins use tracked invite usage when Discord makes it identifiable.`,
+        embeds: [renderWelcomeEmbed(interaction.member, settings)],
+        ephemeral: !isPublic,
+        allowedMentions: { parse: [] },
+      });
       return;
     }
     const channel = interaction.options.getChannel('channel', true);

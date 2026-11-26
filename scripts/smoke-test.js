@@ -385,6 +385,11 @@ async function main() {
       assert.ok(names.includes(name), `missing command ${name}`);
     }
   });
+  check('welcome test includes an optional public visibility setting', () => {
+    const command = commandModule.commandPayload.find((entry) => entry.name === 'welcome');
+    const test = command.options.find((entry) => entry.name === 'test');
+    assert.ok(test.options.some((option) => option.name === 'public' && option.type === 5));
+  });
 
   // Exercise real command execute() bodies with a mocked interaction.
   const members = new Map();

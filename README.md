@@ -294,7 +294,8 @@ For a same-server role gate, run `/verify role:@Verified channel:#verify`. Set t
 account age, join time, and the member avatar. Optional `title` and `message` accept `{user}`, `{server}`,
 `{memberCount}`, `{accountAge}`, `{joinedAt}`, and `{invitedBy}`; `banner` accepts an HTTPS image URL.
 Invite attribution requires the bot to have Manage Server permission and is shown as Unknown when
-Discord cannot identify one. Use `/welcome test` for a private preview and `/welcome disable` to stop posts.
+Discord cannot identify one. Use `/welcome test` for a private preview, or set its `public` option
+to `true` to show the preview in-channel. `/welcome disable` stops automatic posts.
 
 Slash commands can take up to an hour to appear globally. During development set
 `DISCORD_DEV_GUILD_ID` and deploy again for instant availability.
