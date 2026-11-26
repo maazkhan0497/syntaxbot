@@ -119,6 +119,19 @@ async function main() {
     assert.equal(store.getWelcomeSettings('100'), null);
   });
 
+  check('welcome embed renderer fills placeholders safely', async () => {
+    const { renderWelcomeEmbed } = await import('../src/commands/welcome.js');
+    const member = {
+      id: '300', joinedTimestamp: Date.UTC(2026, 0, 20),
+      guild: { name: 'Smoke Guild', memberCount: 12 },
+      user: { createdTimestamp: Date.UTC(2024, 0, 20), displayAvatarURL: () => 'https://example.test/avatar.png' },
+    };
+    const rendered = renderWelcomeEmbed(member, { title: 'Hi {user} at {server}', description: '{memberCount} · {accountAge} · {joinedAt}' }, Date.UTC(2026, 0, 20));
+    const json = rendered.toJSON();
+    assert.equal(json.title, 'Hi <@300> at Smoke Guild');
+    assert.match(json.description, /12 · 2 years · <t:/);
+  });
+
   check('message counts aggregate by day and member', () => {
     const now = Date.UTC(2026, 0, 20, 12);
     store.recordMessageCount('100', 'counter-user', now);

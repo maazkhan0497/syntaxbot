@@ -11,6 +11,7 @@ import { noteMessage, startScheduler, stopScheduler, triggerEvent } from './lib/
 import { commands, commandPayload } from './commands/index.js';
 import { handleLegacyCommand } from './commands/legacy.js';
 import { cleanupBoosterRole } from './commands/booster.js';
+import { renderWelcomeEmbed } from './commands/welcome.js';
 import { langOf, respond } from './commands/util.js';
 
 const log = logger.child('bot');
@@ -188,18 +189,7 @@ async function main() {
         const channel = await member.guild.channels.fetch(settings.channel_id).catch(() => null);
         if (channel?.isTextBased()) {
           const now = Date.now();
-          const ageDays = Math.max(0, Math.floor((now - member.user.createdTimestamp) / 86400000));
-          const age = ageDays >= 365 ? `${Math.floor(ageDays / 365)} years` : ageDays >= 30 ? `${Math.floor(ageDays / 30)} months` : `${ageDays} days`;
-          const replace = (text) => text
-            .replaceAll('{user}', `<@${member.id}>`)
-            .replaceAll('{server}', member.guild.name)
-            .replaceAll('{memberCount}', String(member.guild.memberCount))
-            .replaceAll('{accountAge}', age)
-            .replaceAll('{joinedAt}', `<t:${Math.floor(now / 1000)}:R>`);
-          const title = replace(settings.title).slice(0, 256);
-          const description = replace(settings.description).slice(0, 4096);
-          const welcomeEmbed = { color: 0x5865f2, title, description, thumbnail: { url: member.user.displayAvatarURL({ size: 256 }) }, footer: { text: `${member.guild.name} · ${new Date(now).toISOString()}` } };
-          await channel.send({ embeds: [welcomeEmbed], allowedMentions: { users: [member.id], parse: [] } });
+          await channel.send({ embeds: [renderWelcomeEmbed(member, settings, now)], allowedMentions: { users: [member.id], parse: [] } });
         }
       }
     } catch (error) {

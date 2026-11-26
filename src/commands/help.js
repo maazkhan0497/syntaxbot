@@ -50,6 +50,7 @@ const COMMANDS = {
   moderation: [
     ['/verify', 'post a same-server verification role button'],
     ['/welcome setup', 'send a welcome embed for each new member'],
+    ['/welcome test', 'preview the saved welcome embed privately'],
     ['/welcome disable', 'turn off automatic welcome embeds'],
     ['/modstats view', 'moderation totals for 7 days, 14 days and all time'],
     ['/modstats record', 'record a staff moderation action for the statistics'],

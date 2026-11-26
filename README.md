@@ -291,7 +291,8 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 
 For a same-server role gate, run `/verify role:@Verified channel:#verify`. Set the welcome embed with
 `/welcome setup channel:#welcome`; its optional `title` and `message` accept `{user}`, `{server}`,
-`{memberCount}`, `{accountAge}`, and `{joinedAt}` placeholders. Use `/welcome disable` to stop it.
+`{memberCount}`, `{accountAge}`, and `{joinedAt}` placeholders. Use `/welcome test` for a private
+preview and `/welcome disable` to stop automatic posts.
 
 Slash commands can take up to an hour to appear globally. During development set
 `DISCORD_DEV_GUILD_ID` and deploy again for instant availability.
