@@ -4,7 +4,7 @@ import {
   XP_ICONS, XP_ICON_NAMES, changeXP, deleteLevelReward, getXPBalance, getXPSettings,
   listLevelRewards, setLevelReward, updateXPSettings,
 } from '../lib/xp.js';
-import { buildXPEmbed, xpIconAttachment } from '../lib/xp-ui.js';
+import { buildXPEmbed, xpIconAttachment, xpIconColor } from '../lib/xp-ui.js';
 
 const iconChoices = XP_ICONS.map((value) => ({ name: XP_ICON_NAMES[value], value }));
 const isAdmin = (interaction) => interaction.memberPermissions?.has(PermissionsBitField.Flags.ManageGuild);
@@ -63,7 +63,8 @@ export async function execute(interaction) {
         const icon = xpIconAttachment(type);
         const selected = embed({ title: `${XP_ICON_NAMES[type]} selected`, description: icon
           ? 'This icon will appear on XP and leveling displays.'
-          : 'Selection saved. This icon image is not installed yet; XP commands will show their data without an icon until the image is added.' });
+          : 'Selection saved. This icon image is not installed yet; XP commands will show their data without an icon until the image is added.',
+        color: xpIconColor(type), author: XP_ICON_NAMES[type] });
         if (icon) selected.setThumbnail('attachment://xp-icon.png');
         await respond(interaction, { content: `XP icon selection saved: **${XP_ICON_NAMES[type]}**.`, ephemeral: true,
           embeds: [selected], files: icon ? [icon] : [] });
@@ -73,7 +74,7 @@ export async function execute(interaction) {
           await respond(interaction, { content: `${XP_ICON_NAMES[type]} image is not installed yet, so there is nothing to preview.`, ephemeral: true });
           return;
         }
-        await respond(interaction, { embeds: [embed({ title: `${XP_ICON_NAMES[type]} preview`, description: 'Use `/xp icon set` to select this icon for your server.', thumbnail: 'attachment://xp-icon.png' })], files: [icon], ephemeral: true });
+        await respond(interaction, { embeds: [embed({ title: `${XP_ICON_NAMES[type]} preview`, description: 'Use `/xp icon set` to select this icon for your server.', color: xpIconColor(type), author: XP_ICON_NAMES[type], thumbnail: 'attachment://xp-icon.png' })], files: [icon], ephemeral: true });
       }
       return;
     }
@@ -113,7 +114,7 @@ export async function execute(interaction) {
       }
       const saved = Object.keys(patch).length ? updateXPSettings(interaction.guildId, patch) : settings;
       const icon = xpIconAttachment(saved.icon_type);
-      const settingsEmbed = embed({ title: 'XP settings', description: `XP ${saved.enabled ? 'enabled' : 'paused'} · ${saved.min_xp}–${saved.max_xp} XP · ${saved.cooldown_seconds}s cooldown · daily goal ${saved.daily_goal} messages for +${saved.daily_bonus} XP.${icon ? '' : '\nCustom icon images are not installed yet.'}`, thumbnail: icon ? 'attachment://xp-icon.png' : null });
+      const settingsEmbed = embed({ title: 'XP settings', description: `XP ${saved.enabled ? 'enabled' : 'paused'} · ${saved.min_xp}–${saved.max_xp} XP · ${saved.cooldown_seconds}s cooldown · daily goal ${saved.daily_goal} messages for +${saved.daily_bonus} XP. Icon: ${XP_ICON_NAMES[saved.icon_type]}.${icon ? '' : '\nCustom icon images are not installed yet.'}`, color: xpIconColor(saved.icon_type), author: XP_ICON_NAMES[saved.icon_type], thumbnail: icon ? 'attachment://xp-icon.png' : null });
       await respond(interaction, { embeds: [settingsEmbed], files: icon ? [icon] : [], ephemeral: true });
       return;
     }
@@ -125,7 +126,7 @@ export async function execute(interaction) {
       const icon = xpIconAttachment(settings.icon_type);
       await respond(interaction, {
         content: `${sub === 'reset' ? 'Reset' : 'Updated'} ${user} to **${total.toLocaleString()} XP**.`,
-        embeds: [embed({ title: 'XP balance updated', description: `${user.username} now has **${total.toLocaleString()} XP**.`, thumbnail: icon ? 'attachment://xp-icon.png' : null })],
+        embeds: [embed({ title: 'XP balance updated', description: `${user.username} now has **${total.toLocaleString()} XP**.`, color: xpIconColor(settings.icon_type), author: XP_ICON_NAMES[settings.icon_type], thumbnail: icon ? 'attachment://xp-icon.png' : null })],
         files: icon ? [icon] : [], ephemeral: true, allowedMentions: { parse: [] },
       });
     }

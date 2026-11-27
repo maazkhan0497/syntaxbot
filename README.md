@@ -305,6 +305,13 @@ The slash-command API requires `/xp view [user]` for the user-facing XP card bec
 administrative subcommands. XP designs are PNGs in `assets/xp/` and must pass `npm run validate:xp-icons`
 before a deployment can render them correctly.
 
+Five designs ship with the bot: Star XP (`star`), Crystal XP (`crystal`), Energy XP (`energy`),
+Hex XP (`hex`) and Wings of Freedom XP (`aot`). All are 512×512 transparent PNGs, rendered by
+`npm run generate:xp-icons`, and each server picks the one shown on `/rank`, `/level`, `/xp view`,
+`/xpleaderboard`, `/levelrewards`, `/xpinfo`, `/xpboost` and the admin XP embeds with `/xp icon set`.
+`/xp icon preview` shows a design before selecting it. Icons are sent as Discord attachments, so they
+render on mobile and desktop without a CDN or custom-emoji upload.
+
 Slash commands can take up to an hour to appear globally. During development set
 `DISCORD_DEV_GUILD_ID` and deploy again for instant availability.
 

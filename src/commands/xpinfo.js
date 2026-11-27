@@ -1,6 +1,6 @@
 import { slash, respond, safeExecute, embed } from './util.js';
 import { getXPSettings, XP_ICON_NAMES } from '../lib/xp.js';
-import { xpIconAttachment } from '../lib/xp-ui.js';
+import { xpIconAttachment, xpIconColor } from '../lib/xp-ui.js';
 
 export const data = slash('xpinfo', 'Explain this server’s XP and leveling settings');
 
@@ -17,6 +17,12 @@ export async function execute(interaction) {
       `Current icon: **${XP_ICON_NAMES[settings.icon_type]}**.`,
       activeBoost ? `Active server boost: **${settings.boost_multiplier}×** until <t:${settings.boost_until}:R>.` : 'No temporary XP boost is active.',
     ].join('\n');
-    await respond(interaction, { embeds: [embed({ title: 'XP system info', description: `${description}${icon ? '' : '\nCustom icon images are not installed yet.'}`, thumbnail: icon ? 'attachment://xp-icon.png' : null })], files: icon ? [icon] : [] });
+    await respond(interaction, { embeds: [embed({
+      title: 'XP system info',
+      description: `${description}${icon ? '' : '\nCustom icon images are not installed yet.'}`,
+      color: xpIconColor(settings.icon_type),
+      author: XP_ICON_NAMES[settings.icon_type],
+      thumbnail: icon ? 'attachment://xp-icon.png' : null,
+    })], files: icon ? [icon] : [] });
   });
 }

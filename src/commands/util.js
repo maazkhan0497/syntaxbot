@@ -18,8 +18,9 @@ export function langOf(interaction) {
   return resolveLanguage(getGuildSettings(interaction.guildId).language);
 }
 
-export function embed({ title, description, color = config.colors.brand, fields = [], footer = null, thumbnail = null, image = null }) {
+export function embed({ title, description, color = config.colors.brand, fields = [], footer = null, thumbnail = null, image = null, author = null }) {
   const builder = new EmbedBuilder().setColor(color);
+  if (author) builder.setAuthor({ name: String(author).slice(0, 256) });
   if (title) builder.setTitle(title.slice(0, 256));
   if (description) builder.setDescription(description.slice(0, 4096));
   if (fields.length) builder.addFields(fields.slice(0, 25));

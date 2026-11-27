@@ -6,8 +6,22 @@ import { XP_ICON_NAMES, levelForXP, xpForNextLevel } from './xp.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
+// One accent colour per design keeps every embed recognisable at a glance and
+// matches the artwork that ships in assets/xp.
+export const XP_ICON_COLORS = {
+  star: 0xffb703,
+  crystal: 0xa855f7,
+  energy: 0xffd60a,
+  hex: 0x3b82f6,
+  aot: 0x94a3b8,
+};
+
 export function xpIconFile(iconType) {
   return path.join(root, 'assets', 'xp', `${iconType}.png`);
+}
+
+export function xpIconColor(iconType) {
+  return XP_ICON_COLORS[iconType] ?? XP_ICON_COLORS.star;
 }
 
 export function xpIconAttachment(iconType) {
@@ -27,7 +41,8 @@ export function buildXPEmbed({ guild, user, totalXP, iconType, title = 'XP rank'
   const bar = `${'▰'.repeat(filled)}${'▱'.repeat(barSize - filled)}`;
   const iconLabel = XP_ICON_NAMES[iconType] || XP_ICON_NAMES.star;
   const card = new EmbedBuilder()
-    .setColor(0x5865f2)
+    .setColor(xpIconColor(iconType))
+    .setAuthor({ name: iconLabel })
     .setTitle(`${title} · ${user.username}`)
     .addFields(
       { name: iconLabel, value: totalXP.toLocaleString(), inline: true },

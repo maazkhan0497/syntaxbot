@@ -16,6 +16,7 @@
     "premium-key": "node scripts/create-premium-key.js",
     "smoke": "node scripts/smoke-test.js",
     "check": "node scripts/check-syntax.js",
+    "generate:xp-icons": "node scripts/generate-xp-icons.js",
     "validate:xp-icons": "node scripts/validate-xp-icons.js"
   },
   "dependencies": {
