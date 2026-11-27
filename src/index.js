@@ -8,6 +8,7 @@ import { openDatabase, closeDatabase } from './lib/db.js';
 import { getGuildSettings, listGuilds, bumpStat, recordMessageCount, getMessageCounts, getWelcomeSettings } from './lib/store.js';
 import { learnMessage } from './lib/learning.js';
 import { noteMessage, startScheduler, stopScheduler, triggerEvent } from './lib/autogen.js';
+import { startLeaderboardScheduler, stopLeaderboardScheduler } from './lib/leaderboards.js';
 import { commands, commandPayload } from './commands/index.js';
 import { handleLegacyCommand } from './commands/legacy.js';
 import { cleanupBoosterRole } from './commands/booster.js';
@@ -81,6 +82,7 @@ async function main() {
       await refreshInviteSnapshot(guild);
     }
     startScheduler(ready);
+    startLeaderboardScheduler(ready);
     await registerCommands(ready);
 
     if (config.dashboard.enabled) {
@@ -244,6 +246,7 @@ async function main() {
   const shutdown = async (signal) => {
     log.info(`${signal} received — shutting down`);
     stopScheduler();
+    stopLeaderboardScheduler();
     try {
       await client.destroy();
     } catch {
