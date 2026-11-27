@@ -33,7 +33,7 @@ function boardMenu(active, disabled = false) {
 function entriesFor(interaction, board) {
   if (board === 'overall') {
     return getXPLeaderboard(interaction.guildId, 10)
-      .map((row) => ({ userId: row.user_id, totalXP: row.total_xp }));
+      .map((row) => ({ userId: row.user_id, lifetimeXP: row.total_xp, earnedXP: null }));
   }
   const settings = getLeaderboardSettings(interaction.guildId);
   const range = leaderboardRange(board, {
@@ -42,8 +42,13 @@ function entriesFor(interaction, board) {
     weekStart: settings.week_start,
     monthDay: settings.month_day,
   });
-  return leaderboardRows(interaction.guildId, 'levels', range)
-    .map((row) => ({ userId: row.user_id, totalXP: Number(row.total_xp) || 0 }));
+  return leaderboardRows(interaction.guildId, 'levels', range).map((row) => ({
+    userId: row.user_id,
+    // `total_xp` is the lifetime balance joined in from xp_users, so the level
+    // stays the member's real level even though the row is ordered by `xp`.
+    lifetimeXP: Number(row.total_xp) || 0,
+    earnedXP: Number(row.xp) || 0,
+  }));
 }
 
 async function buildPayload(interaction, board) {
@@ -51,12 +56,13 @@ async function buildPayload(interaction, board) {
   const entries = entriesFor(interaction, board);
   const users = await Promise.all(entries.map((entry) => interaction.client.users.fetch(entry.userId).catch(() => null)));
   const rows = entries.map((entry, index) => {
-    const progress = xpProgress(entry.totalXP);
+    const progress = xpProgress(entry.lifetimeXP);
     return {
       username: users[index]?.username || 'unknown',
       avatarURL: users[index]?.displayAvatarURL({ extension: 'png', size: 128 }) || null,
       level: progress.level,
       ratio: progress.ratio,
+      earnedXP: entry.earnedXP,
     };
   });
 
