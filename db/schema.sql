@@ -138,6 +138,34 @@ CREATE TABLE IF NOT EXISTS xp_users (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_xp_users_leaderboard ON xp_users (guild_id, total_xp DESC);
 
+-- XP earned per UTC day, so weekly and monthly boards can rank period activity
+-- without touching the lifetime total in xp_users.
+CREATE TABLE IF NOT EXISTS xp_daily (
+  guild_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  day TEXT NOT NULL, -- YYYY-MM-DD (UTC)
+  xp INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (guild_id, user_id, day)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_xp_daily_guild_day ON xp_daily (guild_id, day);
+
+-- Automatic weekly/monthly leaderboard delivery.
+CREATE TABLE IF NOT EXISTS leaderboard_settings (
+  guild_id TEXT PRIMARY KEY,
+  enabled INTEGER NOT NULL DEFAULT 0,
+  channel_id TEXT,
+  weekly INTEGER NOT NULL DEFAULT 1,
+  monthly INTEGER NOT NULL DEFAULT 1,
+  levels INTEGER NOT NULL DEFAULT 1,
+  messages INTEGER NOT NULL DEFAULT 1,
+  reset_hour INTEGER NOT NULL DEFAULT 0,
+  timezone TEXT NOT NULL DEFAULT 'UTC',
+  week_start INTEGER NOT NULL DEFAULT 1, -- 1 = Monday … 7 = Sunday
+  month_day INTEGER NOT NULL DEFAULT 1,
+  last_weekly TEXT,
+  last_monthly TEXT
+);
+
 CREATE TABLE IF NOT EXISTS xp_rewards (
   guild_id TEXT NOT NULL,
   level INTEGER NOT NULL,

@@ -81,6 +81,11 @@ export function awardMessageXP({ guildId, userId, content, now = Date.now() }) {
     db.prepare(`UPDATE xp_users SET total_xp=?, last_xp_at=?, activity_day=?, activity_count=?,
       daily_bonus_day=?, last_message_hash=?, last_message_at=? WHERE guild_id=? AND user_id=?`)
       .run(totalXP, nowSeconds, day, activityCount, dailyBonus ? day : member.daily_bonus_day, messageHash, nowSeconds, guildId, userId);
+    // Period buckets power the weekly/monthly level leaderboards; lifetime
+    // totals stay authoritative for /rank and level rewards.
+    db.prepare(`INSERT INTO xp_daily (guild_id,user_id,day,xp) VALUES (?,?,?,?)
+      ON CONFLICT(guild_id,user_id,day) DO UPDATE SET xp=xp+excluded.xp`)
+      .run(guildId, userId, day, earnedXP + dailyBonus);
     const previousLevel = levelForXP(member.total_xp);
     const level = levelForXP(totalXP);
     return { awarded: true, xp: earnedXP, dailyBonus, totalXP, previousLevel, level, leveledUp: level > previousLevel };
