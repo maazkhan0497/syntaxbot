@@ -2,9 +2,11 @@
  * Legacy prefix commands. Slash commands are the primary interface; these exist
  * for servers that still type instead of using the slash menu.
  *
- * Supported: gen/generate, write, bruh, impact, jacque, rate?, help, info.
+ * Supported: gen/generate, write, bruh, impact, jacque, help, info, promote,
+ * vouch. Any guild prefix works, plus the word P, so `Ppromote` and `!promote`
+ * both reach the staff promotion flow.
  */
-import { AttachmentBuilder } from 'discord.js';
+import { AttachmentBuilder, PermissionsBitField } from 'discord.js';
 import { getGuildSettings, effectiveChannelConfig, corpusStats } from '../lib/store.js';
 import { generateSentence } from '../lib/generator.js';
 import { sanitizeOutput, plainText } from '../lib/filters.js';
@@ -14,6 +16,8 @@ import { checkCooldown } from '../lib/cooldown.js';
 import { cooldownFor } from '../lib/premium.js';
 import { config } from '../lib/config.js';
 import { logger } from '../lib/logger.js';
+import { getStaffSettings, listStaffRanks, previousRanksFor, promoteMember, roleAssignError } from '../lib/staff.js';
+import { getVouchSettings, submitVouch } from '../lib/vouches.js';
 
 const log = logger.child('legacy');
 
@@ -26,6 +30,8 @@ function helpText(prefix) {
     `\`${prefix}impact <top> | <bottom>\` — impact meme`,
     `\`${prefix}jacque\` — quote card`,
     `\`${prefix}info\` — server statistics`,
+    `\`${prefix}promote @member @rank | reason\` — promote staff`,
+    `\`${prefix}vouch @member | reason\` — vouch for a member`,
     '',
     'All features are also available as slash commands — see `/help`.',
   ].join('\n');
@@ -39,7 +45,7 @@ export async function handleLegacyCommand(message, prefix) {
   const [rawCommand, ...rest] = content.split(/\s+/);
   const command = rawCommand.toLowerCase();
   const args = rest.join(' ');
-  const supported = ['gen', 'generate', 'write', 'bruh', 'impact', 'jacque', 'help', 'info'];
+  const supported = ['gen', 'generate', 'write', 'bruh', 'impact', 'jacque', 'help', 'info', 'promote', 'vouch'];
   if (!supported.includes(command)) return false;
 
   const guildId = message.guild.id;
@@ -56,6 +62,88 @@ export async function handleLegacyCommand(message, prefix) {
     await message.reply(
       `Learned **${stats.messages}** messages from **${stats.channels}** channels (${stats.transitions} transitions, ${stats.images} images).\nDashboard: ${config.publicUrl}`,
     );
+    return true;
+  }
+
+  if (command === 'promote') {
+    if (!message.member?.permissions?.has(PermissionsBitField.Flags.ManageRoles)) {
+      await message.reply('You need the Manage Roles permission to promote staff.');
+      return true;
+    }
+    const afterCommand = content.split(/\s+/).slice(1).join(' ');
+    const roleIds = [...afterCommand.matchAll(/<@&(\d+)>/g)].map((match) => match[1]);
+    const target = message.mentions.members.first();
+    if (!target || !roleIds.length) {
+      await message.reply(`Usage: \`${prefix}promote @member @rank | reason\``);
+      return true;
+    }
+    const rankRole = message.guild.roles.cache.get(roleIds[0])
+      || await message.guild.roles.fetch(roleIds[0]).catch(() => null);
+    const previousRole = roleIds[1]
+      ? message.guild.roles.cache.get(roleIds[1]) || await message.guild.roles.fetch(roleIds[1]).catch(() => null)
+      : null;
+    const cannotAssign = roleAssignError(message.guild, rankRole);
+    if (cannotAssign) {
+      await message.reply(cannotAssign);
+      return true;
+    }
+    const staffSettings = getStaffSettings(guildId);
+    const ranks = listStaffRanks(guildId);
+    const previousRanks = previousRole ? [previousRole] : previousRanksFor({ ranks, member: target, newRank: rankRole });
+    const reason = afterCommand.replace(/<@[!&]?\d+>/g, ' ').replace(/\s*\|\s*/g, ' ').trim();
+    try {
+      const result = await promoteMember({
+        guild: message.guild,
+        member: target,
+        rankRole,
+        previousRanks,
+        reason,
+        promotedBy: message.member,
+        announce: Boolean(staffSettings.announce_default),
+        ping: Boolean(staffSettings.ping_default),
+        removePrevious: true,
+        settings: staffSettings,
+      });
+      const notes = [result.announced ? 'Announcement posted.' : 'Announcement not posted.'];
+      if (result.warning) notes.push(`⚠️ ${result.warning}`);
+      for (const error of result.errors) notes.push(`⚠️ ${error}`);
+      await message.reply({ content: `Promoted ${target} to **${rankRole.name}**.\n${notes.join('\n')}`, allowedMentions: { parse: [] } });
+    } catch (error) {
+      log.error('legacy promote failed', error);
+      await message.reply(`Promotion failed: ${error.message}`).catch(() => {});
+    }
+    return true;
+  }
+
+  if (command === 'vouch') {
+    const target = message.mentions.users.first();
+    if (!target) {
+      await message.reply(`Usage: \`${prefix}vouch @member | reason\``);
+      return true;
+    }
+    const vouchSettings = getVouchSettings(guildId);
+    const channel = vouchSettings.vouch_channel_id
+      ? await message.guild.channels.fetch(vouchSettings.vouch_channel_id).catch(() => null)
+      : message.channel;
+    const reason = content.split(/\s+/).slice(1).join(' ').replace(/<@[!&]?\d+>/g, ' ').replace(/\s*\|\s*/g, ' ').trim();
+    try {
+      const result = await submitVouch({
+        guild: message.guild,
+        author: message.author,
+        member: message.member,
+        target,
+        reason,
+        settings: vouchSettings,
+        channel,
+        sourceChannelId: message.channel.id,
+      });
+      await message.reply(result.ok
+        ? `✅ Vouch submitted for ${target} — they now have **${result.count}** vouches.`
+        : result.error);
+    } catch (error) {
+      log.error('legacy vouch failed', error);
+      await message.reply('That vouch could not be submitted.').catch(() => {});
+    }
     return true;
   }
 
