@@ -14,6 +14,17 @@ export function xpForNextLevel(level) {
   return (level + 1) ** 2 * 100;
 }
 
+/** Level plus the numbers a rank card needs: progress inside the level. */
+export function xpProgress(totalXP) {
+  const total = Math.max(0, Math.floor(Number(totalXP) || 0));
+  const level = levelForXP(total);
+  const start = level * level * 100;
+  const next = xpForNextLevel(level);
+  const span = Math.max(1, next - start);
+  const inLevel = Math.max(0, total - start);
+  return { level, total, start, next, span, inLevel, ratio: Math.min(1, inLevel / span) };
+}
+
 export function getXPSettings(guildId) {
   const db = getDb();
   db.prepare('INSERT INTO xp_settings (guild_id) VALUES (?) ON CONFLICT(guild_id) DO NOTHING').run(guildId);
@@ -40,6 +51,13 @@ export function setXPBoost(guildId, multiplier, minutes) {
 export function getXPBalance(guildId, userId) {
   const row = getDb().prepare('SELECT total_xp FROM xp_users WHERE guild_id=? AND user_id=?').get(guildId, userId);
   return row?.total_xp || 0;
+}
+
+/** 1-based position on the guild's lifetime XP board. */
+export function getXPRank(guildId, userId) {
+  const db = getDb();
+  const total = getXPBalance(guildId, userId);
+  return db.prepare('SELECT COUNT(*)+1 AS rank FROM xp_users WHERE guild_id=? AND total_xp>?').get(guildId, total).rank;
 }
 
 export function changeXP(guildId, userId, operation, amount = 0) {
