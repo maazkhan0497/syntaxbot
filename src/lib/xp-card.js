@@ -51,6 +51,19 @@ export function compactNumber(value) {
   return String(n);
 }
 
+/** Shortens text with an ellipsis until it fits inside `maxWidth`. */
+function fitText(ctx, text, maxWidth) {
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  let low = 0;
+  let high = text.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (ctx.measureText(`${text.slice(0, mid)}…`).width <= maxWidth) low = mid;
+    else high = mid - 1;
+  }
+  return low > 0 ? `${text.slice(0, low)}…` : '…';
+}
+
 function roundRect(ctx, x, y, w, h, radius) {
   const r = Math.min(radius, w / 2, h / 2);
   ctx.beginPath();
@@ -224,24 +237,67 @@ const LEADERBOARD_ROWS = 10;
 const PAD = 32;
 const ROW_H = 66;
 const ROW_GAP = 10;
+const VIEWER_BAND_H = 56;
+
+/** Pins the command runner's own position under the board rows. */
+function drawViewerBand(ctx, { x, y, w, h, viewer, accent }) {
+  const mid = y + h / 2;
+  roundRect(ctx, x, y, w, h, 12);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+  ctx.fill();
+  roundRect(ctx, x, y, 5, h, 2.5);
+  ctx.fillStyle = accent;
+  ctx.fill();
+
+  let cursor = x + 24;
+  ctx.font = `17px ${BOLD}`;
+  const pill = 'YOU';
+  const pillWidth = ctx.measureText(pill).width + 24;
+  roundRect(ctx, cursor, mid - 15, pillWidth, 30, 8);
+  ctx.fillStyle = accent;
+  ctx.fill();
+  ctx.fillStyle = '#14161c';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(pill, cursor + 12, mid - 1);
+  ctx.textBaseline = 'alphabetic';
+  cursor += pillWidth + 16;
+
+  const place = viewer.rank ? `You're #${viewer.rank}` : "You're not ranked yet";
+  ctx.font = `23px ${BOLD}`;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(place, cursor, mid + 8);
+  cursor += ctx.measureText(place).width + 12;
+
+  const sign = viewer.earned && Number(viewer.xp) > 0 ? '+' : '';
+  const amount = `${sign}${compactNumber(viewer.xp)} XP ${viewer.window}`;
+  ctx.font = `20px ${REG}`;
+  ctx.fillStyle = '#a7aeba';
+  ctx.fillText(`· ${amount}`, cursor, mid + 7);
+}
 
 /**
  * rows: [{ username, avatarURL, level, ratio, earnedXP? }]
  *
  * `level` and `ratio` always describe the member's lifetime progress; pass
  * `earnedXP` to also print the XP earned inside the board's period.
+ *
+ * `viewer` adds a band at the bottom for the member who ran the command:
+ * { rank: number|null, xp: number, earned: boolean, window: string }.
  */
 export async function renderLeaderboardCard({
   guildName = 'Server',
   boardLabel = 'Overall XP',
   rows = [],
   accent = '#35c1c4',
+  viewer = null,
 }) {
   ensureFonts();
   const shown = rows.slice(0, LEADERBOARD_ROWS);
   const W = 1000;
   const top = 118;
-  const H = top + Math.max(1, shown.length) * (ROW_H + ROW_GAP) + 30;
+  const rowBlock = top + Math.max(1, shown.length) * (ROW_H + ROW_GAP);
+  const bandY = rowBlock + 6;
+  const H = (viewer ? bandY + VIEWER_BAND_H : rowBlock) + 30;
   const canvas = createCanvas(W, H);
   const ctx = canvas.getContext('2d');
 
@@ -262,10 +318,16 @@ export async function renderLeaderboardCard({
   ctx.font = `20px ${REG}`;
   ctx.fillText(boardLabel, PAD + 16, 102);
 
+  const paintViewer = () => {
+    if (!viewer) return;
+    drawViewerBand(ctx, { x: PAD, y: bandY, w: W - PAD * 2, h: VIEWER_BAND_H, viewer, accent });
+  };
+
   if (!shown.length) {
     ctx.fillStyle = '#9aa2b1';
     ctx.font = `24px ${REG}`;
     ctx.fillText('Nobody has earned XP yet — start chatting to claim the top spot.', PAD + 16, top + 40);
+    paintViewer();
     return canvas.encode('png');
   }
 
@@ -289,26 +351,30 @@ export async function renderLeaderboardCard({
     const avatarX = PAD + 22 + rankWidth + 40;
     drawAvatar(ctx, avatars[index], avatarX, y + 30, 18);
 
-    ctx.font = `24px ${BOLD}`;
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText(`@${row.username}`, avatarX + 30, y + 39);
-
     const levelText = `LVL: ${row.level}`;
+    ctx.font = `24px ${BOLD}`;
     const levelWidth = ctx.measureText(levelText).width;
+    const levelX = W - PAD - 22 - levelWidth;
 
     // Period boards show the earned XP beside the member's lifetime level.
     const earnedXP = Number(row.earnedXP);
+    let nameLimit = levelX;
     if (Number.isFinite(earnedXP) && row.earnedXP !== null && earnedXP > 0) {
       const earnedText = `+${compactNumber(earnedXP)} XP`;
       ctx.font = `22px ${BOLD}`;
-      ctx.fillStyle = accent;
       const earnedWidth = ctx.measureText(earnedText).width;
-      ctx.fillText(earnedText, W - PAD - 22 - levelWidth - 22 - earnedWidth, y + 39);
-      ctx.font = `24px ${BOLD}`;
-      ctx.fillStyle = '#ffffff';
+      nameLimit = levelX - 22 - earnedWidth;
+      ctx.fillStyle = accent;
+      ctx.fillText(earnedText, nameLimit, y + 39);
     }
 
-    ctx.fillText(levelText, W - PAD - 22 - levelWidth, y + 39);
+    // The name is the only flexible column: shorten it before it reaches the
+    // earned-XP / LVL group instead of drawing over it.
+    ctx.font = `24px ${BOLD}`;
+    ctx.fillStyle = '#ffffff';
+    const name = fitText(ctx, `@${row.username}`, nameLimit - (avatarX + 30) - 16);
+    ctx.fillText(name, avatarX + 30, y + 39);
+    ctx.fillText(levelText, levelX, y + 39);
 
     drawProgressBar(ctx, {
       x: avatarX - 18,
@@ -320,5 +386,6 @@ export async function renderLeaderboardCard({
     });
   });
 
+  paintViewer();
   return canvas.encode('png');
 }
