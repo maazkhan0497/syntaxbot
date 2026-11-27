@@ -13,6 +13,7 @@ import { handleLegacyCommand } from './commands/legacy.js';
 import { cleanupBoosterRole } from './commands/booster.js';
 import { renderWelcomeEmbed } from './commands/welcome.js';
 import { identifyInviter, noteInviteCreated, noteInviteDeleted, refreshInviteSnapshot } from './lib/invites.js';
+import { awardMessageXP, rewardsBetweenLevels } from './lib/xp.js';
 import { langOf, respond } from './commands/util.js';
 
 const log = logger.child('bot');
@@ -112,6 +113,19 @@ async function main() {
       if (settings.prefix && message.content.startsWith(settings.prefix)) {
         const handled = await handleLegacyCommand(message, settings.prefix);
         if (handled) return;
+      }
+      const xpAward = awardMessageXP({ guildId: message.guild.id, userId: message.author.id, content: message.content, now: message.createdTimestamp });
+      if (xpAward.awarded && xpAward.leveledUp) {
+        const member = message.member || await message.guild.members.fetch(message.author.id).catch(() => null);
+        if (member) {
+          for (const reward of rewardsBetweenLevels(message.guild.id, xpAward.previousLevel, xpAward.level)) {
+            const role = await message.guild.roles.fetch(reward.role_id).catch(() => null);
+            const me = message.guild.members.me;
+            if (role && !role.managed && me?.permissions.has(PermissionsBitField.Flags.ManageRoles) && me.roles.highest.comparePositionTo(role) > 0) {
+              await member.roles.add(role, `Reached XP level ${reward.level}`).catch((error) => log.warn(`could not grant level ${reward.level} role`, error.message));
+            }
+          }
+        }
       }
       const learned = await learnMessage(message);
       if (learned) noteMessage(message.guild.id, message.channel.id);

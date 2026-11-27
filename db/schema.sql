@@ -110,6 +110,42 @@ CREATE TABLE IF NOT EXISTS welcome_settings (
   banner_url TEXT
 );
 
+-- Persistent guild XP and leveling, isolated from any currency/economy data.
+CREATE TABLE IF NOT EXISTS xp_settings (
+  guild_id TEXT PRIMARY KEY,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  cooldown_seconds INTEGER NOT NULL DEFAULT 60,
+  min_xp INTEGER NOT NULL DEFAULT 15,
+  max_xp INTEGER NOT NULL DEFAULT 30,
+  daily_goal INTEGER NOT NULL DEFAULT 10,
+  daily_bonus INTEGER NOT NULL DEFAULT 50,
+  icon_type TEXT NOT NULL DEFAULT 'star',
+  boost_multiplier REAL NOT NULL DEFAULT 1,
+  boost_until INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS xp_users (
+  guild_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  total_xp INTEGER NOT NULL DEFAULT 0,
+  last_xp_at INTEGER NOT NULL DEFAULT 0,
+  activity_day TEXT NOT NULL DEFAULT '',
+  activity_count INTEGER NOT NULL DEFAULT 0,
+  daily_bonus_day TEXT NOT NULL DEFAULT '',
+  last_message_hash TEXT NOT NULL DEFAULT '',
+  last_message_at INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (guild_id, user_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_xp_users_leaderboard ON xp_users (guild_id, total_xp DESC);
+
+CREATE TABLE IF NOT EXISTS xp_rewards (
+  guild_id TEXT NOT NULL,
+  level INTEGER NOT NULL,
+  role_id TEXT NOT NULL,
+  PRIMARY KEY (guild_id, level),
+  UNIQUE (guild_id, role_id)
+) WITHOUT ROWID;
+
 -- Images collected from channels that allow reading, used as meme material.
 CREATE TABLE IF NOT EXISTS images (
   guild_id   TEXT NOT NULL,

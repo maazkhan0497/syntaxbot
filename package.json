@@ -15,7 +15,8 @@
     "fetch-assets": "node scripts/fetch-fonts.js",
     "premium-key": "node scripts/create-premium-key.js",
     "smoke": "node scripts/smoke-test.js",
-    "check": "node scripts/check-syntax.js"
+    "check": "node scripts/check-syntax.js",
+    "validate:xp-icons": "node scripts/validate-xp-icons.js"
   },
   "dependencies": {
     "@napi-rs/canvas": "^0.1.80",

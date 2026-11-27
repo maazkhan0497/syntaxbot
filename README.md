@@ -297,6 +297,14 @@ Invite attribution requires the bot to have Manage Server permission and is show
 Discord cannot identify one. Use `/welcome test` for a private preview, or set its `public` option
 to `true` to show the preview in-channel. `/welcome disable` stops automatic posts.
 
+XP and leveling commands are `/rank`, `/level`, `/xp view`, `/xpleaderboard`, `/levelrewards`,
+`/xpinfo`, and `/xpboost`. Managers configure awards with `/xp config`, adjust balances with
+`/xp add|remove|set|reset`, select a design with `/xp icon set`, preview designs with `/xp icon preview`,
+and manage role rewards with `/xp reward set|remove`. XP is stored separately from any economy data.
+The slash-command API requires `/xp view [user]` for the user-facing XP card because `/xp` also has
+administrative subcommands. XP designs are PNGs in `assets/xp/` and must pass `npm run validate:xp-icons`
+before a deployment can render them correctly.
+
 Slash commands can take up to an hour to appear globally. During development set
 `DISCORD_DEV_GUILD_ID` and deploy again for instant availability.
 

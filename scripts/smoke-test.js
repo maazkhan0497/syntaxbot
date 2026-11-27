@@ -169,6 +169,47 @@ async function main() {
     assert.deepEqual(store.getModerationStats('100', now).jailed, { days7: 0, days14: 1, all: 1 });
   });
 
+  check('XP awards honor cooldown, spam checks, and the daily activity bonus', async () => {
+    const xp = await import('../src/lib/xp.js');
+    const now = Date.UTC(2026, 0, 20, 12);
+    xp.updateXPSettings('xp-test', { min_xp: 15, max_xp: 15, cooldown_seconds: 60, daily_goal: 2, daily_bonus: 50 });
+    const first = xp.awardMessageXP({ guildId: 'xp-test', userId: 'member', content: 'first useful message', now });
+    assert.equal(first.xp, 15);
+    assert.equal(xp.awardMessageXP({ guildId: 'xp-test', userId: 'member', content: 'fast message', now: now + 10000 }).reason, 'cooldown');
+    const second = xp.awardMessageXP({ guildId: 'xp-test', userId: 'member', content: 'second useful message', now: now + 61000 });
+    assert.equal(second.dailyBonus, 50);
+    assert.equal(second.totalXP, 80);
+    assert.equal(xp.awardMessageXP({ guildId: 'xp-test', userId: 'member', content: 'second useful message', now: now + 122000 }).reason, 'duplicate');
+    assert.equal(xp.awardMessageXP({ guildId: 'xp-test', userId: 'member', content: '!!!', now: now + 183000 }).reason, 'spam');
+    assert.equal(xp.getXPBalance('xp-test', 'member'), 80);
+  });
+
+  check('XP adjustment and level role reward storage are isolated', async () => {
+    const xp = await import('../src/lib/xp.js');
+    assert.equal(xp.changeXP('xp-test', 'member', 'add', 20), 100);
+    assert.equal(xp.levelForXP(100), 1);
+    assert.equal(xp.xpForNextLevel(1), 400);
+    xp.setLevelReward('xp-test', 1, 'role-1');
+    assert.deepEqual(xp.rewardsBetweenLevels('xp-test', 0, 1), [{ level: 1, role_id: 'role-1' }]);
+  });
+
+  check('XP rank embeds remain usable when optional icon assets are absent', async () => {
+    const { buildXPEmbed, xpIconFile } = await import('../src/lib/xp-ui.js');
+    const settings = await import('../src/lib/xp.js');
+    const user = { id: 'member', username: 'tester' };
+    const payload = buildXPEmbed({ guild: { name: 'Smoke Guild' }, user, totalXP: 1250, iconType: 'star' });
+    assert.equal(payload.embeds.length, 1);
+    assert.equal(payload.embeds[0].data.fields[0].value, '1,250');
+    if (!fs.existsSync(xpIconFile('star'))) {
+      assert.equal(payload.files.length, 0);
+      assert.equal(payload.embeds[0].data.thumbnail, undefined);
+    } else {
+      assert.equal(payload.files.length, 1);
+      assert.equal(payload.embeds[0].data.thumbnail.url, 'attachment://xp-icon.png');
+    }
+    assert.equal(settings.levelForXP(1250), 3);
+  });
+
   console.log('\nLearning + generation');
   check('sample corpus is learned into two channels', () => {
     for (const text of SAMPLE) {
@@ -380,7 +421,7 @@ async function main() {
     assert.ok(commandModule.commands.size >= 29, `only ${commandModule.commands.size} commands`);
     const names = commandModule.commandPayload.map((command) => command.name);
     assert.equal(new Set(names).size, names.length, 'duplicate command names');
-    for (const name of ['generate', 'write', 'bugurt', 'dialog', 'string', 'bruge', 'impact', 'demotivator', 'rage', 'jacque', 'lobster', 'comics', 'autogen', 'interval', 'randominterval', 'event', 'config', 'read', 'language', 'prefix', 'wizard', 'filters', 'wipe', 'requestdata', 'togglementions', 'togglelinks', 'help', 'premium', 'botinfo', 'information', 'messages', 'modstats', 'embed', 'verify', 'welcome']) {
+    for (const name of ['generate', 'write', 'bugurt', 'dialog', 'string', 'bruge', 'impact', 'demotivator', 'rage', 'jacque', 'lobster', 'comics', 'autogen', 'interval', 'randominterval', 'event', 'config', 'read', 'language', 'prefix', 'wizard', 'filters', 'wipe', 'requestdata', 'togglementions', 'togglelinks', 'help', 'premium', 'botinfo', 'information', 'messages', 'modstats', 'embed', 'verify', 'welcome', 'rank', 'level', 'xp', 'xpleaderboard', 'levelrewards', 'xpinfo', 'xpboost']) {
       if (name === 'bruge') continue;
       assert.ok(names.includes(name), `missing command ${name}`);
     }
