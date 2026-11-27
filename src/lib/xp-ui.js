@@ -24,6 +24,11 @@ export function xpIconColor(iconType) {
   return XP_ICON_COLORS[iconType] ?? XP_ICON_COLORS.star;
 }
 
+/** Same accent colour as a CSS hex string, for the canvas cards. */
+export function xpAccentHex(iconType) {
+  return `#${xpIconColor(iconType).toString(16).padStart(6, '0')}`;
+}
+
 export function xpIconAttachment(iconType) {
   const filename = xpIconFile(iconType);
   if (!fs.existsSync(filename)) return null;
