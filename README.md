@@ -312,6 +312,21 @@ Hex XP (`hex`) and Wings of Freedom XP (`aot`). All are 512×512 transparent PNG
 `/xp icon preview` shows a design before selecting it. Icons are sent as Discord attachments, so they
 render on mobile and desktop without a CDN or custom-emoji upload.
 
+### Weekly and monthly leaderboards
+
+`/leaderboard view period:<weekly|monthly> metric:<levels|messages>` posts a board for the current
+period; add `public:false` to keep it private. `/leaderboard test` previews the same board privately
+(or publicly with `public:true`) so the layout can be checked before a reset. Level boards rank XP
+**earned in the period** and show each member's total level; chat boards count every message, so
+they include history recorded before this version.
+
+Managers turn on automatic delivery with `/leaderboard config channel:#leaders enabled:true`, and can
+set `weekly`, `monthly`, `levels`, `messages`, `hour` (reset hour), `timezone` (IANA name, default
+`UTC`), `week_start` (1 = Monday … 7 = Sunday) and `month_day`. When a period rolls over the bot posts
+the finished board in that channel once and starts the next period. `/leaderboard config` with no
+options shows the current setup plus the next reset times. XP period buckets begin with this version,
+so weekly and monthly level boards fill as members chat; message boards use the existing daily counts.
+
 Slash commands can take up to an hour to appear globally. During development set
 `DISCORD_DEV_GUILD_ID` and deploy again for instant availability.
 
