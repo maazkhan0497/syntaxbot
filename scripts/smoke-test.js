@@ -88,7 +88,7 @@ async function main() {
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
       .all()
       .map((row) => row.name);
-    for (const table of ['guilds', 'channels', 'messages', 'markov', 'filters', 'stats', 'images', 'premium_keys', 'sessions', 'welcome_settings']) {
+    for (const table of ['guilds', 'channels', 'messages', 'markov', 'filters', 'stats', 'images', 'premium_keys', 'sessions', 'welcome_settings', 'xp_daily', 'leaderboard_settings']) {
       assert.ok(rows.includes(table), `missing table ${table}`);
     }
   });
@@ -208,6 +208,42 @@ async function main() {
       assert.equal(payload.embeds[0].data.thumbnail.url, 'attachment://xp-icon.png');
     }
     assert.equal(settings.levelForXP(1250), 3);
+  });
+
+  check('weekly and monthly leaderboards rank messages and XP activity', async () => {
+    const lb = await import('../src/lib/leaderboards.js');
+    const now = Date.UTC(2026, 0, 21, 12); // Wednesday 21 January 2026
+    assert.equal(lb.zonedToUtc({ year: 2026, month: 1, day: 19, hour: 0 }, 'Asia/Kolkata'), Date.UTC(2026, 0, 18, 18, 30));
+    const weekly = lb.leaderboardRange('weekly', { now });
+    const monthly = lb.leaderboardRange('monthly', { now });
+    assert.equal(weekly.startDay, '2026-01-19');
+    assert.equal(weekly.endDay, '2026-01-25');
+    assert.equal(monthly.startDay, '2026-01-01');
+    assert.equal(monthly.endDay, '2026-01-31');
+    for (let i = 0; i < 3; i += 1) store.recordMessageCount('lb-guild', 'alice', now);
+    store.recordMessageCount('lb-guild', 'bob', now);
+    const messages = lb.leaderboardRows('lb-guild', 'messages', weekly);
+    assert.deepEqual(messages.map((row) => [row.user_id, row.messages]), [['alice', 3], ['bob', 1]]);
+
+    const insertXP = db.getDb().prepare('INSERT INTO xp_daily (guild_id,user_id,day,xp) VALUES (?,?,?,?)');
+    insertXP.run('lb-guild', 'bob', '2026-01-20', 120);
+    insertXP.run('lb-guild', 'alice', '2026-01-20', 40);
+    const levels = lb.leaderboardRows('lb-guild', 'levels', weekly);
+    assert.deepEqual(levels.map((row) => [row.user_id, row.xp]), [['bob', 120], ['alice', 40]]);
+
+    const chatEmbed = lb.buildLeaderboardEmbed({ guildName: 'Smoke Guild', metric: 'messages', period: 'weekly', rows: messages, range: weekly });
+    assert.equal(chatEmbed.data.title, 'Chat Leaderboard [Weekly]');
+    assert.match(chatEmbed.data.description, /🥇 <@alice> — \*\*3\*\* messages/);
+    assert.match(chatEmbed.data.description, /Resets <t:\d+:f>/);
+    const levelEmbed = lb.buildLeaderboardEmbed({ metric: 'levels', period: 'monthly', rows: levels, range: monthly });
+    assert.equal(levelEmbed.data.title, 'Level Leaderboard [Monthly]');
+    assert.match(levelEmbed.data.description, /\+120 XP/);
+
+    const saved = lb.updateLeaderboardSettings('lb-guild', { enabled: 1, channel_id: '910', weekly: 1, monthly: 0, levels: 1, messages: 1, reset_hour: 6, timezone: 'Asia/Kolkata', week_start: 1, month_day: 1 });
+    assert.equal(saved.timezone, 'Asia/Kolkata');
+    assert.equal(saved.reset_hour, 6);
+    assert.equal(lb.isValidTimeZone('Not/AZone'), false);
+    assert.equal(lb.isValidTimeZone('Europe/London'), true);
   });
 
   console.log('\nLearning + generation');
@@ -421,10 +457,18 @@ async function main() {
     assert.ok(commandModule.commands.size >= 29, `only ${commandModule.commands.size} commands`);
     const names = commandModule.commandPayload.map((command) => command.name);
     assert.equal(new Set(names).size, names.length, 'duplicate command names');
-    for (const name of ['generate', 'write', 'bugurt', 'dialog', 'string', 'bruge', 'impact', 'demotivator', 'rage', 'jacque', 'lobster', 'comics', 'autogen', 'interval', 'randominterval', 'event', 'config', 'read', 'language', 'prefix', 'wizard', 'filters', 'wipe', 'requestdata', 'togglementions', 'togglelinks', 'help', 'premium', 'botinfo', 'information', 'messages', 'modstats', 'embed', 'verify', 'welcome', 'rank', 'level', 'xp', 'xpleaderboard', 'levelrewards', 'xpinfo', 'xpboost']) {
+    for (const name of ['generate', 'write', 'bugurt', 'dialog', 'string', 'bruge', 'impact', 'demotivator', 'rage', 'jacque', 'lobster', 'comics', 'autogen', 'interval', 'randominterval', 'event', 'config', 'read', 'language', 'prefix', 'wizard', 'filters', 'wipe', 'requestdata', 'togglementions', 'togglelinks', 'help', 'premium', 'botinfo', 'information', 'messages', 'modstats', 'embed', 'verify', 'welcome', 'rank', 'level', 'xp', 'xpleaderboard', 'levelrewards', 'xpinfo', 'xpboost', 'leaderboard']) {
       if (name === 'bruge') continue;
       assert.ok(names.includes(name), `missing command ${name}`);
     }
+  });
+  check('leaderboard test can post publicly or privately', () => {
+    const command = commandModule.commandPayload.find((entry) => entry.name === 'leaderboard');
+    const test = command.options.find((entry) => entry.name === 'test');
+    assert.ok(test.options.some((option) => option.name === 'public' && option.type === 5));
+    const config = command.options.find((entry) => entry.name === 'config');
+    assert.ok(config.options.some((option) => option.name === 'timezone' && option.type === 3));
+    assert.ok(config.options.some((option) => option.name === 'channel' && option.type === 7));
   });
   check('welcome test includes an optional public visibility setting', () => {
     const command = commandModule.commandPayload.find((entry) => entry.name === 'welcome');
