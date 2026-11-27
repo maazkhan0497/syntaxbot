@@ -1,8 +1,8 @@
 import { ActionRowBuilder, AttachmentBuilder, StringSelectMenuBuilder } from 'discord.js';
 import { slash, safeExecute } from './util.js';
-import { getXPLeaderboard, getXPSettings, xpProgress } from '../lib/xp.js';
+import { getXPBalance, getXPLeaderboard, getXPRank, getXPSettings, xpProgress } from '../lib/xp.js';
 import { xpAccentHex } from '../lib/xp-ui.js';
-import { getLeaderboardSettings, leaderboardRange, leaderboardRows } from '../lib/leaderboards.js';
+import { getLeaderboardSettings, leaderboardRange, leaderboardRows, xpLeaderboardPosition } from '../lib/leaderboards.js';
 import { renderLeaderboardCard } from '../lib/xp-card.js';
 import { logger } from '../lib/logger.js';
 
@@ -30,18 +30,22 @@ function boardMenu(active, disabled = false) {
   );
 }
 
-function entriesFor(interaction, board) {
-  if (board === 'overall') {
-    return getXPLeaderboard(interaction.guildId, 10)
-      .map((row) => ({ userId: row.user_id, lifetimeXP: row.total_xp, earnedXP: null }));
-  }
-  const settings = getLeaderboardSettings(interaction.guildId);
-  const range = leaderboardRange(board, {
+/** Period bounds for a board, from the guild's leaderboard reset rules. */
+function rangeFor(guildId, board) {
+  const settings = getLeaderboardSettings(guildId);
+  return leaderboardRange(board, {
     timeZone: settings.timezone || 'UTC',
     resetHour: settings.reset_hour,
     weekStart: settings.week_start,
     monthDay: settings.month_day,
   });
+}
+
+function entriesFor(interaction, board, range) {
+  if (board === 'overall') {
+    return getXPLeaderboard(interaction.guildId, 10)
+      .map((row) => ({ userId: row.user_id, lifetimeXP: row.total_xp, earnedXP: null }));
+  }
   return leaderboardRows(interaction.guildId, 'levels', range).map((row) => ({
     userId: row.user_id,
     // `total_xp` is the lifetime balance joined in from xp_users, so the level
@@ -51,9 +55,30 @@ function entriesFor(interaction, board) {
   }));
 }
 
+/**
+ * Where the member who ran the command sits on the board they are looking at:
+ * lifetime XP on the overall board, period XP on weekly/monthly.
+ */
+function viewerFor(interaction, board, range) {
+  const userId = interaction.user.id;
+  if (board === 'overall') {
+    const xp = getXPBalance(interaction.guildId, userId);
+    return {
+      rank: xp > 0 ? getXPRank(interaction.guildId, userId) : null,
+      xp,
+      earned: false,
+      window: 'all time',
+    };
+  }
+  const { rank, xp } = xpLeaderboardPosition(interaction.guildId, range.startDay, range.endDay, userId);
+  return { rank, xp, earned: true, window: board === 'weekly' ? 'this week' : 'this month' };
+}
+
 async function buildPayload(interaction, board) {
   const settings = getXPSettings(interaction.guildId);
-  const entries = entriesFor(interaction, board);
+  const range = board === 'overall' ? null : rangeFor(interaction.guildId, board);
+  const entries = entriesFor(interaction, board, range);
+  const viewer = viewerFor(interaction, board, range);
   const users = await Promise.all(entries.map((entry) => interaction.client.users.fetch(entry.userId).catch(() => null)));
   const rows = entries.map((entry, index) => {
     const progress = xpProgress(entry.lifetimeXP);
@@ -71,6 +96,7 @@ async function buildPayload(interaction, board) {
     boardLabel: `${BOARD_LABELS[board]} · top ${rows.length || 10}`,
     rows,
     accent: xpAccentHex(settings.icon_type),
+    viewer,
   });
 
   return {

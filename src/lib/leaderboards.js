@@ -223,6 +223,27 @@ export function xpLeaderboard(guildId, startDay, endDay, limit = MAX_ROWS) {
     .all(guildId, startDay, endDay, limit);
 }
 
+/**
+ * One member's place on the current period XP board, ordered exactly like
+ * `xpLeaderboard` (xp DESC, user_id) so the position matches the row they see.
+ * Returns rank null when they have not earned period XP yet.
+ */
+export function xpLeaderboardPosition(guildId, startDay, endDay, userId) {
+  const db = getDb();
+  const mine = db.prepare(`SELECT COALESCE(SUM(xp), 0) AS xp FROM xp_daily
+    WHERE guild_id=? AND user_id=? AND day>=? AND day<=?`)
+    .get(guildId, userId, startDay, endDay);
+  const xp = Number(mine?.xp) || 0;
+  if (xp <= 0) return { rank: null, xp: 0 };
+  const ahead = db.prepare(`SELECT COUNT(*) AS ahead FROM (
+      SELECT user_id, SUM(xp) AS xp FROM xp_daily
+      WHERE guild_id=? AND day>=? AND day<=?
+      GROUP BY user_id
+    ) WHERE xp > ? OR (xp = ? AND user_id < ?)`)
+    .get(guildId, startDay, endDay, xp, xp, userId).ahead;
+  return { rank: Number(ahead) + 1, xp };
+}
+
 export function leaderboardRows(guildId, metric, range, limit = MAX_ROWS) {
   return metric === 'levels'
     ? xpLeaderboard(guildId, range.startDay, range.endDay, limit)
