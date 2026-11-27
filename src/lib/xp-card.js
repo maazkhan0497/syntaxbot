@@ -226,7 +226,10 @@ const ROW_H = 66;
 const ROW_GAP = 10;
 
 /**
- * rows: [{ username, avatarURL, level, ratio }]
+ * rows: [{ username, avatarURL, level, ratio, earnedXP? }]
+ *
+ * `level` and `ratio` always describe the member's lifetime progress; pass
+ * `earnedXP` to also print the XP earned inside the board's period.
  */
 export async function renderLeaderboardCard({
   guildName = 'Server',
@@ -292,6 +295,19 @@ export async function renderLeaderboardCard({
 
     const levelText = `LVL: ${row.level}`;
     const levelWidth = ctx.measureText(levelText).width;
+
+    // Period boards show the earned XP beside the member's lifetime level.
+    const earnedXP = Number(row.earnedXP);
+    if (Number.isFinite(earnedXP) && row.earnedXP !== null && earnedXP > 0) {
+      const earnedText = `+${compactNumber(earnedXP)} XP`;
+      ctx.font = `22px ${BOLD}`;
+      ctx.fillStyle = accent;
+      const earnedWidth = ctx.measureText(earnedText).width;
+      ctx.fillText(earnedText, W - PAD - 22 - levelWidth - 22 - earnedWidth, y + 39);
+      ctx.font = `24px ${BOLD}`;
+      ctx.fillStyle = '#ffffff';
+    }
+
     ctx.fillText(levelText, W - PAD - 22 - levelWidth, y + 39);
 
     drawProgressBar(ctx, {
