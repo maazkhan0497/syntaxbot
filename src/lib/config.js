@@ -48,6 +48,13 @@ export const config = {
     .split(',')
     .map((id) => id.trim())
     .filter(Boolean),
+  // Bot owners may run destructive or bot-wide commands (/deploy, /premium,
+  // /wipe, /botowner). The default is the bot's maintainer; more can be added
+  // with /botowner or by extending BOT_OWNER_IDS.
+  ownerIds: (process.env.BOT_OWNER_IDS || '1241262207795331106')
+    .split(',')
+    .map((id) => id.trim())
+    .filter(Boolean),
   // Private-bot allowlist. When non-empty the bot only serves these guilds:
   // it leaves every other guild, ignores their messages and interactions, and
   // their dashboard pages are unreachable.

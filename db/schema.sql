@@ -230,3 +230,78 @@ CREATE TABLE IF NOT EXISTS meta (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+
+-- Staff team: promotion announcements, the rank ladder and activity quotas.
+CREATE TABLE IF NOT EXISTS staff_settings (
+  guild_id                TEXT PRIMARY KEY,
+  announcement_channel_id TEXT,
+  log_channel_id          TEXT,
+  announce_default        INTEGER NOT NULL DEFAULT 1,
+  ping_default            INTEGER NOT NULL DEFAULT 0,
+  message_template        TEXT,
+  updated_at              INTEGER NOT NULL DEFAULT 0
+);
+
+-- Ladder order and quota targets. `position` is the ladder order: larger is
+-- more senior, so the highest configured role a member holds wins.
+CREATE TABLE IF NOT EXISTS staff_ranks (
+  guild_id      TEXT NOT NULL,
+  role_id       TEXT NOT NULL,
+  label         TEXT NOT NULL DEFAULT '',
+  position      INTEGER NOT NULL DEFAULT 0,
+  weekly_quota  INTEGER NOT NULL DEFAULT 0,
+  monthly_quota INTEGER NOT NULL DEFAULT 0,
+  quota_metric  TEXT NOT NULL DEFAULT 'messages', -- messages | xp
+  PRIMARY KEY (guild_id, role_id)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS staff_promotions (
+  id                INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id          TEXT NOT NULL,
+  user_id           TEXT NOT NULL,
+  promoted_by       TEXT NOT NULL,
+  previous_role_ids TEXT NOT NULL DEFAULT '[]',
+  removed_role_ids  TEXT NOT NULL DEFAULT '[]',
+  new_role_id       TEXT NOT NULL,
+  reason            TEXT NOT NULL DEFAULT '',
+  announced         INTEGER NOT NULL DEFAULT 0,
+  created_at        INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_staff_promotions_guild_time ON staff_promotions (guild_id, created_at);
+
+-- Community vouches: one row per submitted vouch, kept for the audit trail
+-- after removal (removed_at set) so deleted vouches stop counting.
+CREATE TABLE IF NOT EXISTS vouch_settings (
+  guild_id             TEXT PRIMARY KEY,
+  vouch_channel_id     TEXT,
+  log_channel_id       TEXT,
+  cooldown_hours       INTEGER NOT NULL DEFAULT 24,
+  min_account_age_days INTEGER NOT NULL DEFAULT 0,
+  required_role_id     TEXT,
+  allow_self           INTEGER NOT NULL DEFAULT 0,
+  color                TEXT NOT NULL DEFAULT '#57f287',
+  updated_at           INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS vouches (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id      TEXT NOT NULL,
+  author_id     TEXT NOT NULL,
+  target_id     TEXT NOT NULL,
+  reason        TEXT NOT NULL DEFAULT '',
+  channel_id    TEXT,
+  message_id    TEXT,
+  created_at    INTEGER NOT NULL,
+  removed_by    TEXT,
+  removed_at    INTEGER,
+  remove_reason TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_vouches_target ON vouches (guild_id, target_id, removed_at);
+CREATE INDEX IF NOT EXISTS idx_vouches_author ON vouches (guild_id, author_id, created_at);
+
+-- Extra bot owners on top of BOT_OWNER_IDS, managed with /botowner.
+CREATE TABLE IF NOT EXISTS bot_owners (
+  user_id    TEXT PRIMARY KEY,
+  added_by   TEXT,
+  created_at INTEGER NOT NULL
+) WITHOUT ROWID;

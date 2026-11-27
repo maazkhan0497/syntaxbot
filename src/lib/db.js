@@ -51,6 +51,8 @@ export function openDatabase(filename = config.databasePath) {
   }
   // v5: isolated persistent XP settings, balances, and level rewards.
   if (version < 5) db.pragma('user_version = 5');
+  // v6: staff promotions and quotas, community vouches, runtime bot owners.
+  if (version < 6) db.pragma('user_version = 6');
   log.info(`database ready at ${filename}`);
   return db;
 }

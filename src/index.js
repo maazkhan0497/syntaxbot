@@ -11,6 +11,8 @@ import { noteMessage, startScheduler, stopScheduler, triggerEvent } from './lib/
 import { startLeaderboardScheduler, stopLeaderboardScheduler } from './lib/leaderboards.js';
 import { commands, commandPayload } from './commands/index.js';
 import { handleLegacyCommand } from './commands/legacy.js';
+import { matchPrefix } from './lib/prefix.js';
+import { OWNER_ONLY_COMMANDS, isBotOwner } from './lib/owners.js';
 import { cleanupBoosterRole } from './commands/booster.js';
 import { renderWelcomeEmbed } from './commands/welcome.js';
 import { identifyInviter, noteInviteCreated, noteInviteDeleted, refreshInviteSnapshot } from './lib/invites.js';
@@ -112,8 +114,9 @@ async function main() {
         return;
       }
       const settings = getGuildSettings(message.guild.id);
-      if (settings.prefix && message.content.startsWith(settings.prefix)) {
-        const handled = await handleLegacyCommand(message, settings.prefix);
+      const prefix = matchPrefix(message.content, settings.prefix);
+      if (prefix) {
+        const handled = await handleLegacyCommand(message, prefix);
         if (handled) return;
       }
       const xpAward = awardMessageXP({ guildId: message.guild.id, userId: message.author.id, content: message.content, now: message.createdTimestamp });
@@ -173,6 +176,13 @@ async function main() {
     }
     const command = commands.get(interaction.commandName);
     if (!command) return;
+    if (OWNER_ONLY_COMMANDS.has(interaction.commandName) && !isBotOwner(interaction.user.id)) {
+      await respond(interaction, {
+        content: 'This command is restricted to the bot owner.',
+        ephemeral: true,
+      }).catch(() => {});
+      return;
+    }
     try {
       await command.execute(interaction);
       if (interaction.guildId) bumpStat(interaction.guildId, 'commands');
