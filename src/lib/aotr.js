@@ -70,8 +70,8 @@ export function formatKeys(value) {
   const trim = (n) => String(Number(n.toFixed(n >= 100 ? 0 : 1)));
   if (number >= 1_000_000) return `${trim(number / 1_000_000)}M keys`;
   if (number >= 1_000) return `${trim(number / 1_000)}K keys`;
-  if (number < 1) return `${number} keys`;
-  return `${trim(number)} keys`;
+  const label = trim(number);
+  return `${label} ${label === '1' ? 'key' : 'keys'}`;
 }
 
 export function demandBar(demand) {
@@ -220,6 +220,9 @@ export function calculateTrade(offerText, wantText) {
 }
 
 export function tradeVerdict(trade) {
+  if (!trade.want.total) {
+    return `Offer valued at **${formatKeys(trade.offer.total)}** — add what you are getting to compare the two sides.`;
+  }
   if (trade.verdict === 'FAIR') return '✅ Fair trade — both sides are within 10%.';
   if (trade.verdict === 'LOSS') {
     return `❌ Loss — you are overpaying by **${formatKeys(trade.diff)}** (${trade.percent > 0 ? '+' : ''}${trade.percent}%).`;
