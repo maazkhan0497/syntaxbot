@@ -1,9 +1,10 @@
 # SyntaxBot
 
 A self-hosted Discord bot that learns how a server actually talks, then generates text, memes and
-comics from those patterns — on demand or automatically. It ships with 31 slash commands, a canvas
-rendering engine for every image type, per-channel Markov chains in SQLite, and a Discord OAuth2 web
-dashboard for server admins.
+comics from those patterns — on demand or automatically. It ships with 53 slash commands, a canvas
+rendering engine for every image type, per-channel Markov chains in SQLite, a staff promotion and quota
+system, member vouches, bot-owner controls, an **Attack on Titan: Revolution** values and trade help
+desk, and a Discord OAuth2 web dashboard for server admins.
 
 Everything in this repository is an original implementation. No third-party bot source, branding,
 assets or API is used; the fonts are open-licensed (SIL OFL) and all artwork is drawn with canvas
@@ -53,6 +54,28 @@ to read.
 **Server configuration** — `/config`, `/read`, `/language`, `/prefix`, `/filters`,
 `/togglementions`, `/togglelinks`, an interactive `/wizard`, plus `/wipe` and `/requestdata` for
 privacy requests.
+
+**Attack on Titan: Revolution help desk** — ping the bot, ping any role the bot holds, or reply to one
+of its messages and it asks what kind of AOTR help you need, then answers from a 13-topic menu covering
+item values, trades, families, perks, artifacts, serums, missions, raids, Waves, prestige, currencies,
+gamepasses and beginner controls. The same data powers `/aotr value`, `/aotr trade`, `/aotr top`,
+`/aotr search` and `/aotr guide`, so a price never disagrees with itself. Values are community
+estimates in Emperor’s Keys shipped in `src/lib/aotr-data.js`; update that one file to refresh them.
+
+**Staff team** — `/staff` defines an ordered rank ladder with weekly and monthly message or XP quotas,
+a customisable promotion-announcement template with `{placeholders}`, an announcement channel and a
+private log channel. `/promote` moves the member between rank roles, removes the old ones and posts the
+announcement. `/staffquota` shows every staff member against their target, worst first. The same flow is
+available through `Ppromote` for servers that type.
+
+**Vouches** — `/vouch` records a vouch with a reason, posts it in the configured channel, blocks
+self-vouches and duplicate vouches from the same member, and keeps a running total. `/vouches` shows a
+member’s reputation, `/vouchconfig` sets the channel and rules, `/vouchremove` removes a vouch with a
+reason.
+
+**Bot owners** — `/deploy`, `/premium`, `/wipe` and `/botowner` are reserved for the bot owner. The
+permanent owner comes from `BOT_OWNER_IDS` (default `1241262207795331106`); `/botowner add` grants the
+same access to another member and `/botowner remove` takes it back.
 
 **Dashboard** — Discord OAuth2 login, server picker, statistics, per-channel configuration,
 automation settings, filters, premium activation and an operator page for minting keys.
@@ -133,6 +156,61 @@ boosting or leave; owner-override roles remain if the owner stops boosting.
 | `/wipe` | `scope` `channel` `user` | Confirmation button, then permanent delete |
 | `/requestdata` | `user` | Ephemeral JSON export of stored messages |
 
+### Attack on Titan: Revolution
+
+| Command | Options | What it does |
+| --- | --- | --- |
+| `/aotr value` | `item` | Full card for one item, family, perk, artifact or serum: value, rarity, demand, notes |
+| `/aotr trade` | `offer` `want` | Prices both sides in keys, shows win / fair / loss and the difference |
+| `/aotr top` | `category` | Most valuable items, optionally limited to cosmetics, families, perks, artifacts or serums |
+| `/aotr search` | `query` | Finds items by partial name, including common misspellings |
+| `/aotr guide` | `topic` | Any of the 13 help-desk guides |
+
+**The ping help desk.** Mention the bot, mention a role it holds, or reply to one of its messages and it
+answers with the help-desk embed and a 13-option select menu. Picking an option posts that guide
+privately. `@everyone` and `@here` are ignored so announcements are not spammed. Each member can trigger
+it once every 45 seconds; the same menu opens with the `P` prefix: `Paotr` or `!aotr`.
+
+Trade input is forgiving: `2 Helos`, `Helos x2`, `Helos 2`, comma- or `+`-separated lists, and item
+names are matched case-insensitively. Unrecognised items are listed as “not priced” instead of being
+silently dropped.
+
+All values live in `src/lib/aotr-data.js` — families, perks, artifacts, serums, cosmetics, crates, market
+items, gamepasses, raids, missions, maps, currencies and guides. Edit that file to refresh the snapshot;
+both the command and the ping menu read it.
+
+### Staff team
+
+| Command | Options | What it does |
+| --- | --- | --- |
+| `/staff config` | `announcement_channel` `log_channel` `announce` `ping` | Where promotions are posted, where they are logged, and the defaults |
+| `/staff message view` / `edit` / `reset` | — | Read, edit in a popup, or restore the announcement template |
+| `/staff rank set` | `role` `label` `position` `weekly` `monthly` `metric` | Add or update a rung on the ladder |
+| `/staff rank remove` / `list` | `role` | Remove a rank, or show the ladder and its targets |
+| `/promote` | `member` `rank` `previous` `reason` `channel` `announce` `ping` `remove_previous` | Move the member to the new rank, drop the old staff roles and post the announcement |
+| `/staffquota` | `period` `user` | Progress bars for every staff member, behind-quota first |
+
+The template supports `{member}`, `{memberName}`, `{memberId}`, `{promotedBy}`, `{promotedByName}`,
+`{previousRank}`, `{newRank}`, `{removedRoles}`, `{reason}`, `{server}` and `{date}`. A typo’d
+placeholder stays visible as written instead of silently disappearing.
+
+### Vouches
+
+| Command | Options | What it does |
+| --- | --- | --- |
+| `/vouch` | `user` `reason` | Vouch for a member (5–300 character reason); posts a confirmation and increments their total |
+| `/vouches` | `user` | Show a member’s vouch count and recent vouches |
+| `/vouchconfig` | — | Pick the vouch channel and review the rules |
+| `/vouchremove` | `user` `reason` | Remove the latest vouch with an audit reason |
+
+Self-vouches and repeated vouches from the same member for the same target are rejected.
+
+### Bot owners
+
+`/deploy`, `/premium`, `/wipe` and `/botowner` only work for bot owners. `/botowner list` shows every
+owner, `/botowner add` and `/botowner remove` manage the added ones. Owners listed in `BOT_OWNER_IDS`
+are permanent and cannot be removed in Discord.
+
 ### Information
 
 `/help`, `/information`, `/botinfo`, `/premium`, `/premium redeem key:<key>`.
@@ -144,7 +222,9 @@ role, and the bot owner can use the booster-role override without boosting.
 ### Legacy prefix commands
 
 When a prefix is configured: `<prefix>gen`, `<prefix>write`, `<prefix>bruh [@user]`,
-`<prefix>impact <top> | <bottom>`, `<prefix>jacque`, `<prefix>help`, `<prefix>info`.
+`<prefix>impact <top> | <bottom>`, `<prefix>jacque`, `<prefix>help`, `<prefix>info`,
+`<prefix>promote`, `<prefix>vouch` and `<prefix>aotr`. The word `P` is always accepted as a prefix, so
+`Phelp`, `Ppromote` and `Paotr` work without changing the server setting.
 
 ---
 
@@ -198,7 +278,8 @@ rather than one timer per channel. Last-run times are stored in `meta` so restar
 1. Open <https://discord.com/developers/applications> → **New Application**.
 2. **Bot** → **Reset Token** → copy the token into `DISCORD_TOKEN`.
 3. **Bot → Privileged Gateway Intents** → enable **Message Content Intent** and **Server Members
-   Intent**. Without Message Content the bot cannot learn anything.
+   Intent**. Without Message Content the bot cannot learn anything, and it cannot read the text of a
+   message that pings it.
 4. **OAuth2 → General** → copy **Client ID** (`DISCORD_CLIENT_ID`) and **Client Secret**
    (`DISCORD_CLIENT_SECRET`).
 5. Still in **OAuth2 → General → Redirects**, add these exact URLs:
@@ -225,7 +306,7 @@ cd syntaxbot
 npm install                 # if better-sqlite3 has no prebuilt for your platform: npm rebuild better-sqlite3
 cp .env.example .env        # then edit .env
 npm run fetch-assets        # downloads open-licensed fonts into assets/fonts
-npm run deploy-commands     # register slash commands
+npm run deploy-commands     # register slash commands (optional: the bot also does this on boot)
 npm start                   # bot + dashboard
 ```
 
@@ -239,6 +320,7 @@ npm start                   # bot + dashboard
 | `npm run premium-key -- --days 30` | Mint a premium key |
 | `npm run smoke` | self test with no Discord token needed |
 | `npm run check` | Parse every source file |
+| `npm run check:aotr` | Check the AOTR help desk and ping trigger |
 
 Fonts are optional: without them the renderer falls back to system fonts. If the download is blocked,
 copy any `.ttf` files named `Anton-Regular.ttf`, `Lato-Regular.ttf`, `Lato-Bold.ttf` into
@@ -259,6 +341,7 @@ All configuration is environment variables; `.env` is loaded automatically.
 | `SESSION_SECRET` | dashboard | dev placeholder | Long random string for session cookies |
 | `DISCORD_DEV_GUILD_ID` | no | — | Register commands instantly in one guild |
 | `ALLOWED_GUILD_IDS` | no | `1516423038516858971` | Personal-server lock. Comma-separated server IDs the bot may serve; empty = public |
+| `BOT_OWNER_IDS` | no | `1241262207795331106` | Permanent bot owners allowed to run `/deploy`, `/premium`, `/wipe` and `/botowner` |
 | `DASHBOARD_ENABLED` | no | `true` | Start the web dashboard with the bot |
 | `DASHBOARD_PORT` | no | `3000` | Listen port |
 | `DASHBOARD_HOST` | no | `0.0.0.0` | Bind address |
@@ -267,7 +350,7 @@ All configuration is environment variables; `.env` is loaded automatically.
 | `IMAGE_CACHE_DIR` | no | `./data/images` | Local copies of collected images, so meme generation survives expiring CDN links |
 | `LOG_LEVEL` | no | `info` | `trace…error,silent` |
 | `LOG_FORMAT` | no | `text` | `json` for log shippers |
-| `AUTO_DEPLOY_COMMANDS` | no | `false` | Register slash commands on every boot |
+| `AUTO_DEPLOY_COMMANDS` | no | `true` | Register slash commands on every boot. Set `false` to register only with `npm run deploy-commands` |
 | `TRUST_PROXY` | no | `false` | Set when behind nginx/Caddy/Cloudflare |
 
 Generate a session secret with:
@@ -328,7 +411,9 @@ options shows the current setup plus the next reset times. XP period buckets beg
 so weekly and monthly level boards fill as members chat; message boards use the existing daily counts.
 
 Slash commands can take up to an hour to appear globally. During development set
-`DISCORD_DEV_GUILD_ID` and deploy again for instant availability.
+`DISCORD_DEV_GUILD_ID` and deploy again for instant availability. In private mode the bot registers
+guild commands in `ALLOWED_GUILD_IDS` instead, which is instant. Commands are re-registered on every
+boot by default, so a restart is enough after an update.
 
 ### Private (single-server) mode
 
@@ -434,6 +519,12 @@ SQLite in WAL mode; schema in [`db/schema.sql`](db/schema.sql) is applied on boo
 | `premium_keys` | Minted keys with redemption state |
 | `booster_settings` | Per-guild booster role enablement and default color |
 | `booster_roles` | Personal role IDs and owner override state for cleanup |
+| `staff_settings` | Promotion announcement/log channels, default toggles, message template |
+| `staff_ranks` | Staff ladder: role, label, position, weekly/monthly quota, metric |
+| `staff_promotions` | Promotion log with the actor, old and new rank and reason |
+| `vouch_settings` | Vouch channel and per-guild rules |
+| `vouches` | Member vouches with author, reason and timestamp |
+| `bot_owners` | Extra bot owners added with `/botowner add` |
 | `sessions` | Dashboard sessions |
 | `meta` | Autogen last-run times, daily-event markers, notes |
 
@@ -540,6 +631,9 @@ npm run deploy-commands   # only when command definitions change
 sudo systemctl restart syntaxbot
 ```
 
+Commands are also registered automatically at startup, so a restart after `git pull` is enough in
+most deployments.
+
 ---
 
 ## Privacy and moderation
@@ -566,8 +660,11 @@ If you operate this bot for others, publish a privacy notice describing what is 
 | --- | --- |
 | “I have nothing learned here yet” | Reading disabled, channel excluded, or the corpus is empty. Run `/read set enabled:true backfill:true` in that channel. |
 | Generation is nonsense | Too little text. A few hundred messages make a large difference; exclude meme channels. |
-| Slash commands missing | Run `npm run deploy-commands`; global commands can take an hour. Use `DISCORD_DEV_GUILD_ID` for instant registration. |
+| Slash commands missing | The bot registers commands on every boot by default (`AUTO_DEPLOY_COMMANDS=true`), so restart the host and watch the log for `registered N commands`. If it logs a registration error, re-invite it with the `applications.commands` scope. Global commands can take up to an hour; `DISCORD_DEV_GUILD_ID` or private mode makes them instant. Discord also caches the list — press Ctrl+R in the client. |
+| New commands missing but old ones work | The host is still running the previous build. Pull `main` and restart/redeploy the service; commands are re-registered during startup. |
 | Bot does not react to messages | Message Content intent is off in the developer portal, or it lacks View Channel / Read Message History. |
+| Bot ignores pings and the AOTR menu never appears | Check, in order: the message is in a server listed in `ALLOWED_GUILD_IDS` (private mode ignores everything else); Message Content intent is enabled; the bot can View Channel, Send Messages and Embed Links there; it was pinged as a user, a reply, or a role it holds (not `@everyone`); the same member has not triggered it in the last 45 seconds. The log prints `AOTR help desk opened for …` on every accepted ping, and a detailed error if the reply could not be sent. |
+| Ping works but a menu option fails | The selected guide hit a data problem; the log shows `command /aotr failed`. Values live in `src/lib/aotr-data.js`. |
 | Dashboard login fails | Redirect URL mismatch. It must equal `PUBLIC_URL/auth/callback` exactly, including scheme. |
 | Dashboard redirects in a loop | `PUBLIC_URL` is https but the proxy is not forwarding `X-Forwarded-Proto`; set `TRUST_PROXY=true`. |
 | Images look bland / text is wrong | Fonts missing. Run `npm run fetch-assets`. |
@@ -583,13 +680,16 @@ collection.
 
 ```
 db/schema.sql              SQLite schema
-src/index.js               gateway client, events, startup
+src/index.js               gateway client, events, startup, command registration
+db/schema.sql              SQLite schema
 src/lib/                   config, db, store, markov, learning, generator, autogen, filters,
-                           premium, i18n, permissions, media, cooldown, logger
+                           premium, i18n, permissions, media, cooldown, logger,
+                           staff (ranks, quotas, promotion), vouches, owners, ping,
+                           aotr-data (values and guides), aotr (search, prices, trade), aotr-help (menu)
 src/render/                canvas helpers and every image renderer
 src/commands/              one file per command + registry, deploy, legacy prefix handler
 src/dashboard/             express app, OAuth, session store, server-rendered views
-scripts/                   smoke test, syntax check, fonts, premium key minting
+scripts/                   smoke test, AOTR check, syntax check, fonts, premium key minting
 deploy/                    systemd unit
 assets/fonts/              open-licensed fonts (downloaded)
 data/                      SQLite database (created at runtime, gitignored)
@@ -598,13 +698,14 @@ data/                      SQLite database (created at runtime, gitignored)
 ### Testing
 
 ```bash
-npm run check   # parse all files
-npm run smoke   # 64 checks: schema, learning, generation, filters, premium, all renderers, command bodies,
-                # command registry, dashboard routes
+npm run check        # parse all files
+npm run smoke        # 75 checks: schema, learning, generation, filters, premium, all renderers, command
+                     # bodies, command registry, dashboard routes
+npm run check:aotr   # ping trigger, cooldown, all 13 AOTR guide embeds, /aotr payload, trade calculator
 ```
 
-The smoke test needs no Discord token, creates a throwaway database in `data/`, and exits non-zero on
-failure.
+Both tests need no Discord token; the smoke test creates a throwaway database in `data/`. Each exits
+non-zero on failure.
 
 ---
 
