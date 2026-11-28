@@ -1,0 +1,228 @@
+/**
+ * AOTR lookup engine: item search, value formatting and trade maths.
+ * Shared by the `/aotr` command and the ping help desk so both give the same
+ * answers.
+ */
+import {
+  FAMILIES,
+  PERKS,
+  ARTIFACTS,
+  SERUMS,
+  COSMETICS,
+  RARITY_EMOJI,
+} from './aotr-data.js';
+
+const CATEGORY_LABELS = {
+  Family: 'Family',
+  Perk: 'Perk',
+  Artifact: 'Artifact',
+  Serum: 'Serum',
+  Cosmetic: 'Cosmetic',
+  Crate: 'Crate',
+  Market: 'Market item',
+  Gamepass: 'Gamepass',
+};
+
+const CATEGORY_ICONS = {
+  Family: '🧬',
+  Perk: '✨',
+  Artifact: '🏺',
+  Serum: '💉',
+  Cosmetic: '👕',
+  Crate: '📦',
+  Market: '🛒',
+  Gamepass: '🎮',
+};
+
+export function normalize(value) {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/[’‘`]/g, "'")
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+/** Every tradable / referenceable entry in one list. */
+export const ITEM_INDEX = [
+  ...FAMILIES.map((item) => ({ ...item, category: 'Family' })),
+  ...PERKS.map((item) => ({ ...item, category: 'Perk' })),
+  ...ARTIFACTS.map((item) => ({ ...item, category: 'Artifact' })),
+  ...SERUMS.map((item) => ({ ...item, category: 'Serum' })),
+  ...COSMETICS.map((item) => ({ ...item })),
+];
+
+export function categoryLabel(category) {
+  return CATEGORY_LABELS[category] || category;
+}
+
+export function categoryIcon(category) {
+  return CATEGORY_ICONS[category] || '•';
+}
+
+export function rarityIcon(rarity) {
+  return RARITY_EMOJI[rarity] || '▫️';
+}
+
+/** 1200000 → "1.2M", 505000 → "505K", 945 → "945". */
+export function formatKeys(value) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return 'no quote';
+  const number = Number(value);
+  const trim = (n) => String(Number(n.toFixed(n >= 100 ? 0 : 1)));
+  if (number >= 1_000_000) return `${trim(number / 1_000_000)}M keys`;
+  if (number >= 1_000) return `${trim(number / 1_000)}K keys`;
+  if (number < 1) return `${number} keys`;
+  return `${trim(number)} keys`;
+}
+
+export function demandBar(demand) {
+  if (!demand) return 'demand ?/10';
+  return `demand ${demand}/10`;
+}
+
+function score(item, needle) {
+  const name = normalize(item.name);
+  if (name === needle) return 100;
+  if (name.startsWith(needle)) return 80;
+  if (name.includes(needle)) return 60;
+  // Ignore one-letter noise like "a" so junk input does not match everything.
+  const words = needle.split(' ').filter((word) => word.length >= 2);
+  if (!words.length) return 0;
+  const hits = words.filter((word) => name.includes(word)).length;
+  if (hits === words.length) return 40;
+  if (hits > 0) return 20 + hits;
+  return 0;
+}
+
+/** Fuzzy search over every category, best matches first. */
+export function searchItems(query, limit = 10) {
+  const needle = normalize(query);
+  if (!needle) return [];
+  return ITEM_INDEX
+    .map((item) => ({ item, points: score(item, needle) }))
+    .filter((entry) => entry.points > 0)
+    .sort((a, b) => b.points - a.points || (b.item.value || 0) - (a.item.value || 0))
+    .slice(0, limit)
+    .map((entry) => entry.item);
+}
+
+export function findItem(query) {
+  const [best] = searchItems(query, 1);
+  return best || null;
+}
+
+export function itemTitle(item) {
+  return `${categoryIcon(item.category)} ${item.name}`;
+}
+
+export function itemValueLine(item) {
+  const parts = [rarityIcon(item.rarity) + ' ' + item.rarity];
+  if (item.slot) parts.push(item.slot);
+  const value = formatKeys(item.value);
+  if (item.demand) parts.push(`demand ${item.demand}/10`);
+  if (item.tier) parts.push(`tier ${item.tier}`);
+  return `**${item.name}** — ${parts.join(' · ')} · **${value}**`;
+}
+
+export function describeItem(item) {
+  const lines = [];
+  lines.push(`**${item.name}**`);
+  lines.push(
+    `${categoryIcon(item.category)} ${categoryLabel(item.category)} · ${rarityIcon(item.rarity)} ${item.rarity}` +
+      (item.slot ? ` · ${item.slot}` : '') +
+      (item.tier ? ` · tier ${item.tier}` : ''),
+  );
+  lines.push(`**Value:** ${formatKeys(item.value)}${item.demand ? ` · demand ${item.demand}/10` : ''}`);
+  if (item.effect) lines.push(`**Effect:** ${item.effect}`);
+  if (item.drop) lines.push(`**Drops from:** ${item.drop}`);
+  if (item.category === 'Serum') lines.push('**Trade tax:** 5,000 gems · receiver must be Prestige 3');
+  return lines.join('\n');
+}
+
+export function topItems(limit = 15, categories = null) {
+  return ITEM_INDEX
+    .filter((item) => item.value && (!categories || categories.includes(item.category)))
+    .sort((a, b) => b.value - a.value)
+    .slice(0, limit);
+}
+
+/* ------------------------------------------------------------------ */
+/* Trade calculator                                                    */
+/* ------------------------------------------------------------------ */
+
+function parseQuantity(part) {
+  const text = String(part).trim();
+
+  let match = text.match(/^(\d+)\s*[x×*]\s*(.+)$/i);
+  if (match) return { qty: Number(match[1]), name: match[2] };
+
+  match = text.match(/^(.+?)\s*[x×*]\s*(\d+)$/i);
+  if (match) return { qty: Number(match[2]), name: match[1] };
+
+  match = text.match(/^(\d+)\s+(.+)$/);
+  if (match) return { qty: Number(match[1]), name: match[2] };
+
+  match = text.match(/^(.+?)\s+(\d+)$/);
+  if (match) return { qty: Number(match[2]), name: match[1] };
+
+  return { qty: 1, name: text };
+}
+
+export function parseTradeSide(text) {
+  return String(text || '')
+    .split(/[,+\n;]|(?:\s+and\s+)/i)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map(parseQuantity)
+    .filter((entry) => entry.name && entry.qty > 0);
+}
+
+export function priceTradeSide(text, { limit = 12 } = {}) {
+  const entries = parseTradeSide(text);
+  const lines = [];
+  const unknown = [];
+  let total = 0;
+
+  for (const entry of entries) {
+    const item = findItem(entry.name);
+    if (!item) {
+      unknown.push(`\`${entry.name}\`${entry.qty > 1 ? ` ×${entry.qty}` : ''}`);
+      continue;
+    }
+    const qty = Math.min(entry.qty, 999);
+    if (!item.value) {
+      unknown.push(`${item.name}${qty > 1 ? ` ×${qty}` : ''} (no quote)`);
+      continue;
+    }
+    const subtotal = item.value * qty;
+    total += subtotal;
+    lines.push(
+      `${rarityIcon(item.rarity)} **${item.name}**${qty > 1 ? ` ×${qty}` : ''} — ${formatKeys(item.value)} each · ${formatKeys(subtotal)}`,
+    );
+  }
+
+  return { lines: lines.slice(0, limit), unknown, total, count: lines.length };
+}
+
+export function calculateTrade(offerText, wantText) {
+  const offer = priceTradeSide(offerText);
+  const want = priceTradeSide(wantText);
+
+  let verdict = 'FAIR';
+  let percent = 0;
+  const diff = offer.total - want.total;
+  if (want.total > 0) {
+    percent = Math.round((diff / want.total) * 100);
+    if (percent > 10) verdict = 'LOSS';
+    else if (percent < -10) verdict = 'WIN';
+  }
+
+  return { offer, want, diff, percent, verdict };
+}
+
+export function tradeVerdict(trade) {
+  if (trade.verdict === 'FAIR') return '✅ Fair trade — both sides are within 10%.';
+  if (trade.verdict === 'LOSS') {
+    return `❌ Loss — you are overpaying by **${formatKeys(trade.diff)}** (${trade.percent > 0 ? '+' : ''}${trade.percent}%).`;
+  }
+  return `✅ Win — you are gaining **${formatKeys(-trade.diff)}** (${trade.percent}%).`;
+}
