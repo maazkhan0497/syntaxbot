@@ -2,12 +2,51 @@
  * Bot owners: the operator accounts allowed to run destructive or bot-wide
  * commands. The primary owner comes from BOT_OWNER_IDS; extra owners can be
  * added at runtime with /botowner and live in the database.
+ *
+ * Which commands are owner-only is configurable from the dashboard owner panel
+ * (stored in the `meta` table). `/botowner` is always owner-only, so the owner
+ * command list can never be edited by someone who is not already an owner.
  */
 import { config } from './config.js';
 import { getDb } from './db.js';
 
-/** Commands that touch the whole bot or destroy data, so owners only. */
-export const OWNER_ONLY_COMMANDS = new Set(['botowner', 'deploy', 'premium', 'wipe']);
+const OWNER_ONLY_KEY = 'owner_only_commands';
+const SELF_GUARDED = 'botowner';
+
+/** Commands that are owner-only until an owner changes the list. */
+export const DEFAULT_OWNER_ONLY_COMMANDS = Object.freeze(['botowner', 'deploy', 'premium', 'wipe']);
+
+const NAME_PATTERN = /^[a-z0-9-]{1,32}$/;
+
+function cleanNames(values) {
+  const list = (Array.isArray(values) ? values : [])
+    .map((value) => String(value || '').trim())
+    .filter((value) => NAME_PATTERN.test(value));
+  return [...new Set([SELF_GUARDED, ...list])].sort();
+}
+
+/** Every command that currently requires a bot owner. */
+export function listOwnerOnlyCommands() {
+  try {
+    const row = getDb().prepare('SELECT value FROM meta WHERE key = ?').get(OWNER_ONLY_KEY);
+    if (row) {
+      const parsed = JSON.parse(row.value);
+      if (Array.isArray(parsed)) return cleanNames(parsed);
+    }
+  } catch {
+    /* an unreadable row falls back to the defaults */
+  }
+  return cleanNames(DEFAULT_OWNER_ONLY_COMMANDS);
+}
+
+/** Replace the owner-only list. `/botowner` is always kept owner-only. */
+export function setOwnerOnlyCommands(names) {
+  const list = cleanNames(names);
+  getDb()
+    .prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+    .run(OWNER_ONLY_KEY, JSON.stringify(list));
+  return list;
+}
 
 /**
  * True when this invocation needs a bot owner.
@@ -17,7 +56,7 @@ export const OWNER_ONLY_COMMANDS = new Set(['botowner', 'deploy', 'premium', 'wi
  * The rest of `/premium` (status, plan comparison) stays operator-only.
  */
 export function requiresBotOwner(commandName, subcommand = null) {
-  if (!OWNER_ONLY_COMMANDS.has(commandName)) return false;
+  if (!listOwnerOnlyCommands().includes(String(commandName || ''))) return false;
   return !(commandName === 'premium' && subcommand === 'redeem');
 }
 

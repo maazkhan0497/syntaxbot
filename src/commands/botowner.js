@@ -1,7 +1,7 @@
 import { slash, respond, safeExecute, embed } from './util.js';
 import { config } from '../lib/config.js';
 import {
-  addBotOwner, isBotOwner, isPrimaryOwner, listBotOwners, removeBotOwner,
+  addBotOwner, isBotOwner, isPrimaryOwner, listBotOwners, listOwnerOnlyCommands, removeBotOwner,
 } from '../lib/owners.js';
 
 export const data = slash('botowner', 'Bot owners only: list, add or remove bot owners')
@@ -26,7 +26,7 @@ export async function execute(interaction) {
           title: 'Bot owners',
           description: owners.map((owner) => `${isPrimaryOwner(owner.id) ? '🔒' : '👤'} <@${owner.id}> · \`${owner.id}\`${owner.source === 'env' ? ' · permanent (BOT_OWNER_IDS)' : ' · added'}`).join('\n'),
           color: config.colors.brand,
-          footer: `${owners.length} owner${owners.length === 1 ? '' : 's'} · owner-only commands: /deploy, /premium, /wipe, /botowner`,
+          footer: `${owners.length} owner${owners.length === 1 ? '' : 's'} · owner-only commands: ${listOwnerOnlyCommands().map((name) => `/${name}`).join(', ')}`,
         })],
         ephemeral: true,
         allowedMentions: { parse: [] },

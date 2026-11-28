@@ -3,8 +3,8 @@
  *
  * Kept in its own file because `deploy.js` is the command-line registration
  * script and is excluded from the loader. The owner gate lives in
- * `lib/owners.js` (`OWNER_ONLY_COMMANDS`), so this command only runs for bot
- * owners.
+ * `lib/owners.js` (the owner-only command list), so this command only runs for
+ * bot owners unless an owner removes it from that list in the owner panel.
  */
 import { MessageFlags } from 'discord.js';
 import { slash, respond, safeExecute } from './util.js';
