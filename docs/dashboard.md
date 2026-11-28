@@ -26,9 +26,20 @@ the role ends dashboard access immediately.
 | Boosters | Personal booster-role switch, default colour, tracked roles |
 | Data | Stored counts, and deletion of a channel's corpus, one member's messages, all images, or everything |
 | Premium | Plan comparison and key activation |
-| Admin (`/admin`) | Operator only: mint premium keys, list and manage bot owners, instance totals |
+| Owner panel (`/admin`) | Bot owners only: bot health and uptime, instance totals, premium keys, the bot-owner list, and which commands stay owner-only |
 
-The current tab is highlighted, and every page links to the others.
+The current tab is highlighted, and every page links to the others. Signed-in bot owners get an
+**Owner panel** link in the header; operator accounts listed in `ADMIN_USER_IDS` can open the same
+page for backwards compatibility.
+
+## Owner-only commands
+
+The list starts as `/botowner`, `/deploy`, `/premium` and `/wipe`. In the owner panel, tick any
+command to make it owner-only or untick it to open it to everyone, then save. The list is stored in
+the `meta` table and read on every interaction, so a change applies immediately without a restart.
+`/botowner` is always kept in the list — the command that manages owners must never be available to
+non-owners — and `/premium redeem` stays open to server managers so a guild can activate the key it
+was given.
 
 ## Validation rules
 
@@ -47,13 +58,21 @@ points at another server's channel or role.
 
 ```bash
 npm run check:dashboard
+npm run check:commands
 ```
 
-36 checks against a live Express server and an in-memory database: every page is
-fetched signed-in, every POST is exercised with a valid CSRF token, and the
-assertions read back the stored rows. It also covers refusals — foreign channels
-and roles, an invalid time zone, enabling leaderboards without a channel,
-deletions without the confirmation word, POSTs without a token, and signed-out
-access to a module page.
+41 dashboard checks against a live Express server and an in-memory database:
+every page is fetched signed-in, every POST is exercised with a valid CSRF token,
+and the assertions read back the stored rows. It also covers refusals — foreign
+channels and roles, an invalid time zone, enabling leaderboards without a
+channel, deletions without the confirmation word, POSTs without a token, and
+signed-out access to a module page — plus the owner panel: the saved owner-only
+command list, `/botowner` staying guarded, and a bot owner reaching `/admin`
+with no `ADMIN_USER_IDS` configured.
+
+`check:commands` runs all 54 registered slash commands against a mocked
+interaction and asserts that every one replies, defers or edits, with no generic
+failure message. It exercises the same `execute()` bodies the gateway runs, so it
+answers "is the bot responding to its commands?" without a Discord token.
 
 No Discord token is needed; the gateway client is replaced by a stub guild.
