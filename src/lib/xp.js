@@ -90,7 +90,11 @@ export function awardMessageXP({ guildId, userId, content, now = Date.now() }) {
     if (nowSeconds - member.last_xp_at < settings.cooldown_seconds) return { awarded: false, reason: 'cooldown' };
     if (member.last_message_hash === messageHash && nowSeconds - member.last_message_at < 600) return { awarded: false, reason: 'duplicate' };
 
-    const baseXP = randomInt(settings.min_xp, settings.max_xp + 1);
+    // Stored settings can be edited by hand or by an older build, so order the
+    // bounds here: randomInt throws when min is greater than max.
+    const lowXP = Math.max(0, Math.min(settings.min_xp, settings.max_xp));
+    const highXP = Math.max(0, Math.max(settings.min_xp, settings.max_xp));
+    const baseXP = highXP > lowXP ? randomInt(lowXP, highXP + 1) : lowXP;
     const multiplier = settings.boost_until > nowSeconds ? settings.boost_multiplier : 1;
     const earnedXP = Math.max(1, Math.floor(baseXP * multiplier));
     const activityCount = (member.activity_day === day ? member.activity_count : 0) + 1;
