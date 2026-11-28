@@ -65,7 +65,15 @@ import {
   updateVouchSettings,
   vouchLeaderboard,
 } from '../lib/vouches.js';
-import { addBotOwner, listBotOwners, removeBotOwner } from '../lib/owners.js';
+import {
+  addBotOwner,
+  isBotOwner,
+  listBotOwners,
+  listOwnerOnlyCommands,
+  removeBotOwner,
+  setOwnerOnlyCommands,
+} from '../lib/owners.js';
+
 import { listBoosterRoles, listModerationActions, listPromotions, recentGuildVouches } from './queries.js';
 import { limitsFor, PREMIUM_LIMITS } from '../lib/premium.js';
 import { GENERATION_TYPES } from '../lib/generator.js';
@@ -96,6 +104,17 @@ import {
 } from './views-modules.js';
 
 const log = logger.child('dashboard');
+
+// The owner panel lists every registered command. Loading the registry pulls in
+// the image renderers, so a broken native canvas build must never stop the
+// dashboard from starting: fall back to an empty list instead.
+let registeredCommands = [];
+try {
+  const registry = await import('../commands/index.js');
+  registeredCommands = registry.commandPayload;
+} catch (error) {
+  log.warn(`could not load the command registry for the owner panel: ${error.message}`);
+}
 
 const FLASH_KEY = 'flash';
 const STATE_KEY = 'oauthState';
@@ -291,8 +310,15 @@ export function createApp(client) {
   });
 
   const loginUrl = '/auth/login';
+  // The owner panel is for bot owners (BOT_OWNER_IDS, /botowner) as well as the
+  // legacy ADMIN_USER_IDS operators. The flag travels on the rendered user so
+  // every page's nav can show the panel link without threading a new prop.
+  const isOperator = (userId) =>
+    Boolean(userId) && (config.adminUserIds.includes(String(userId)) || isBotOwner(userId));
   const viewBase = (req) => ({
-    user: req.session.user || null,
+    user: req.session.user
+      ? { ...req.session.user, owner: isOperator(req.session.user.id) }
+      : null,
     loginUrl,
     flash: takeFlash(req),
   });
@@ -328,9 +354,17 @@ export function createApp(client) {
   };
 
   const requireAdmin = (req, res, next) => {
-    if (!req.session.user || !config.adminUserIds.includes(req.session.user.id)) {
+    if (!isOperator(req.session.user?.id)) {
       res.status(403);
-      render(res, errorPage({ ...viewBase(req), title: 'Operators only', message: 'This page is limited to operator accounts listed in ADMIN_USER_IDS.', status: 403 }));
+      render(
+        res,
+        errorPage({
+          ...viewBase(req),
+          title: 'Owners only',
+          message: 'The owner panel is limited to bot owners (BOT_OWNER_IDS, /botowner) and operator accounts in ADMIN_USER_IDS.',
+          status: 403,
+        }),
+      );
       return;
     }
     next();
@@ -889,13 +923,18 @@ export function createApp(client) {
   app.post('/dashboard/:guildId/staff/ranks', requireAuth, requireGuild, (req, res) => {
     const guildId = req.guildMeta.id;
     const roleId = String(req.body.role_id || '').trim();
-    if (!roleBelongs(client, guildId, roleId)) {
+    if (!/^\d{5,32}$/.test(roleId)) {
       flash(req, 'error', 'Choose a role from this server.');
       return res.redirect(`/dashboard/${guildId}/staff`);
     }
     if (req.body.action === 'remove') {
-      removeStaffRank(guildId, roleId);
-      flash(req, 'ok', 'Rank removed from the ladder.');
+      // A rank whose role was deleted in Discord must still be removable here.
+      const removed = removeStaffRank(guildId, roleId);
+      flash(req, removed ? 'ok' : 'error', removed ? 'Rank removed from the ladder.' : 'That role is not on the ladder.');
+      return res.redirect(`/dashboard/${guildId}/staff`);
+    }
+    if (!roleBelongs(client, guildId, roleId)) {
+      flash(req, 'error', 'Choose a role from this server.');
       return res.redirect(`/dashboard/${guildId}/staff`);
     }
     setStaffRank(guildId, {
@@ -1106,6 +1145,15 @@ export function createApp(client) {
         keys: listPremiumKeys(50),
         stats: globalStats(),
         owners: listBotOwners(),
+        ownerOnly: listOwnerOnlyCommands(),
+        commands: registeredCommands.map((command) => ({ name: command.name, description: command.description })),
+        adminUserIds: config.adminUserIds,
+        bot: {
+          tag: client?.user?.tag || 'not connected',
+          guilds: client?.guilds?.cache?.size ?? 0,
+          ping: Number.isFinite(client?.ws?.ping) ? client.ws.ping : null,
+          uptimeSeconds: Math.round(process.uptime()),
+        },
       }),
     );
   });
@@ -1127,6 +1175,23 @@ export function createApp(client) {
     } catch (error) {
       flash(req, 'error', error.message);
     }
+    res.redirect('/admin');
+  });
+
+  app.post('/admin/commands', requireAuth, requireAdmin, (req, res) => {
+    const known = new Set(registeredCommands.map((command) => command.name));
+    const selected = Array.isArray(req.body.commands)
+      ? req.body.commands
+      : req.body.commands
+        ? [req.body.commands]
+        : [];
+    const names = selected.map((name) => String(name)).filter((name) => known.has(name));
+    const saved = setOwnerOnlyCommands(names);
+    flash(
+      req,
+      'ok',
+      `Owner-only commands saved: ${saved.map((name) => `/${name}`).join(', ') || 'none'}.`,
+    );
     res.redirect('/admin');
   });
 
