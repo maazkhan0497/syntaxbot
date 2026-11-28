@@ -86,6 +86,7 @@ const COMMANDS = {
     ['/vouchconfig', 'vouch channel and rules'],
     ['/vouchremove', 'remove a vouch (staff)'],
     ['/botowner', 'manage bot owners (bot owner only)'],
+    ['/deploy', 're-register the slash commands (bot owner only)'],
   ],
   info: [
     ['/help', 'this list'],
