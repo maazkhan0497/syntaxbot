@@ -1,7 +1,7 @@
 # SyntaxBot
 
 A self-hosted Discord bot that learns how a server actually talks, then generates text, memes and
-comics from those patterns — on demand or automatically. It ships with 53 slash commands, a canvas
+comics from those patterns — on demand or automatically. It ships with 54 slash commands, a canvas
 rendering engine for every image type, per-channel Markov chains in SQLite, a staff promotion and quota
 system, member vouches, bot-owner controls, an **Attack on Titan: Revolution** values and trade help
 desk, and a Discord OAuth2 web dashboard for server admins.
@@ -73,9 +73,11 @@ self-vouches and duplicate vouches from the same member, and keeps a running tot
 member’s reputation, `/vouchconfig` sets the channel and rules, `/vouchremove` removes a vouch with a
 reason.
 
-**Bot owners** — `/deploy`, `/premium`, `/wipe` and `/botowner` are reserved for the bot owner. The
-permanent owner comes from `BOT_OWNER_IDS` (default `1241262207795331106`); `/botowner add` grants the
-same access to another member and `/botowner remove` takes it back.
+**Bot owners** — `/deploy`, `/premium`, `/wipe` and `/botowner` are reserved for the bot owner, except
+`/premium redeem`, which any member with **Manage Server** may use. `/deploy` re-registers the slash
+commands in Discord without a restart. The permanent owner comes from `BOT_OWNER_IDS` (default
+`1241262207795331106`); `/botowner add` grants the same access to another member and
+`/botowner remove` takes it back.
 
 **Dashboard** — Discord OAuth2 login, server picker, statistics, per-channel configuration,
 automation settings, filters, premium activation and an operator page for minting keys.
@@ -207,9 +209,12 @@ Self-vouches and repeated vouches from the same member for the same target are r
 
 ### Bot owners
 
-`/deploy`, `/premium`, `/wipe` and `/botowner` only work for bot owners. `/botowner list` shows every
-owner, `/botowner add` and `/botowner remove` manage the added ones. Owners listed in `BOT_OWNER_IDS`
-are permanent and cannot be removed in Discord.
+`/deploy`, `/premium`, `/wipe` and `/botowner` only work for bot owners — with one exception:
+`/premium redeem` is open to anyone with **Manage Server**, so a guild can activate a key without the
+owner. `/deploy` re-registers the slash commands (private mode keeps them in `ALLOWED_GUILD_IDS`, else
+`DISCORD_DEV_GUILD_ID`, else global). `/botowner list` shows every owner, `/botowner add` and
+`/botowner remove` manage the added ones. Owners listed in `BOT_OWNER_IDS` are permanent and cannot be
+removed in Discord.
 
 ### Information
 
@@ -320,7 +325,7 @@ npm start                   # bot + dashboard
 | `npm run premium-key -- --days 30` | Mint a premium key |
 | `npm run smoke` | self test with no Discord token needed |
 | `npm run check` | Parse every source file |
-| `npm run check:aotr` | Check the AOTR help desk and ping trigger |
+| `npm run check:aotr` | Check the AOTR help desk, pricing, owner gate and vouch rules |
 
 Fonts are optional: without them the renderer falls back to system fonts. If the download is blocked,
 copy any `.ttf` files named `Anton-Regular.ttf`, `Lato-Regular.ttf`, `Lato-Bold.ttf` into
@@ -700,7 +705,8 @@ data/                      SQLite database (created at runtime, gitignored)
 npm run check        # parse all files
 npm run smoke        # 75 checks: schema, learning, generation, filters, premium, all renderers, command
                      # bodies, command registry, dashboard routes
-npm run check:aotr   # ping trigger, cooldown, all 13 AOTR guide embeds, /aotr payload, trade calculator
+npm run check:aotr   # ping trigger, cooldown, 13 AOTR guide embeds, /aotr payload, strict item
+                     # matching, trade calculator, /deploy + owner gate, vouch rules on an in-memory DB
 ```
 
 Both tests need no Discord token; the smoke test creates a throwaway database in `data/`. Each exits
