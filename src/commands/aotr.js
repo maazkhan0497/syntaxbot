@@ -16,6 +16,12 @@ import {
 } from '../lib/aotr.js';
 import { AOTR_META } from '../lib/aotr-data.js';
 
+/** "-# …and 3 more items" when the priced list was cut off. */
+function moreLine(side) {
+  const hidden = (side.count || 0) - side.lines.length;
+  return hidden > 0 ? `-# …and ${hidden} more item${hidden === 1 ? '' : 's'} counted in the total` : null;
+}
+
 const VALUE_CHOICES = [
   { name: 'Everything', value: 'all' },
   { name: 'Cosmetics & crates', value: 'cosmetic' },
@@ -120,11 +126,13 @@ export async function execute(interaction) {
         `**You give**${trade.offer.lines.length ? '' : ' — nothing priced'}`,
         ...(trade.offer.lines.length ? trade.offer.lines : ['_No prices found._']),
         `**Total:** ${formatKeys(trade.offer.total)}`,
+        moreLine(trade.offer),
         trade.offer.unknown.length ? `-# Not priced: ${trade.offer.unknown.join(', ')}` : null,
         '',
         `**You get**${trade.want.lines.length ? '' : ' — nothing priced'}`,
         ...(trade.want.lines.length ? trade.want.lines : ['_Nothing entered._']),
         `**Total:** ${formatKeys(trade.want.total)}`,
+        moreLine(trade.want),
         trade.want.unknown.length ? `-# Not priced: ${trade.want.unknown.join(', ')}` : null,
       ]
         .filter((line) => line !== null)
