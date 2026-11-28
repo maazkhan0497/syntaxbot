@@ -73,14 +73,11 @@ function compareLine(a, b) {
   return `${a.name} is **${displayValue(a.value)}**, ${b.name} is **${displayValue(b.value)}**.`;
 }
 
-const OPENERS = ['yep —', 'quick one:', 'gotchu —', 'here ya go:', ''];
-
-
 /**
  * Returns a short reply when the pinged message is a value question, otherwise
  * null so the normal help menu is posted.
  */
-export function tradingAnswer(content, { random = Math.random } = {}) {
+export function tradingAnswer(content) {
   const text = cleanMessage(content);
   if (!text) return null;
 
@@ -91,13 +88,11 @@ export function tradingAnswer(content, { random = Math.random } = {}) {
   if (!intent && !bareItem) return null;
 
   if (items.length >= 2) {
-    return `${compareLine(items[0], items[1])} Want the full cards? \`/values\` 👀`;
+    return compareLine(items[0], items[1]);
   }
 
   if (items.length === 1) {
-    const opener = OPENERS[Math.floor(random() * OPENERS.length)];
-    const prefix = opener ? `${opener} ` : '';
-    return `${prefix}${oneLiner(items[0])} · \`/values\` for the card`;
+    return oneLiner(items[0]);
   }
 
   // Intent but nothing matched — say it plainly instead of inventing a price.
@@ -112,7 +107,7 @@ export function tradingAnswer(content, { random = Math.random } = {}) {
     .filter((word) => word.length >= 3 && !stop.has(word))
     .slice(-2)
     .join(' ');
-  return `Don't see ${guess ? `**${guess}**` : 'that'} in the PDF list, so it's not listed. Try \`/values\` 📚`;
+  return `Not listed in the PDFs${guess ? `: **${guess}**` : ''}.`;
 }
 
 /** Direct lookup used by `/values`-style questions and tests. */

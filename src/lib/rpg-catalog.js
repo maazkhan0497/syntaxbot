@@ -1,0 +1,284 @@
+/**
+ * RPG item catalogue.
+ *
+ * Catalogue prices are game design, not AOTR build data. Build statistics stay
+ * in builds-data.js and are never sourced from here.
+ */
+export const RARITIES = {
+  common: { key: 'common', label: 'Common', emoji: '⚪', color: 0x95a5a6, weight: 40 },
+  uncommon: { key: 'uncommon', label: 'Uncommon', emoji: '🟢', color: 0x57f287, weight: 25 },
+  rare: { key: 'rare', label: 'Rare', emoji: '🔵', color: 0x3498db, weight: 18 },
+  epic: { key: 'epic', label: 'Epic', emoji: '🟣', color: 0x9b59b6, weight: 10 },
+  legendary: { key: 'legendary', label: 'Legendary', emoji: '🟠', color: 0xf39c12, weight: 5 },
+  mythic: { key: 'mythic', label: 'Mythic', emoji: '🔴', color: 0xe74c3c, weight: 2 },
+};
+
+export const RARITY_ORDER = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic'];
+
+export const SHOP_CATEGORIES = [
+  { key: 'roles', label: 'Collectible roles', emoji: '🎭', blurb: 'Role cards you can equip after purchase' },
+  { key: 'equipment', label: 'RPG equipment', emoji: '⚔️', blurb: 'Swords, helmets, armor, boots and rings' },
+  { key: 'cigarettes', label: 'Cigarettes & lighters', emoji: '🚬', blurb: 'Small collectible consumables' },
+  { key: 'apartments', label: 'Apartments', emoji: '🏠', blurb: 'A place to call home' },
+  { key: 'buildings', label: 'Buildings', emoji: '🏢', blurb: 'Business and support buildings' },
+  { key: 'jets', label: 'Jets', emoji: '✈️', blurb: 'Private air transport' },
+  { key: 'yachts', label: 'Yachts', emoji: '🛥️', blurb: 'Ships for the truly ambitious' },
+  { key: 'infrastructure', label: 'Infrastructure', emoji: '🏗️', blurb: 'Airports, oil platforms and utilities' },
+];
+
+const role = (key, name, price, rarity, description, color = 0x5865f2) => ({
+  key: `role:${key}`,
+  category: 'roles',
+  type: 'role',
+  name,
+  price,
+  rarity,
+  description,
+  roleColor: color,
+  unique: true,
+});
+
+export const ROLE_ITEMS = [
+  role('cadet', 'Survey Corps Cadet', 800, 'common', 'A fresh recruit with something to prove.', 0x95a5a6),
+  role('garrison', 'Garrison Recruit', 900, 'common', 'Wall duty, long shifts and a sturdy cape.', 0x7f8c8d),
+  role('scout', 'Scout Runner', 1800, 'uncommon', 'Fast enough to carry a message across the district.', 0x2ecc71),
+  role('guard', 'Wall Guard', 1600, 'uncommon', 'The wall is only as strong as the people on it.', 0x27ae60),
+  role('specialist', 'ODM Specialist', 4200, 'rare', 'Precision gear work and clean kills.', 0x3498db),
+  role('scars', 'Titan Scars', 5000, 'rare', 'A survivor’s mark, worn with pride.', 0x2980b9),
+  role('ackerman', 'Ackerman Bloodline', 9500, 'epic', 'A name that carries its own gravity.', 0x9b59b6),
+  role('female', 'Female Titan Crest', 11000, 'epic', 'A crystalline crest for the relentless.', 0x8e44ad),
+  role('founder', 'Founding Titan Sigil', 24000, 'legendary', 'The mark of someone who changes the board.', 0xf39c12),
+  role('colossal', 'Colossal Ember', 26000, 'legendary', 'Warmth that arrives before the thunder.', 0xe67e22),
+  role('ymir', 'Ymir’s Chosen', 60000, 'mythic', 'A rare title for a rare member.', 0xe74c3c),
+  role('paths', 'Keeper of the Paths', 75000, 'mythic', 'The rarest collectible role in the catalogue.', 0xc0392b),
+];
+
+const item = (key, category, name, price, rarity, description, extra = {}) => ({
+  key: `${category}:${key}`,
+  category,
+  type: 'collectible',
+  name,
+  price,
+  rarity,
+  description,
+  ...extra,
+});
+
+const OTHER_ITEMS = [
+  item('marlboro', 'cigarettes', 'Marlboro Red Pack', 120, 'common', 'A sealed pack. Purely a collectible.'),
+  item('lucky', 'cigarettes', 'Lucky Strike Pack', 140, 'common', 'The pack with the target on it.'),
+  item('camel', 'cigarettes', 'Camel Pack', 150, 'uncommon', 'A smooth classic for the collection.'),
+  item('zippo', 'cigarettes', 'Zippo Lighter', 400, 'rare', 'Brass, engraved, and reliably lit.'),
+  item('brass', 'cigarettes', 'Brass Lighter', 650, 'epic', 'A heavier lighter with a polished finish.'),
+
+  item('dorm', 'apartments', 'Cadet Dorm', 1200, 'common', 'A bunk, a locker and a window.', { unique: true }),
+  item('trost', 'apartments', 'Trost Studio', 3500, 'uncommon', 'Small, central and surprisingly quiet.', { unique: true }),
+  item('stohess', 'apartments', 'Stohess Loft', 8000, 'rare', 'High ceilings and a view of the inner wall.', { unique: true }),
+  item('mitras', 'apartments', 'Mitras Suite', 18000, 'epic', 'Address required for the right invitations.', { unique: true }),
+  item('penthouse', 'apartments', 'Paradis Penthouse', 45000, 'legendary', 'The top floor, in every sense.', { unique: true }),
+
+  item('depot', 'buildings', 'Supply Depot', 6000, 'uncommon', 'Keeps the shelves full and the ledgers tidy.', { unique: true }),
+  item('yard', 'buildings', 'Training Yard', 9000, 'rare', 'Where cadets learn to fall correctly.', { unique: true }),
+  item('smithy', 'buildings', 'Blacksmith', 14000, 'rare', 'Blades, buckles and replacement parts.', { unique: true }),
+  item('distillery', 'buildings', 'Distillery', 22000, 'epic', 'A profitable smell.', { unique: true }),
+  item('hall', 'buildings', 'Trade Hall', 38000, 'legendary', 'Every deal in the district passes through here.', { unique: true }),
+
+  item('cargo', 'jets', 'Survey Cargo Plane', 30000, 'rare', 'Slow, loud and impossible to miss.', { unique: true }),
+  item('scoutjet', 'jets', 'Scout Jet', 60000, 'epic', 'Fast transport with room for the essentials.', { unique: true }),
+  item('founderjet', 'jets', 'Founder’s Private Jet', 150000, 'mythic', 'A bespoke aircraft with a very large tail fin.', { unique: true }),
+
+  item('cruiser', 'yachts', 'Harbor Cruiser', 25000, 'rare', 'A sensible boat with a sensible name.', { unique: true }),
+  item('oceanic', 'yachts', 'Oceanic Yacht', 70000, 'epic', 'Built for long weekends and longer guest lists.', { unique: true }),
+  item('superyacht', 'yachts', 'Founder’s Superyacht', 180000, 'mythic', 'The harbour has never seen anything like it.', { unique: true }),
+
+  item('airport', 'infrastructure', 'District Airport', 120000, 'legendary', 'Runways, towers and a permanent queue.', { unique: true }),
+  item('oil', 'infrastructure', 'Oil Platform', 160000, 'legendary', 'A very expensive silhouette on the horizon.', { unique: true }),
+  item('rail', 'infrastructure', 'Rail Hub', 90000, 'epic', 'Everything moves faster when the trains run.', { unique: true }),
+  item('port', 'infrastructure', 'Deepwater Port', 110000, 'legendary', 'Cranes by day, floodlights by night.', { unique: true }),
+  item('grid', 'infrastructure', 'Power Grid', 140000, 'epic', 'Keep the lights on and the economy moving.', { unique: true }),
+];
+
+export const WARD_ITEM = {
+  key: 'equipment:ward',
+  category: 'equipment',
+  type: 'ward',
+  name: 'Titan Ward',
+  price: 1200,
+  rarity: 'rare',
+  description: 'Protects your wallet from robbery for 24 hours after purchase.',
+  effect: '24h robbery protection',
+};
+
+export const CARD_ITEMS = [
+  item('bronze', 'cards', 'Bronze Rank Card', 500, 'common', 'A tradeable rank card.'),
+  item('silver', 'cards', 'Silver Rank Card', 1800, 'uncommon', 'A tradeable rank card.'),
+  item('gold', 'cards', 'Gold Rank Card', 7000, 'rare', 'A tradeable rank card.'),
+  item('platinum', 'cards', 'Platinum Rank Card', 26000, 'epic', 'A tradeable rank card.'),
+];
+
+export const CATALOG = Object.fromEntries(
+  [...ROLE_ITEMS, ...OTHER_ITEMS, ...CARD_ITEMS, WARD_ITEM].map((entry) => [entry.key, entry]),
+);
+
+export const GEAR_KINDS = {
+  sword: { key: 'sword', label: 'Sword', emoji: '⚔️', effect: 'ODM damage' },
+  helmet: { key: 'helmet', label: 'Helmet', emoji: '🪖', effect: 'defense' },
+  armor: { key: 'armor', label: 'Armor', emoji: '🥋', effect: 'health' },
+  boots: { key: 'boots', label: 'Boots', emoji: '🥾', effect: 'speed' },
+  ring: { key: 'ring', label: 'Ring', emoji: '💍', effect: 'critical chance' },
+};
+
+const GEAR_BASE_NAMES = {
+  sword: 'Titansteel Blade',
+  helmet: 'Vanguard Helm',
+  armor: 'ODM Harness',
+  boots: 'Scout Boots',
+  ring: 'Sigil Ring',
+};
+
+const GEAR_TIERS = [
+  [1, 'Recruit'], [6, 'Cadet'], [11, 'Scout'], [16, 'Elite'], [21, 'Captain'], [26, 'Legend'],
+];
+
+function gearTier(cls) {
+  let label = 'Recruit';
+  for (const [minimum, name] of GEAR_TIERS) if (cls >= minimum) label = name;
+  return label;
+}
+
+export function gearPrice(cls) {
+  return Math.round(220 * cls ** 1.65);
+}
+
+export function gearRarity(cls) {
+  if (cls >= 26) return 'mythic';
+  if (cls >= 21) return 'legendary';
+  if (cls >= 16) return 'epic';
+  if (cls >= 11) return 'rare';
+  if (cls >= 6) return 'uncommon';
+  return 'common';
+}
+
+export function gearOffer(kind, cls) {
+  const meta = GEAR_KINDS[kind];
+  if (!meta || !Number.isInteger(cls) || cls < 1 || cls > 30) return null;
+  const rarity = gearRarity(cls);
+  return {
+    key: `gear:${kind}:${cls}`,
+    category: 'equipment',
+    type: 'gear',
+    kind,
+    class: cls,
+    name: `${gearTier(cls)} ${GEAR_BASE_NAMES[kind]} (Class ${cls})`,
+    price: gearPrice(cls),
+    rarity,
+    description: `Class ${cls} ${meta.label.toLowerCase()} · +${cls * 2}% ${meta.effect}. Durability ${100}.`,
+    effect: `+${cls * 2}% ${meta.effect}`,
+  };
+}
+
+export function equipmentOffers() {
+  const classes = [1, 3, 5, 7, 10];
+  return Object.keys(GEAR_KINDS).flatMap((kind) =>
+    classes.map((cls) => gearOffer(kind, cls)),
+  );
+}
+
+export function shopItems(category) {
+  if (category === 'equipment') return [...equipmentOffers(), WARD_ITEM];
+  return Object.values(CATALOG).filter((entry) => entry.category === category);
+}
+
+export function resolveItem(key) {
+  if (!key) return null;
+  if (CATALOG[key]) return CATALOG[key];
+  const gear = String(key).match(/^gear:([a-z]+):(\d+)$/);
+  if (gear) return gearOffer(gear[1], Number(gear[2]));
+  return null;
+}
+
+/** Find a shop item by its exact key or display name (case-insensitive). */
+export function findCatalogItem(query) {
+  const raw = String(query || '').trim();
+  if (!raw) return null;
+  if (CATALOG[raw]) return CATALOG[raw];
+  const normalized = raw.toLowerCase();
+  return Object.values(CATALOG).find((entry) => entry.name.toLowerCase() === normalized) || null;
+}
+
+export function itemName(key) {
+  return resolveItem(key)?.name || key;
+}
+
+export function itemRarity(key) {
+  return resolveItem(key)?.rarity || 'common';
+}
+
+export function itemPrice(key) {
+  return resolveItem(key)?.price || 0;
+}
+
+export function rarityOf(key) {
+  return RARITIES[itemRarity(key)] || RARITIES.common;
+}
+
+export function gearKey(kind, cls) {
+  return `gear:${kind}:${cls}`;
+}
+
+/* --------------------------------------------------------------- roll pool */
+
+function rollEntry(key, rarity, extra = {}) {
+  const resolved = resolveItem(key);
+  return {
+    key,
+    rarity,
+    name: resolved?.name || key,
+    type: extra.type || resolved?.type || 'collectible',
+    itemKey: resolved?.type === 'collectible' || resolved?.type === 'role' ? key : null,
+    kind: extra.kind || resolved?.kind || null,
+    class: extra.class || resolved?.class || null,
+  };
+}
+
+export const ROLL_POOL = [
+  ...ROLE_ITEMS.map((entry) => rollEntry(entry.key, entry.rarity, { type: 'role' })),
+  ...CARD_ITEMS.map((entry) => rollEntry(entry.key, entry.rarity, { type: 'collectible' })),
+  rollEntry('gear:ring:1', 'uncommon', { type: 'gear', kind: 'ring', class: 1 }),
+  rollEntry('gear:ring:2', 'uncommon', { type: 'gear', kind: 'ring', class: 2 }),
+  rollEntry('gear:ring:3', 'rare', { type: 'gear', kind: 'ring', class: 3 }),
+  rollEntry('gear:ring:5', 'epic', { type: 'gear', kind: 'ring', class: 5 }),
+];
+
+export const ROLL_POOL_INDEX = Object.fromEntries(ROLL_POOL.map((entry) => [entry.key, entry]));
+
+export function rollPrize(key) {
+  return ROLL_POOL_INDEX[key] || null;
+}
+
+/** Weighted pick over the roll pool, excluding items with no stock. */
+export function chooseRollPrize(stockRows, random = Math.random) {
+  const available = stockRows.filter((row) => row.stock > 0 && ROLL_POOL_INDEX[row.item_key]);
+  if (!available.length) return null;
+  const weighted = available.map((row) => ({
+    row,
+    weight: (RARITIES[ROLL_POOL_INDEX[row.item_key].rarity]?.weight || 1) * Math.max(1, row.stock),
+  }));
+  const total = weighted.reduce((sum, entry) => sum + entry.weight, 0);
+  let ticket = random() * total;
+  for (const entry of weighted) {
+    ticket -= entry.weight;
+    if (ticket <= 0) return ROLL_POOL_INDEX[entry.row.item_key];
+  }
+  return ROLL_POOL_INDEX[weighted[weighted.length - 1].row.item_key];
+}
+
+export function weightedRarity(random = Math.random) {
+  const total = Object.values(RARITIES).reduce((sum, entry) => sum + entry.weight, 0);
+  let ticket = random() * total;
+  for (const entry of Object.values(RARITIES)) {
+    ticket -= entry.weight;
+    if (ticket <= 0) return entry.key;
+  }
+  return 'common';
+}

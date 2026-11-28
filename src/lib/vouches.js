@@ -169,32 +169,35 @@ export async function submitVouch({
   guild, author, member, target, reason, settings, channel, sourceChannelId = null, now = Date.now(),
 }) {
   const config = settings || getVouchSettings(guild.id);
+  const owner = isBotOwner(author.id);
   const text = String(reason || '').trim();
   if (text.length < 5) return { ok: false, error: 'A vouch needs a reason of at least 5 characters.' };
   if (text.length > 300) return { ok: false, error: 'Keep the vouch reason under 300 characters.' };
   if (target.bot) return { ok: false, error: 'Bots cannot collect vouches.' };
   // Self-vouches are reserved for the bot owner (primary or added with
   // /botowner); nobody else can boost their own reputation.
-  if (target.id === author.id && !isBotOwner(author.id)) {
+  if (target.id === author.id && !owner) {
     return { ok: false, error: 'Only the bot owner can vouch for themselves.' };
   }
-  if (hasVouched(guild.id, author.id, target.id)) {
+  // Bot owners bypass the per-person limit, channel lock, role requirement,
+  // account-age gate and cooldown. The reason and bot checks still apply.
+  if (!owner && hasVouched(guild.id, author.id, target.id)) {
     return { ok: false, error: `You have already vouched for <@${target.id}>. Each member collects one vouch per person.` };
   }
-  if (config.vouch_channel_id && sourceChannelId && sourceChannelId !== config.vouch_channel_id) {
+  if (!owner && config.vouch_channel_id && sourceChannelId && sourceChannelId !== config.vouch_channel_id) {
     return { ok: false, error: `Vouches are only accepted in <#${config.vouch_channel_id}>.` };
   }
   if (!channel?.isTextBased?.()) return { ok: false, error: 'I cannot post in the vouch channel right now.' };
-  if (config.required_role_id && !member?.roles?.cache?.has(config.required_role_id)) {
+  if (!owner && config.required_role_id && !member?.roles?.cache?.has(config.required_role_id)) {
     return { ok: false, error: `You need <@&${config.required_role_id}> to submit a vouch.` };
   }
-  if (config.min_account_age_days > 0) {
+  if (!owner && config.min_account_age_days > 0) {
     const ageDays = Math.floor((now - author.createdTimestamp) / 86_400_000);
     if (ageDays < config.min_account_age_days) {
       return { ok: false, error: `Your Discord account must be at least ${config.min_account_age_days} days old to vouch.` };
     }
   }
-  if (config.cooldown_hours > 0) {
+  if (!owner && config.cooldown_hours > 0) {
     const last = lastVouchBy(guild.id, author.id);
     if (last) {
       const readyAt = Number(last.created_at) + config.cooldown_hours * 3_600_000;

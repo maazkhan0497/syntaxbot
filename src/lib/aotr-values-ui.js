@@ -1,6 +1,8 @@
 /**
  * Interactive AOTR value browser: category menu → item list (paginated) →
- * individual item card, with Back and Main Menu buttons.
+ * individual item card, with Back and Main Menu buttons. Item cards attach
+ * their artwork from assets/values (each family has its own image, and every
+ * other record uses its category's artwork).
  *
  * Every component id carries its owner's id, the message's issue time and the
  * current category/page, so:
@@ -9,8 +11,11 @@
  *     editing a message whose state no longer matches,
  *   - the bot can always rebuild the previous view from the id alone.
  */
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 import {
   ActionRowBuilder,
+  AttachmentBuilder,
   ButtonBuilder,
   ButtonStyle,
   EmbedBuilder,
@@ -23,7 +28,7 @@ import {
   categoryByKey,
   categoryColor,
   displayDemand,
-  displayImage,
+  displayExtra,
   displayTax,
   displayTrend,
   displayValue,
@@ -35,6 +40,30 @@ import {
 
 export const VALUE_MENU_TTL_MS = 15 * 60 * 1000;
 export const VALUE_PAGE_SIZE = 10;
+
+const VALUE_IMAGE_ROOT = path.resolve(process.cwd(), 'assets', 'values');
+
+/** The local artwork file for an item/category, or null when it is missing. */
+function artwork(relativePath) {
+  if (!relativePath) return null;
+  const full = path.resolve(VALUE_IMAGE_ROOT, relativePath);
+  return existsSync(full) ? full : null;
+}
+
+function artworkAttachment(relativePath) {
+  const full = artwork(relativePath);
+  if (!full) return null;
+  return new AttachmentBuilder(full, { name: path.basename(full) });
+}
+
+function itemArtwork(item) {
+  return artworkAttachment(item?.image);
+}
+
+function categoryArtwork(categoryKey) {
+  const item = itemsOf(categoryKey)[0];
+  return itemArtwork(item);
+}
 
 const ID_PREFIX = 'vdb';
 const RARITY_EMOJI = {
@@ -110,8 +139,8 @@ export function mainMenuEmbed() {
             `${category.emoji} **${category.label}** — ${itemsOf(category.key).length} items · ${category.blurb}`,
         ),
         '',
-        `-# Source: ${VALUE_SOURCE.file}. Only Families, Perks and Leaderboards are included.`,
-        `-# ${counts.total} records · missing fields read “Not listed”.`,
+        `-# Source: ${VALUE_SOURCE.file}. All 11 categories and ${counts.total} records are included.`,
+        `-# Family cards use their own artwork; every other card uses its category artwork.`,
       ].join('\n'),
     )
     .setFooter({ text: 'Values transcribed from the supplied PDF · never edited or estimated' });
@@ -131,7 +160,7 @@ export function categoryEmbed(categoryKey, page = 0) {
       `**${safePage * VALUE_PAGE_SIZE + index + 1}.** ${rarityIcon(item.rarity)} ${item.name} — **${displayValue(item.value)}** · demand ${displayDemand(item.demand)}`,
   );
 
-  return new EmbedBuilder()
+  const embed = new EmbedBuilder()
     .setColor(categoryColor(categoryKey))
     .setTitle(`${category.emoji} ${category.label} · page ${safePage + 1}/${total}`)
     .setDescription(
@@ -144,30 +173,63 @@ export function categoryEmbed(categoryKey, page = 0) {
     .setFooter({
       text: `Page ${safePage + 1} of ${total} · values copied from the PDF snapshot`,
     });
+  const file = categoryArtwork(categoryKey);
+  if (file) embed.setThumbnail(`attachment://${file.name}`);
+  return embed;
 }
 
 export function itemEmbed(item) {
   if (!item) return null;
   const category = categoryByKey(item.categoryKey);
-  return new EmbedBuilder()
+  const file = itemArtwork(item);
+  const fields = [
+    { name: 'Trend', value: displayTrend(item.trend), inline: true },
+    { name: 'Tax', value: displayTax(item.tax), inline: true },
+  ];
+  if (item.extra) fields.push({ name: 'Level / generation', value: displayExtra(item.extra), inline: true });
+  fields.push({
+    name: 'Image',
+    value: file ? (item.categoryKey === 'families' ? 'Family artwork attached' : 'Category artwork attached') : 'Not available',
+    inline: true,
+  });
+
+  const embed = new EmbedBuilder()
     .setColor(rarityColor(item.rarity))
     .setTitle(`${category?.emoji || '📦'} ${clip(item.name, 250)}`)
     .setDescription(
       [
-        `**${item.category}** · ${rarityIcon(item.rarity)} **${item.rarity}**`,
+        `**${item.category}** · ${rarityIcon(item.rarity)} **${item.rarity || 'Not listed'}**`,
         '',
         `**Value:** ${displayValue(item.value)}`,
         `**Demand:** ${displayDemand(item.demand)}`,
       ].join('\n'),
     )
-    .addFields(
-      { name: 'Trend', value: displayTrend(item.trend), inline: true },
-      { name: 'Tax', value: displayTax(item.tax), inline: true },
-      { name: 'Image', value: item.image ? 'Listed' : displayImage(item), inline: true },
-    )
+    .addFields(...fields)
     .setFooter({
       text: `${item.category} ${item.entry}/${itemsOf(item.categoryKey).length} · AOTR Value Database · ${VALUE_SOURCE.snapshot}`,
     });
+  if (file) embed.setThumbnail(`attachment://${file.name}`);
+  return embed;
+}
+
+/** Payload for a category page, including its artwork file. */
+function categoryPayload(userId, issuedAt, categoryKey, page) {
+  const file = categoryArtwork(categoryKey);
+  return {
+    embeds: [categoryEmbed(categoryKey, page)],
+    components: categoryRow(userId, issuedAt, categoryKey, page),
+    ...(file ? { files: [file] } : {}),
+  };
+}
+
+/** Payload for one item card, including the family/category artwork file. */
+function itemPayload(userId, issuedAt, item, categoryKey, page) {
+  const file = itemArtwork(item);
+  return {
+    embeds: [itemEmbed(item)],
+    components: [itemRow(userId, issuedAt, categoryKey, page)],
+    ...(file ? { files: [file] } : {}),
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -201,7 +263,7 @@ function categoryRow(userId, issuedAt, categoryKey, page) {
     .addOptions(
       slice.map((item) => ({
         label: clip(`${item.name} — ${displayValue(item.value)}`, 100),
-        description: clip(`${item.rarity} · demand ${displayDemand(item.demand)}`, 100),
+        description: clip(`${item.rarity || 'Not listed'} · demand ${displayDemand(item.demand)}`, 100),
         value: item.id,
       })),
     );
@@ -319,7 +381,7 @@ export async function handleValueComponent(interaction) {
         await replyEphemeral(interaction, 'That category is not available.');
         return true;
       }
-      await updateMessage(interaction, { embeds: [embed], components: categoryRow(userId, issuedAt, categoryKey, 0) });
+      await updateMessage(interaction, categoryPayload(userId, issuedAt, categoryKey, 0));
       return true;
     }
 
@@ -331,10 +393,7 @@ export async function handleValueComponent(interaction) {
         await replyEphemeral(interaction, 'That item is no longer in the database.');
         return true;
       }
-      await updateMessage(interaction, {
-        embeds: [embed],
-        components: [itemRow(userId, issuedAt, categoryKey, parsed.page)],
-      });
+      await updateMessage(interaction, itemPayload(userId, issuedAt, item, categoryKey, parsed.page));
       return true;
     }
 
@@ -352,20 +411,14 @@ export async function handleValueComponent(interaction) {
 
       if (parsed.action === 'b') {
         const page = clampPage(categoryKey, parsed.page);
-        await updateMessage(interaction, {
-          embeds: [categoryEmbed(categoryKey, page)],
-          components: categoryRow(userId, issuedAt, categoryKey, page),
-        });
+        await updateMessage(interaction, categoryPayload(userId, issuedAt, categoryKey, page));
         return true;
       }
 
       if (parsed.action === 'p' || parsed.action === 'n') {
         const delta = parsed.action === 'p' ? -1 : 1;
         const page = clampPage(categoryKey, parsed.page + delta);
-        await updateMessage(interaction, {
-          embeds: [categoryEmbed(categoryKey, page)],
-          components: categoryRow(userId, issuedAt, categoryKey, page),
-        });
+        await updateMessage(interaction, categoryPayload(userId, issuedAt, categoryKey, page));
         return true;
       }
     }

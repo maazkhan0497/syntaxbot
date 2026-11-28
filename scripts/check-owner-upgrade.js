@@ -57,6 +57,7 @@ check('a rank stores monthly message and ticket quotas', () => {
 check('new owner commands are always owner-only', () => {
   const list = listOwnerOnlyCommands();
   assert.ok(list.includes('botjoin'), 'botjoin missing from owner-only list');
+  assert.ok(list.includes('grant'), 'grant missing from owner-only list');
   assert.ok(list.includes('renamecommand'), 'renamecommand missing from owner-only list');
   assert.ok(list.includes('botowner'), 'botowner must stay owner-only');
 });

@@ -64,6 +64,13 @@ export function openDatabase(filename = config.databasePath) {
     }
     db.pragma('user_version = 7');
   }
+  // v8: Titan Shards RPG economy, inventory, gear, rolls and marketplace.
+  // The tables are created by schema.sql above (idempotent, IF NOT EXISTS).
+  if (version < 8) db.pragma('user_version = 8');
+  // v9: track the Discord roles the bot creates for collectible role cards.
+  if (version < 9) db.pragma('user_version = 9');
+  // v10: guild-configured automatic replies and reactions.
+  if (version < 10) db.pragma('user_version = 10');
   log.info(`database ready at ${filename}`);
   return db;
 }

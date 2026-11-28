@@ -61,6 +61,18 @@ nav.tabs a{padding:8px 14px;border-radius:999px;font-size:13.5px;color:var(--mut
 nav.tabs a:hover{background:#171c25;text-decoration:none;color:var(--text)}
 nav.tabs a.active{background:rgba(88,101,242,.16);border-color:rgba(88,101,242,.45);color:#c3caff}
 .guilds{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+.command-tools{display:flex;gap:12px;align-items:center;margin:0 0 18px}
+.command-tools input{max-width:460px}
+.command-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.command{background:linear-gradient(180deg,var(--panel),var(--panel2));border:1px solid var(--line);border-radius:var(--radius);padding:16px;display:flex;flex-direction:column;gap:10px}
+.command-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.command-head code{font-size:14px;color:#c3caff;background:#11151d;border:1px solid var(--line);padding:4px 8px;border-radius:8px}
+.command p{margin:0;color:var(--muted);font-size:13.5px;flex:1}
+.command-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.command-actions .chip{font-size:12.5px;padding:5px 9px;border-radius:8px;background:#11151d;border:1px solid var(--line);color:var(--text);cursor:pointer}
+.command-actions .chip:hover{border-color:rgba(88,101,242,.55)}
+.copy-status{font-size:12px;color:#6fe08f;min-height:16px}
+.no-results{display:none;padding:24px;text-align:center;color:var(--muted)}
 .guild{display:flex;align-items:center;gap:14px;padding:16px;border:1px solid var(--line);border-radius:var(--radius);
 background:var(--panel);transition:.15s}
 .guild:hover{border-color:rgba(88,101,242,.55);transform:translateY(-1px);text-decoration:none}
@@ -86,6 +98,7 @@ function nav({ user, loginUrl, active }) {
   return `<header class="top">
     <a class="brand" href="/"><span class="logo">∿</span> SyntaxBot</a>
     <nav>
+      <a href="/commands">Commands</a>
       ${user ? `<a href="/dashboard">Servers</a>` : ''}
       ${user?.owner ? `<a href="/admin">Owner panel</a>` : ''}
       ${
@@ -128,6 +141,7 @@ export function landingPage({ user, loginUrl, stats, flash }) {
     <h1>Your server already has a voice.<br>Let it speak for itself.</h1>
     <p>SyntaxBot learns the way your members actually type, then generates sentences, memes, quote cards and comics from those patterns — on demand or automatically.</p>
     <a class="btn" href="${user ? '/dashboard' : e(loginUrl)}">${user ? 'Open the dashboard' : 'Sign in with Discord'}</a>
+    <a class="btn secondary" href="/commands" style="margin-left:8px">Browse commands</a>
   </section>
   <section class="grid cols-3" style="margin-bottom:22px">
     <div class="card"><div class="stat">${stats.guilds}</div><div class="stat-label">servers configured</div></div>

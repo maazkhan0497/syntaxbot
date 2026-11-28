@@ -132,6 +132,7 @@ const client = {
 
 function sampleValue(option) {
   if (option.choices?.length) return option.choices[0].value;
+  if (option.name === 'emoji') return '👍';
   switch (option.type) {
     case 3: {
       const min = Number(option.min_length) || 0;
@@ -254,6 +255,44 @@ function record(name, error) {
   console.error(`  ✗ /${name}: ${error.message}`);
 }
 
+/** Discord rejects an embed whose combined text exceeds 6,000 characters. */
+function assertEmbedLimits(payload) {
+  let total = 0;
+  for (const raw of payload.embeds || []) {
+    const embed = typeof raw.toJSON === 'function' ? raw.toJSON() : raw;
+    const title = embed.title || '';
+    const description = embed.description || '';
+    const author = embed.author?.name || '';
+    const footer = embed.footer?.text || '';
+    assert.ok(title.length <= 256, `embed title is ${title.length} characters`);
+    assert.ok(description.length <= 4096, `embed description is ${description.length} characters`);
+    total += title.length + description.length + author.length + footer.length;
+    assert.ok((embed.fields || []).length <= 25, 'embed has more than 25 fields');
+    for (const field of embed.fields || []) {
+      assert.ok(field.name.length <= 256, `embed field name is ${field.name.length} characters`);
+      assert.ok(field.value.length <= 1024, `embed field "${field.name}" is ${field.value.length} characters`);
+      total += field.name.length + field.value.length;
+    }
+  }
+  assert.ok(total <= 6000, `embed text is ${total} characters (Discord limit is 6000)`);
+}
+
+/** Discord rejects a required option that follows an optional option. */
+function assertOptionOrder(payload, options = payload.options || []) {
+  let optionalSeen = false;
+  for (const option of options) {
+    if (option.type === 1 || option.type === 2) {
+      assertOptionOrder(payload, option.options || []);
+      continue;
+    }
+    if (option.required) {
+      assert.ok(!optionalSeen, `/${payload.name}: required option "${option.name}" follows an optional option`);
+    } else {
+      optionalSeen = true;
+    }
+  }
+}
+
 console.log(`\nSyntaxBot command response check (${commands.size} commands)\n`);
 
 assert.ok(commands.size >= 50, `expected the full command registry, found ${commands.size}`);
@@ -262,6 +301,7 @@ for (const [name, module] of commands) {
   const payload = module.data.toJSON();
   assert.equal(payload.name, name, `registry key ${name} does not match payload ${payload.name}`);
   assert.equal(typeof module.execute, 'function', `/${name} has no execute function`);
+  assert.doesNotThrow(() => assertOptionOrder(payload));
 
   const interaction = interactionFor(payload);
   try {
@@ -275,6 +315,9 @@ for (const [name, module] of commands) {
     assert.ok(answered, 'the command never replied, deferred or followed up');
     const visible = interaction.responses.filter((body) => body && typeof body === 'object');
     assert.ok(visible.length > 0, 'every response payload was empty');
+    if (name === 'help') {
+      for (const body of visible) assertEmbedLimits(body);
+    }
     if (!INTERACTIVE.has(name)) {
       for (const body of visible) {
         const text = typeof body.content === 'string' ? body.content : '';

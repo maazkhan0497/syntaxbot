@@ -5,7 +5,11 @@ import { Client, Events, GatewayIntentBits, Partials, ActivityType, PermissionsB
 import { config, assertConfig, dashboardConfigIssues, isPrivateMode } from './lib/config.js';
 import { logger } from './lib/logger.js';
 import { openDatabase, closeDatabase } from './lib/db.js';
-import { getGuildSettings, listGuilds, bumpStat, recordMessageCount, getMessageCounts, getWelcomeSettings } from './lib/store.js';
+import {
+  getGuildSettings, listGuilds, bumpStat, recordMessageCount, getMessageCounts, getWelcomeSettings,
+  listAutoResponders, listAutoReactions,
+} from './lib/store.js';
+import { findAutoResponder, findAutoReactions } from './lib/auto.js';
 import { learnMessage } from './lib/learning.js';
 import { noteMessage, startScheduler, stopScheduler, triggerEvent } from './lib/autogen.js';
 import { startLeaderboardScheduler, stopLeaderboardScheduler } from './lib/leaderboards.js';
@@ -14,8 +18,16 @@ import { handleLegacyCommand } from './commands/legacy.js';
 import { matchPrefix } from './lib/prefix.js';
 import { helpPayload, handleAotrComponent } from './lib/aotr-help.js';
 import { handleValueComponent } from './lib/aotr-values-ui.js';
+import { handleBuildComponent } from './lib/builds-ui.js';
+import { handleRpgComponent } from './lib/rpg-ui.js';
+import { handleGiveComponent } from './commands/give.js';
+import { handleMarketComponent } from './commands/market.js';
+import { startRpgScheduler, stopRpgScheduler } from './lib/rpg-scheduler.js';
 import { tradingAnswer } from './lib/aotr-answers.js';
 import { botWasPinged, claimAotrHelpCooldown } from './lib/ping.js';
+import {
+  claimChatCooldown, isHelpRequest, sendHumanReply, stripBotAddress,
+} from './lib/human-chat.js';
 import { requiresBotOwner, isBotOwner } from './lib/owners.js';
 import { cleanupBoosterRole } from './commands/booster.js';
 import { renderWelcomeEmbed } from './commands/welcome.js';
@@ -106,6 +118,7 @@ async function main() {
     }
     startScheduler(ready);
     startLeaderboardScheduler(ready);
+    startRpgScheduler();
     log.info(`AOTR help desk ready: ${commandPayload.length} commands, ping the bot or use /aotr`);
     await registerCommands(ready);
 
@@ -142,22 +155,55 @@ async function main() {
         if (handled) return;
       }
       if (botWasPinged(message, client)) {
-        if (!claimAotrHelpCooldown(message.guild.id, message.author.id)) return;
-        // A value question gets one short, casual answer; anything else opens
-        // the full help menu. Both come from the same PDF-derived database.
+        const address = stripBotAddress(message.content, client.user.id);
+        const owner = isBotOwner(message.author.id);
+        // A value question gets one short, casual answer; a bare ping or an
+        // explicit help request opens the help desk. Everything else is chat.
         const answer = tradingAnswer(message.content);
         if (answer) {
+          if (!claimAotrHelpCooldown(message.guild.id, message.author.id, Date.now(), owner)) return;
           await message.reply({ content: answer, allowedMentions: { parse: [] } }).catch((error) => {
             log.error(`could not answer ${message.author.tag}'s value question`, error);
           });
           return;
         }
-        log.info(`AOTR help desk opened for ${message.author.tag} in ${message.guild.name} (${message.guild.id})`);
-        await message.reply(helpPayload()).catch((error) => {
-          log.error(`could not reply to ${message.author.tag}'s ping — check View Channel, Send Messages and Embed Links`, error);
+        if (isHelpRequest(address)) {
+          if (!claimAotrHelpCooldown(message.guild.id, message.author.id, Date.now(), owner)) return;
+          log.info(`AOTR help desk opened for ${message.author.tag} in ${message.guild.name} (${message.guild.id})`);
+          await message.reply(helpPayload()).catch((error) => {
+            log.error(`could not reply to ${message.author.tag}'s ping — check View Channel, Send Messages and Embed Links`, error);
+          });
+          return;
+        }
+        if (!claimChatCooldown(message.guild.id, message.author.id, Date.now(), owner)) return;
+        await sendHumanReply(message, address).catch((error) => {
+          log.error(`could not chat with ${message.author.tag}`, error);
         });
         return;
       }
+
+      const autoResponder = findAutoResponder(
+        listAutoResponders(message.guild.id),
+        message.content,
+        message.channel.id,
+      );
+      if (autoResponder) {
+        await message
+          .reply({
+            content: autoResponder.response,
+            allowedMentions: { parse: [], repliedUser: false },
+          })
+          .catch((error) => {
+            log.error(`could not send an auto reply in ${message.guild.name} (${message.guild.id})`, error);
+          });
+      }
+
+      for (const reaction of findAutoReactions(listAutoReactions(message.guild.id), message.content, message.channel.id)) {
+        await message.react(reaction.emoji).catch((error) => {
+          log.warn(`could not add auto reaction ${reaction.emoji} in ${message.guild.name} (${message.guild.id})`, error.message);
+        });
+      }
+
       const xpAward = awardMessageXP({ guildId: message.guild.id, userId: message.author.id, content: message.content, now: message.createdTimestamp });
       if (xpAward.awarded && xpAward.leveledUp) {
         const member = message.member || await message.guild.members.fetch(message.author.id).catch(() => null);
@@ -206,6 +252,10 @@ async function main() {
       return;
     }
     if (interaction.isStringSelectMenu() && (await handleAotrComponent(interaction))) return;
+    if (await handleBuildComponent(interaction)) return;
+    if (await handleRpgComponent(interaction)) return;
+    if (await handleMarketComponent(interaction)) return;
+    if (await handleGiveComponent(interaction)) return;
     if (await handleValueComponent(interaction)) return;
     if (!interaction.isChatInputCommand()) return;
     if (!isGuildAllowed(interaction.guildId)) {
@@ -273,7 +323,7 @@ async function main() {
           const now = Date.now();
           const joined = await identifyInviteJoin(member.guild);
           await channel.send({
-            embeds: [renderWelcomeEmbed(member, settings, now, joined?.user || null, joined?.invites ?? null)],
+            embeds: [renderWelcomeEmbed(member, settings, now, joined?.user || null, joined?.invites ?? null, joined?.vanityUrl || null)],
             allowedMentions: { users: [member.id], parse: [] },
           });
         }
@@ -313,6 +363,7 @@ async function main() {
     log.info(`${signal} received — shutting down`);
     stopScheduler();
     stopLeaderboardScheduler();
+    stopRpgScheduler();
     try {
       await client.destroy();
     } catch {

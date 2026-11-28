@@ -319,3 +319,179 @@ CREATE TABLE IF NOT EXISTS bot_owners (
   added_by   TEXT,
   created_at INTEGER NOT NULL
 ) WITHOUT ROWID;
+
+-- ------------------------------------------------------------------------- *
+-- RPG economy. Every balance-changing operation runs inside one SQLite
+-- transaction; balances are constrained to non-negative whole Shards.
+-- ------------------------------------------------------------------------- *
+
+CREATE TABLE IF NOT EXISTS rpg_users (
+  guild_id         TEXT NOT NULL,
+  user_id          TEXT NOT NULL,
+  balance          INTEGER NOT NULL DEFAULT 0 CHECK (balance >= 0),
+  total_earned     INTEGER NOT NULL DEFAULT 0,
+  total_spent      INTEGER NOT NULL DEFAULT 0,
+  xp               INTEGER NOT NULL DEFAULT 0,
+  level            INTEGER NOT NULL DEFAULT 1,
+  last_daily       INTEGER,
+  protection_until INTEGER NOT NULL DEFAULT 0,
+  created_at       INTEGER NOT NULL,
+  updated_at       INTEGER NOT NULL,
+  PRIMARY KEY (guild_id, user_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_rpg_users_rich ON rpg_users (guild_id, balance DESC);
+
+-- Persistent cooldowns. Unlike the in-memory command cooldowns, these survive
+-- restarts and are claimed atomically with the reward.
+CREATE TABLE IF NOT EXISTS rpg_cooldowns (
+  guild_id  TEXT NOT NULL,
+  user_id   TEXT NOT NULL,
+  command   TEXT NOT NULL,
+  ready_at  INTEGER NOT NULL,
+  PRIMARY KEY (guild_id, user_id, command)
+) WITHOUT ROWID;
+
+-- Stackable non-gear items: cards, cigarettes, property and role cards that
+-- have not been moved into rpg_collectibles.
+CREATE TABLE IF NOT EXISTS rpg_inventory (
+  guild_id  TEXT NOT NULL,
+  user_id   TEXT NOT NULL,
+  item_key  TEXT NOT NULL,
+  quantity  INTEGER NOT NULL DEFAULT 1 CHECK (quantity >= 0),
+  PRIMARY KEY (guild_id, user_id, item_key)
+) WITHOUT ROWID;
+
+-- Physical gear instances. Each can be equipped, merged, listed or sold.
+CREATE TABLE IF NOT EXISTS rpg_gear (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id    TEXT NOT NULL,
+  user_id     TEXT NOT NULL,
+  kind        TEXT NOT NULL CHECK (kind IN ('sword','helmet','armor','boots','ring')),
+  class       INTEGER NOT NULL CHECK (class BETWEEN 1 AND 30),
+  durability  INTEGER NOT NULL DEFAULT 100 CHECK (durability >= 0),
+  equipped    INTEGER NOT NULL DEFAULT 0,
+  created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rpg_gear_owner ON rpg_gear (guild_id, user_id, kind, class);
+
+-- Collectible role cards, one row per member per role.
+CREATE TABLE IF NOT EXISTS rpg_collectibles (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id   TEXT NOT NULL,
+  user_id    TEXT NOT NULL,
+  item_key   TEXT NOT NULL,
+  equipped   INTEGER NOT NULL DEFAULT 0,
+  role_id    TEXT,
+  created_at INTEGER NOT NULL,
+  UNIQUE (guild_id, user_id, item_key)
+);
+CREATE INDEX IF NOT EXISTS idx_rpg_collectibles_owner ON rpg_collectibles (guild_id, user_id);
+
+-- Roles created by the bot for collectible cards. Keeping the mapping means
+-- /role manage never assigns an unrelated server role that happens to share
+-- a name with a card.
+CREATE TABLE IF NOT EXISTS rpg_card_roles (
+  guild_id   TEXT NOT NULL,
+  item_key   TEXT NOT NULL,
+  role_id    TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (guild_id, item_key)
+) WITHOUT ROWID;
+
+-- Player market. gear_id is unique so one physical item cannot be listed twice.
+CREATE TABLE IF NOT EXISTS rpg_market (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id   TEXT NOT NULL,
+  seller_id  TEXT NOT NULL,
+  item_type  TEXT NOT NULL CHECK (item_type IN ('collectible','gear','card')),
+  item_key   TEXT,
+  gear_id    INTEGER,
+  price      INTEGER NOT NULL CHECK (price > 0),
+  created_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_rpg_market_gear ON rpg_market (gear_id) WHERE gear_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_rpg_market_collectible ON rpg_market (guild_id, seller_id, item_key)
+  WHERE item_key IS NOT NULL AND item_type = 'collectible';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_rpg_market_card ON rpg_market (guild_id, seller_id, item_key)
+  WHERE item_key IS NOT NULL AND item_type = 'card';
+
+-- Per-guild roll stock and the last restock day. Stock is replenished to the
+-- daily values once per UTC day and persists across restarts.
+CREATE TABLE IF NOT EXISTS rpg_roll_stock (
+  guild_id    TEXT NOT NULL,
+  item_key    TEXT NOT NULL,
+  stock       INTEGER NOT NULL DEFAULT 0 CHECK (stock >= 0),
+  daily_stock INTEGER NOT NULL DEFAULT 0 CHECK (daily_stock >= 0),
+  PRIMARY KEY (guild_id, item_key)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS rpg_roll_state (
+  guild_id       TEXT PRIMARY KEY,
+  last_restock_day TEXT NOT NULL,
+  last_restock_at INTEGER NOT NULL
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS rpg_rolls (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id   TEXT NOT NULL,
+  user_id    TEXT NOT NULL,
+  item_key   TEXT NOT NULL,
+  rarity     TEXT NOT NULL,
+  price      INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rpg_rolls_guild ON rpg_rolls (guild_id, created_at);
+
+-- Channel drops created by exploration/scavenging. claimed_by is set once.
+CREATE TABLE IF NOT EXISTS rpg_drops (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id   TEXT NOT NULL,
+  channel_id TEXT,
+  amount     INTEGER NOT NULL CHECK (amount > 0),
+  expires_at INTEGER NOT NULL,
+  claimed_by TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rpg_drops_active ON rpg_drops (guild_id, claimed_by, expires_at);
+
+CREATE TABLE IF NOT EXISTS rpg_transactions (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id   TEXT NOT NULL,
+  from_user  TEXT,
+  to_user    TEXT,
+  amount     INTEGER NOT NULL CHECK (amount >= 0),
+  kind       TEXT NOT NULL,
+  memo       TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rpg_transactions_guild ON rpg_transactions (guild_id, created_at);
+
+-- Guild-configured automatic replies when a message contains a trigger phrase.
+-- channel_id NULL means the rule applies in every channel.
+CREATE TABLE IF NOT EXISTS auto_responders (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id     TEXT NOT NULL,
+  trigger_norm TEXT NOT NULL,
+  trigger_text TEXT NOT NULL,
+  response     TEXT NOT NULL,
+  channel_id   TEXT,
+  created_by   TEXT,
+  created_at   INTEGER NOT NULL,
+  UNIQUE (guild_id, trigger_norm)
+);
+CREATE INDEX IF NOT EXISTS idx_auto_responders_guild ON auto_responders (guild_id, created_at);
+
+-- Guild-configured automatic reactions when a message contains a trigger phrase.
+-- channel_id NULL means the rule applies in every channel.
+CREATE TABLE IF NOT EXISTS auto_reactions (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id     TEXT NOT NULL,
+  trigger_norm TEXT NOT NULL,
+  trigger_text TEXT NOT NULL,
+  emoji        TEXT NOT NULL,
+  channel_id   TEXT,
+  created_by   TEXT,
+  created_at   INTEGER NOT NULL,
+  UNIQUE (guild_id, trigger_norm)
+);
+CREATE INDEX IF NOT EXISTS idx_auto_reactions_guild ON auto_reactions (guild_id, created_at);

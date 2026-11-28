@@ -1,6 +1,7 @@
 import { checkCooldown } from '../lib/cooldown.js';
 import { isPremiumGuild } from '../lib/store.js';
 import { cooldownFor } from '../lib/premium.js';
+import { isBotOwner } from '../lib/owners.js';
 import { c } from '../lib/i18n.js';
 import { respond } from './util.js';
 
@@ -10,6 +11,9 @@ export function isPremium(interaction) {
 
 /** Returns true when the command may continue; replies itself when throttled. */
 export async function cooldownGate(interaction, commandName, lang) {
+  // Bot owners are exempt from every command cooldown, including the legacy
+  // ones that are not RPG earning commands.
+  if (isBotOwner(interaction.user?.id)) return true;
   const premium = isPremium(interaction);
   const seconds = cooldownFor(premium);
   const result = checkCooldown({

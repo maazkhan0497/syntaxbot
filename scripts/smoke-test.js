@@ -152,7 +152,9 @@ async function main() {
     };
     assert.equal(await refreshInviteSnapshot(guild), true);
     entries = [['one', { code: 'one', uses: 3, inviter: { id: 'inviter-1' } }], ['two', { code: 'two', uses: 4, inviter: { id: 'inviter-2' } }]];
-    assert.deepEqual(await identifyInviteJoin(guild), { user: { id: 'inviter-1' }, invites: 3 });
+    assert.deepEqual(await identifyInviteJoin(guild), {
+      user: { id: 'inviter-1' }, invites: 3, vanityUrl: null, source: 'invite',
+    });
     entries = [['one', { code: 'one', uses: 4, inviter: { id: 'inviter-1' } }], ['two', { code: 'two', uses: 5, inviter: { id: 'inviter-2' } }]];
     assert.equal(await identifyInviteJoin(guild), null);
   });

@@ -15,7 +15,7 @@ export const data = slash('welcome', 'Set up a welcome embed for new members')
     .addBooleanOption((o) => o.setName('public').setDescription('Show the preview to everyone in this channel')))
   .addSubcommand((s) => s.setName('disable').setDescription('Stop automatic welcome embeds'));
 
-export function renderWelcomeEmbed(member, settings, timestamp = Date.now(), inviter = null, inviteCount = null) {
+export function renderWelcomeEmbed(member, settings, timestamp = Date.now(), inviter = null, inviteCount = null, vanityUrl = null) {
   const ageDays = Math.max(0, Math.floor((timestamp - member.user.createdTimestamp) / 86400000));
   const years = Math.floor(ageDays / 365);
   const months = Math.floor((ageDays % 365) / 30);
@@ -28,10 +28,12 @@ export function renderWelcomeEmbed(member, settings, timestamp = Date.now(), inv
     .replaceAll('{memberCount}', String(member.guild.memberCount))
     .replaceAll('{accountAge}', age)
     .replaceAll('{joinedAt}', `<t:${Math.floor(joined / 1000)}:R> · <t:${Math.floor(joined / 1000)}:f>`)
-    .replaceAll('{invitedBy}', inviter ? `<@${inviter.id}>` : '\u200b');
-  const inviteLine = inviter
-    ? `<@${inviter.id}>${Number.isFinite(inviteCount) ? ` · **${inviteCount}** ${inviteCount === 1 ? 'invite' : 'invites'}` : ''}`
-    : '\u200b';
+    .replaceAll('{invitedBy}', inviter ? `<@${inviter.id}>` : vanityUrl ? `[${vanityUrl.replace('https://', '')}](${vanityUrl})` : '\u200b');
+  const inviteLine = vanityUrl && !inviter
+    ? `🔗 [${vanityUrl.replace('https://', '')}](${vanityUrl}) · **vanity link**`
+    : inviter
+      ? `<@${inviter.id}>${Number.isFinite(inviteCount) ? ` · **${inviteCount}** ${inviteCount === 1 ? 'invite' : 'invites'}` : ''}`
+      : '\u200b';
   const builder = new EmbedBuilder()
     .setColor(0x5865f2)
     .setTitle(replace(settings.title).slice(0, 256))
@@ -65,7 +67,7 @@ export async function execute(interaction) {
       }
       const isPublic = interaction.options.getBoolean('public') || false;
       await respond(interaction, {
-        content: `${isPublic ? 'Public' : 'Private'} preview for <#${settings.channel_id}>. The inviter field is blank in a test preview; real joins show the inviter and their total invites when Discord makes the invite identifiable.`,
+        content: `${isPublic ? 'Public' : 'Private'} preview for <#${settings.channel_id}>. The inviter field is blank in a test preview; real joins show the inviter and their total invites, or the guild's vanity link when the member used it.`,
         embeds: [renderWelcomeEmbed(interaction.member, settings)],
         ephemeral: !isPublic,
         allowedMentions: { parse: [] },
@@ -86,6 +88,6 @@ export async function execute(interaction) {
       catch { await respond(interaction, { content: 'Banner must be a valid HTTPS image URL.', ephemeral: true }); return; }
     }
     saveWelcomeSettings({ guildId: interaction.guildId, channelId: channel.id, title, description, bannerUrl });
-    await respond(interaction, { content: `Welcome embeds will be posted in ${channel}. They include member count, the inviter and their total invites when identifiable (blank otherwise), account age, join time, and avatar${bannerUrl ? ' plus the banner image' : ''}. Placeholders: {user}, {server}, {memberCount}, {accountAge}, {joinedAt}, {invitedBy}.`, ephemeral: true });
+    await respond(interaction, { content: `Welcome embeds will be posted in ${channel}. They include member count, the inviter and their total invites when identifiable, or the vanity link for vanity joins, account age, join time, and avatar${bannerUrl ? ' plus the banner image' : ''}. Placeholders: {user}, {server}, {memberCount}, {accountAge}, {joinedAt}, {invitedBy}.`, ephemeral: true });
   });
 }

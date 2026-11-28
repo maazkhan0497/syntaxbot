@@ -1,4 +1,5 @@
 import { getDb, inTransaction } from './db.js';
+import { normalizeAutoTrigger } from './auto.js';
 
 /* ------------------------------------------------------------------ *
  * Settings
@@ -523,6 +524,94 @@ export function removeFilter(guildId, word) {
   return getDb()
     .prepare('DELETE FROM filters WHERE guild_id = ? AND word = ?')
     .run(guildId, word.toLowerCase()).changes;
+}
+
+/* ------------------------------------------------------------------ *
+ * Automatic replies and reactions
+ * ------------------------------------------------------------------ */
+
+function mapAutoResponder(row) {
+  return {
+    id: row.id,
+    trigger_text: row.trigger_text,
+    trigger_norm: row.trigger_norm,
+    response: row.response,
+    channel_id: row.channel_id,
+    created_by: row.created_by,
+    created_at: row.created_at,
+  };
+}
+
+function mapAutoReaction(row) {
+  return {
+    id: row.id,
+    trigger_text: row.trigger_text,
+    trigger_norm: row.trigger_norm,
+    emoji: row.emoji,
+    channel_id: row.channel_id,
+    created_by: row.created_by,
+    created_at: row.created_at,
+  };
+}
+
+export function listAutoResponders(guildId) {
+  return getDb()
+    .prepare('SELECT * FROM auto_responders WHERE guild_id = ? ORDER BY created_at, id')
+    .all(guildId)
+    .map(mapAutoResponder);
+}
+
+export function addAutoResponder({ guildId, trigger, response, channelId = null, createdBy = null }) {
+  const triggerNorm = normalizeAutoTrigger(trigger);
+  if (!triggerNorm) return false;
+  const result = getDb()
+    .prepare(
+      `INSERT OR IGNORE INTO auto_responders
+         (guild_id, trigger_norm, trigger_text, response, channel_id, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(guildId, triggerNorm, String(trigger).trim(), String(response).trim(), channelId, createdBy, Math.floor(Date.now() / 1000));
+  return result.changes > 0;
+}
+
+export function removeAutoResponder(guildId, trigger) {
+  return getDb()
+    .prepare('DELETE FROM auto_responders WHERE guild_id = ? AND trigger_norm = ?')
+    .run(guildId, normalizeAutoTrigger(trigger)).changes;
+}
+
+export function clearAutoResponders(guildId) {
+  return getDb().prepare('DELETE FROM auto_responders WHERE guild_id = ?').run(guildId).changes;
+}
+
+export function listAutoReactions(guildId) {
+  return getDb()
+    .prepare('SELECT * FROM auto_reactions WHERE guild_id = ? ORDER BY created_at, id')
+    .all(guildId)
+    .map(mapAutoReaction);
+}
+
+export function addAutoReaction({ guildId, trigger, emoji, channelId = null, createdBy = null }) {
+  const triggerNorm = normalizeAutoTrigger(trigger);
+  if (!triggerNorm) return false;
+  const result = getDb()
+    .prepare(
+      `INSERT OR IGNORE INTO auto_reactions
+         (guild_id, trigger_norm, trigger_text, emoji, channel_id, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(guildId, triggerNorm, String(trigger).trim(), String(emoji).trim(), channelId, createdBy, Math.floor(Date.now() / 1000));
+  return result.changes > 0;
+}
+
+export function removeAutoReaction(guildId, trigger) {
+  return getDb()
+    .prepare('DELETE FROM auto_reactions WHERE guild_id = ? AND trigger_norm = ?')
+    .run(guildId, normalizeAutoTrigger(trigger)).changes;
+}
+
+export function clearAutoReactions(guildId) {
+  return getDb().prepare('DELETE FROM auto_reactions WHERE guild_id = ?').run(guildId).changes;
 }
 
 /* ------------------------------------------------------------------ *

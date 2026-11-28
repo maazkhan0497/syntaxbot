@@ -9,7 +9,7 @@ import { valueBrowserPayload } from '../lib/aotr-values-ui.js';
 
 export const data = slash(
   'values',
-  'Browse the AOTR trading value database — Families, Perks and Leaderboards',
+  'Browse the complete AOTR value database — all families, perks, items and leaderboards',
 );
 
 export async function execute(interaction) {

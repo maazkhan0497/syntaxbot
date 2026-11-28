@@ -3,8 +3,8 @@
  * for servers that still type instead of using the slash menu.
  *
  * Supported: gen/generate, write, bruh, impact, jacque, help, info, promote,
- * vouch, aotr. Any guild prefix works, plus the word P, so `Ppromote` and
- * `!promote` both reach the staff promotion flow.
+ * vouch, aotr. Any guild prefix works, plus `.`, `P` and `p`, so `.promote`,
+ * `Ppromote` and `!promote` all reach the staff promotion flow.
  */
 import { AttachmentBuilder, PermissionsBitField } from 'discord.js';
 import { getGuildSettings, effectiveChannelConfig, corpusStats } from '../lib/store.js';
@@ -17,6 +17,7 @@ import { cooldownFor } from '../lib/premium.js';
 import { config } from '../lib/config.js';
 import { logger } from '../lib/logger.js';
 import { getStaffSettings, listStaffRanks, previousRanksFor, promoteMember, roleAssignError } from '../lib/staff.js';
+import { isBotOwner } from '../lib/owners.js';
 import { getVouchSettings, submitVouch } from '../lib/vouches.js';
 import { helpPayload } from '../lib/aotr-help.js';
 
@@ -35,6 +36,7 @@ function helpText(prefix) {
     `\`${prefix}vouch @member | reason\` — vouch for a member`,
     `\`${prefix}aotr\` — Attack on Titan: Revolution help desk`,
     '',
+    '`.`, `P` and `p` always work as prefixes too.',
     'All features are also available as slash commands — see `/help`.',
   ].join('\n');
 }
@@ -154,15 +156,17 @@ export async function handleLegacyCommand(message, prefix) {
     return true;
   }
 
-  const cooldown = checkCooldown({
-    userId: message.author.id,
-    guildId,
-    command,
-    seconds: cooldownFor(premium),
-  });
-  if (!cooldown.ok) {
-    await message.reply(`Slow down — try again in ${cooldown.remaining}s.`);
-    return true;
+  if (!isBotOwner(message.author.id)) {
+    const cooldown = checkCooldown({
+      userId: message.author.id,
+      guildId,
+      command,
+      seconds: cooldownFor(premium),
+    });
+    if (!cooldown.ok) {
+      await message.reply(`Slow down — try again in ${cooldown.remaining}s.`);
+      return true;
+    }
   }
 
   try {

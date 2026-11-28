@@ -1,17 +1,21 @@
 #!/usr/bin/env node
 /**
- * Checks for the PDF value database and the `/values` browser.
+ * Checks for the complete PDF value database and the `/values` browser.
  *
  * No Discord token or network: the component handler is driven with mocked
- * interactions and the PDF records are compared field-by-field against the
- * values transcribed from the supplied Value list file.
+ * interactions, every PDF record is compared field-by-field against the
+ * supplied value list, and every referenced family/category image is checked
+ * on disk.
  */
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 import {
   VALUE_CATEGORIES,
   VALUE_ITEMS,
   VALUE_ITEM_INDEX,
   displayDemand,
+  displayExtra,
   displayTax,
   displayTrend,
   displayValue,
@@ -56,23 +60,43 @@ function embedLimits(embed, label) {
   return json;
 }
 
+const IMAGE_ROOT = path.resolve(process.cwd(), 'assets', 'values');
+
 /* ------------------------------------------------------------- PDF records */
 
-await check('PDF totals are exactly 13 families, 38 perks and 15 leaderboards', () => {
-  assert.deepEqual(valueDbCounts(), { families: 13, perks: 38, leaderboards: 15, total: 66 });
-  assert.deepEqual(VALUE_CATEGORIES.map((category) => category.key), ['families', 'perks', 'leaderboards']);
+await check('PDF totals are exactly 291 records across all 11 categories', () => {
+  assert.deepEqual(valueDbCounts(), {
+    families: 13,
+    perks: 38,
+    vessels: 11,
+    fragments: 4,
+    shards: 5,
+    serums: 5,
+    potions: 9,
+    accessories: 106,
+    gamepasses: 12,
+    other: 73,
+    leaderboards: 15,
+    total: 291,
+  });
+  assert.deepEqual(
+    VALUE_CATEGORIES.map((category) => category.key),
+    ['families', 'perks', 'vessels', 'fragments', 'shards', 'serums', 'potions', 'accessories', 'gamepasses', 'other', 'leaderboards'],
+  );
 });
 
 await check('every record has unique id, name, category and rarity', () => {
   const ids = new Set();
+  const labels = new Set(VALUE_CATEGORIES.map((category) => category.label));
+  const notListedRarity = new Set(["Maiden's Hat", "Kenny's Hat"]);
   for (const item of VALUE_ITEM_INDEX) {
     assert.ok(item.name && item.name.trim(), 'empty name');
-    assert.ok(item.rarity, `${item.name} has no rarity`);
-    assert.ok(['Families', 'Perks', 'Leaderboards'].includes(item.category), `${item.name} bad category`);
+    assert.ok(item.rarity || notListedRarity.has(item.name), `${item.name} has no rarity`);
+    assert.ok(labels.has(item.category), `${item.name} bad category`);
     assert.ok(!ids.has(item.id), `duplicate id ${item.id}`);
     ids.add(item.id);
   }
-  assert.equal(ids.size, 66);
+  assert.equal(ids.size, 291);
 });
 
 await check('family values match the PDF notation', () => {
@@ -94,13 +118,14 @@ await check('family values match the PDF notation', () => {
   }
 });
 
-await check('perk values match the PDF notation, including duplicate names', () => {
+await check('perk values match the PDF notation, including duplicate names and levels', () => {
   const items = VALUE_ITEMS.perks;
   assert.equal(items.length, 38);
   const ymir = items.find((item) => item.name === 'Avatar of Ymir');
   assert.deepEqual([ymir.rarity, ymir.value, ymir.trend, ymir.demand, ymir.tax], [
     'Divine', '450', 'Not listed', '10/10', '1.2m',
   ]);
+  assert.equal(displayExtra(ymir.extra), 'Perk +0');
   const founders = items.filter((item) => item.name === "Founder's Blessing");
   assert.equal(founders.length, 2, 'both PDF Founder’s Blessing rows must survive');
   assert.deepEqual(founders.map((item) => item.value).sort(), ['20', '35']);
@@ -108,26 +133,45 @@ await check('perk values match the PDF notation, including duplicate names', () 
   const kengo = items.filter((item) => item.name === 'Kengo');
   assert.equal(kengo.length, 2);
   assert.equal(items.find((item) => item.name === 'Perfect Form').value, '7');
+  assert.equal(items.filter((item) => item.extra === 'Perk +10').length, 15);
 });
 
-await check('leaderboard values match the PDF notation', () => {
+await check('vessel, fragment, shard, serum, potion, accessory, gamepass and other values are present', () => {
+  assert.equal(VALUE_ITEMS.vessels.length, 11);
+  assert.equal(VALUE_ITEMS.fragments.length, 4);
+  assert.equal(VALUE_ITEMS.shards.length, 5);
+  assert.equal(VALUE_ITEMS.serums.length, 5);
+  assert.equal(VALUE_ITEMS.potions.length, 9);
+  assert.equal(VALUE_ITEMS.accessories.length, 106);
+  assert.equal(VALUE_ITEMS.gamepasses.length, 12);
+  assert.equal(VALUE_ITEMS.other.length, 73);
+  assert.ok(VALUE_ITEMS.accessories.some((item) => item.name === 'Farmer Hat'), 'Farmer Hat is required');
+  assert.ok(VALUE_ITEMS.other.some((item) => item.name === 'Deus Ex Machina'));
+  assert.ok(VALUE_ITEMS.gamepasses.every((item) => item.value));
+});
+
+await check('leaderboard values match the PDF notation including generations', () => {
   const items = VALUE_ITEMS.leaderboards;
   assert.equal(items.length, 15);
   const matrix = items.find((item) => item.name === 'Matrix');
-  assert.deepEqual([matrix.rarity, matrix.value, matrix.demand, matrix.tax], ['Legendary', '60.8K', '4/10', '80k']);
+  assert.deepEqual([matrix.rarity, matrix.value, matrix.demand, matrix.tax, matrix.extra], [
+    'Legendary', '60.8K', '4/10', '80k', '2nd Generation',
+  ]);
   const excalibur = items.find((item) => item.name === 'Excalibur Morgan');
-  assert.deepEqual([excalibur.value, displayDemand(excalibur.demand), displayTax(excalibur.tax)], [
-    'O/C', 'N/A', 'Not listed',
+  assert.deepEqual([excalibur.value, displayDemand(excalibur.demand), displayTax(excalibur.tax), excalibur.extra], [
+    'O/C', 'N/A', 'Not listed', 'Exclusive',
   ]);
   const kamish = items.filter((item) => item.name.includes("Kamish's Wrath"));
   assert.equal(kamish.length, 2, 'left and right Kamish’s Wrath are separate records');
   assert.equal(items.find((item) => item.name === 'Seraphic').value, '94.5K');
+  assert.equal(items.filter((item) => item.extra === 'Generation 0').length, 3);
 });
 
 await check('every missing field renders as “Not listed”', () => {
   assert.equal(displayValue(null), 'Not listed');
   assert.equal(displayDemand(null), 'Not listed');
   assert.equal(displayTax(undefined), 'Not listed');
+  assert.equal(displayExtra(null), 'Not listed');
   assert.equal(displayTrend('NOT LISTED'), 'Not listed');
   assert.equal(displayTrend('STABLE'), 'Stable');
   const arlert = VALUE_ITEMS.families.find((item) => item.name === 'Arlert');
@@ -150,12 +194,30 @@ await check('strict lookup never guesses and still handles short names', () => {
   assert.equal(findValueItem('helo')?.name, 'Helos');
   assert.equal(findValueItem('reiss')?.name, 'Reiss');
   assert.equal(findValueItem('avatar of ymir')?.name, 'Avatar of Ymir');
+  assert.equal(findValueItem('farmer hat')?.name, 'Farmer Hat');
   assert.equal(findValueItem('xyzzy'), null);
+});
+
+await check('all family and category artwork exists on disk', () => {
+  const familyArt = new Set();
+  for (const item of VALUE_ITEMS.families) {
+    assert.match(item.image, /^families\/[a-z]+\.webp$/, `${item.name} family image path`);
+    assert.ok(existsSync(path.resolve(IMAGE_ROOT, item.image)), `${item.name} image missing`);
+    familyArt.add(item.image);
+  }
+  assert.equal(familyArt.size, 13, 'each family needs unique artwork');
+  for (const category of VALUE_CATEGORIES.filter((entry) => entry.key !== 'families')) {
+    const images = new Set(itemsOf(category.key).map((item) => item.image));
+    assert.equal(images.size, 1, `${category.label} should use one category image`);
+    const [image] = images;
+    assert.match(image, new RegExp(`^categories/${category.key}\\.`), `${category.label} image path`);
+    assert.ok(existsSync(path.resolve(IMAGE_ROOT, image)), `${category.label} image missing`);
+  }
 });
 
 /* ------------------------------------------------------------------ embeds */
 
-await check('every one of the 66 item cards fits Discord limits', () => {
+await check('every one of the 291 item cards fits Discord limits and attaches artwork', () => {
   for (const item of VALUE_ITEM_INDEX) {
     const embed = itemEmbed(item);
     assert.ok(embed, `${item.name} did not build`);
@@ -164,12 +226,14 @@ await check('every one of the 66 item cards fits Discord limits', () => {
     for (const expected of ['Trend', 'Tax', 'Image']) {
       assert.ok(names.includes(expected), `${item.name} missing ${expected} field`);
     }
+    if (item.extra) assert.ok(names.includes('Level / generation'), `${item.name} missing extra field`);
     assert.match(json.description, /Value:/);
     assert.match(json.description, /Demand:/);
+    assert.match(json.thumbnail?.url || '', /^attachment:\/\//, `${item.name} has no attached image`);
   }
 });
 
-await check('category pages paginate and fit Discord limits', () => {
+await check('category pages paginate, fit Discord limits and attach category art', () => {
   for (const key of VALUE_CATEGORIES.map((category) => category.key)) {
     const pages = Math.ceil(itemsOf(key).length / VALUE_PAGE_SIZE);
     for (let page = 0; page < pages; page += 1) {
@@ -177,17 +241,18 @@ await check('category pages paginate and fit Discord limits', () => {
       assert.ok(embed, `${key} page ${page} did not build`);
       const json = embedLimits(embed, `${key} page ${page}`);
       assert.match(json.title, new RegExp(`page ${page + 1}/${pages}`));
+      assert.match(json.thumbnail?.url || '', /^attachment:\/\//, `${key} page ${page} has no category art`);
     }
   }
-  assert.equal(Math.ceil(itemsOf('perks').length / VALUE_PAGE_SIZE), 4);
+  assert.equal(Math.ceil(itemsOf('accessories').length / VALUE_PAGE_SIZE), 11);
 });
 
-await check('main menu lists only the three PDF categories', () => {
+await check('main menu lists all eleven categories', () => {
   const json = embedLimits(mainMenuEmbed(), 'main');
-  assert.match(json.description, /Families/);
-  assert.match(json.description, /Perks/);
-  assert.match(json.description, /Leaderboards/);
-  assert.doesNotMatch(json.description, /Vessels|Fragments|Serums|Accessories/);
+  for (const category of VALUE_CATEGORIES) {
+    assert.match(json.description, new RegExp(category.label), `${category.label} missing from menu`);
+  }
+  assert.match(json.description, /291 records/);
 });
 
 /* ------------------------------------------------------------- interactions */
@@ -222,16 +287,16 @@ function makeInteraction({ customId, userId, values, kind }) {
   return { interaction, calls };
 }
 
-await check('/values builds a main menu owned by the caller', () => {
+await check('/values builds a main menu owned by the caller with all categories', () => {
   const payload = valueBrowserPayload({ user: { id: 'u1' } });
   assert.equal(payload.embeds.length, 1);
   assert.equal(payload.components.length, 1);
   const json = payload.components[0].toJSON();
-  assert.equal(json.components[0].options.length, 3);
+  assert.equal(json.components[0].options.length, 11);
   assert.ok(json.components[0].custom_id.includes('u1'), 'owner id missing from the id');
 });
 
-await check('category → item → back → main menu works end to end', async () => {
+await check('category → item → back → main menu works end to end with images', async () => {
   const userId = 'u1';
   const payload = valueBrowserPayload({ user: { id: userId } });
   const catId = selectId(payload);
@@ -242,6 +307,7 @@ await check('category → item → back → main menu works end to end', async (
   const list = cat.calls.update[0];
   assert.match(list.embeds[0].toJSON().title, /Perks · page 1\/4/);
   assert.equal(list.components.length, 2, 'list needs an item select and a button row');
+  assert.equal(list.files?.length, 1, 'category page must attach artwork');
 
   const itemId = selectId(list);
   const firstItem = list.components[0].toJSON().components[0].options[0];
@@ -249,6 +315,7 @@ await check('category → item → back → main menu works end to end', async (
   assert.equal(await handleValueComponent(item.interaction), true);
   const card = item.calls.update[0];
   assert.match(card.embeds[0].toJSON().title, /Avatar of Ymir/);
+  assert.equal(card.files?.length, 1, 'item card must attach artwork');
 
   const [back, home] = card.components[0].toJSON().components.map((button) => button.custom_id);
   const backInteraction = makeInteraction({ customId: back, userId, kind: 'button' });
@@ -328,6 +395,14 @@ await check('two members can browse at the same time without crossing ids', asyn
   assert.match(bCat.calls.update[0].embeds[0].toJSON().title, /Leaderboards/);
   assert.ok(aCat.calls.update[0].components[1].toJSON().components[0].custom_id.includes(':a:'));
   assert.ok(bCat.calls.update[0].components[1].toJSON().components[0].custom_id.includes(':b:'));
+});
+
+await check('leaderboard cards expose generation text and artwork', () => {
+  const matrix = VALUE_ITEMS.leaderboards.find((item) => item.name === 'Matrix');
+  const json = itemEmbed(matrix).toJSON();
+  const extra = (json.fields || []).find((field) => field.name === 'Level / generation');
+  assert.equal(extra?.value, '2nd Generation');
+  assert.equal(json.thumbnail?.url, 'attachment://leaderboards.webp');
 });
 
 /* -------------------------------------------------------------- AI answers */

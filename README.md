@@ -70,6 +70,10 @@ after 15 minutes. Counts and every field live in `src/lib/aotr-value-db.js`; mis
 “Not listed” and nothing is estimated. Pinging the bot with a value question (for example
 `@SyntaxBot what is a Reiss worth`) gets a short, casual answer from the same PDF data.
 
+**AOTR build database** — `/builds` is a separate browser for verified builds. Pick a family, then a build, and the bot posts its own full card: build information, family effects, serum and skills, perks, memory scrolls, artifacts, skill tree and damage report. Only the supplied Builds 001–003 are present. Anything that was not supplied is rendered as “Not provided” rather than invented, and damage values stay unknown until they are verified. The data lives in `src/lib/builds-data.js` so new builds can be appended without touching the UI.
+
+**Titan Shards RPG** — a server economy stored in SQLite. Members earn Titan Shards with `/daily`, `/work`, `/fish`, `/hunt`, `/mine`, `/beg`, `/crime`, `/explore` and `/scavenge`, risk them with `/rob` and `/invest`, and claim drops with `/pick`. `/shop` browses roles, equipment, cigarettes, apartments, buildings, jets, yachts and infrastructure; `/roll` spends 250 Shards on a roll pool that restocks every UTC day. Inventory, gear, role cards, merging up to Class 30, member listings with `/market`, selling to the bot with `/bracket`, and wealth tools (`/balance`, `/assets`, `/rich`, `/cd`, `/b`) all use the same atomic wallet.
+
 **Staff team** — `/staff` defines an ordered rank ladder with weekly and monthly message or XP quotas
 plus a monthly ticket quota per rank, a customisable promotion-announcement template with `{placeholders}`,
 an announcement channel and a private log channel. `/promote` moves the member between rank roles, removes
@@ -203,6 +207,40 @@ The PDF-only value database lives in `src/lib/aotr-value-db.js` (records) and `s
 (menu and cards). Only Families, Perks and Leaderboards are included there, exactly as printed in the
 supplied PDF; the PDF’s other categories are deliberately left out.
 
+### AOTR builds
+
+| Command | Options | What it does |
+| --- | --- | --- |
+| `/builds` | — | Family → build browser with full build cards, Back and Main Menu buttons |
+
+Builds are stored separately from the RPG in `src/lib/builds-data.js`; only Builds 001–003 are imported. Unsupplied serum effects, perk level-10 stats, scroll buffs, artifact rolls and damage numbers render as “Not provided”.
+
+### Titan Shards
+
+| Command | Options | What it does |
+| --- | --- | --- |
+| `/daily` `/work` `/fish` `/hunt` `/mine` `/beg` `/crime` | — | Earning commands with persistent cooldowns, reward ranges and penalties |
+| `/explore` `/scavenge` | — | Rewards with a chance to create a server drop |
+| `/pick` | — | Claim the newest unclaimed drop |
+| `/rob` | `member` | 50% robbery attempt, 5–15% of the target’s wallet, 1 hour cooldown, 24 hour ward protection |
+| `/invest` | `amount` | Stake 100–25,000 Shards on a venture with four outcomes |
+| `/give` | `member` `amount` / `item` / `gear_id` | Confirmed transfer of Shards, role cards, rank cards or unequipped gear |
+| `/balance` `/bal` `/b` | — | Wallet, level and earning guide |
+| `/earning` `/cd` | `command` (for `/cd`) | All earning methods or your saved cooldowns |
+| `/assets` `/rich` | — | Net worth breakdown and the richest members |
+| `/shop` | `roles` `equipment` `cigarettes` `apartments` `buildings` `jets` `yachts` `infrastructure` | Paginated shop with Buy confirmation |
+| `/shop restock` | — | **Manage Server:** refill roll stock |
+| `/roll` | `action` | Roll or inspect daily stock |
+| `/inventory` `/inv` | — | Role cards, gear, items and property |
+| `/role manage` | `role` `action` | Equip or hide an owned role card |
+| `/role give` | `role` `member` | Gift an unequipped role card |
+| `/show` `/sword` `/armor` `/foot` `/helmet` `/rings` | `category` (for `/show`) | Equipment by category, class, durability and equipped state |
+| `/merge` | `sword` `helmet` `armor` `boots` `ring` | Merge three matching unequipped pieces into the next class (max 30) |
+| `/market` | `browse` `list` `buy` `cancel` | Member market for roles, rank cards and spare rings |
+| `/bracket` | `item` or `ring_id` | Confirmed sale of spare items to the bot at 50% catalogue value |
+
+All balance changes are transactional and constrained to non-negative values. Cooldowns, roll stock, inventory and listings persist in SQLite across restarts.
+
 ### Staff team
 
 | Command | Options | What it does |
@@ -260,8 +298,8 @@ role, and the bot owner can use the booster-role override without boosting.
 
 When a prefix is configured: `<prefix>gen`, `<prefix>write`, `<prefix>bruh [@user]`,
 `<prefix>impact <top> | <bottom>`, `<prefix>jacque`, `<prefix>help`, `<prefix>info`,
-`<prefix>promote`, `<prefix>vouch` and `<prefix>aotr`. The word `P` is always accepted as a prefix, so
-`Phelp`, `Ppromote` and `Paotr` work without changing the server setting.
+`<prefix>promote`, `<prefix>vouch` and `<prefix>aotr`. The prefixes `.`, `P` and `p` are always
+accepted too, so `.help`, `Phelp`, `phelp`, `.promote` and `Paotr` work without changing the server setting.
 
 ---
 
@@ -362,6 +400,9 @@ npm start                   # bot + dashboard
 | `npm run check:upgrade` | Check ticket quotas, command renames and the runtime guild allowlist |
 | `npm run check:dashboard` | Exercise every dashboard route and form against a live server |
 | `npm run check:commands` | Run every slash command against a mocked interaction and assert it responds |
+| `npm run check:rpg` | Check RPG schema, atomic wallets, cooldowns, shop, merges, rolls, market, bracket, robbery, drops and restart persistence |
+| `npm run check:builds` | Check the three build records, all card sections, menu ownership and expiry |
+| `npm run check:shop` | Check every shop page, purchase confirmation, pagination and bracket sale |
 
 Fonts are optional: without them the renderer falls back to system fonts. If the download is blocked,
 copy any `.ttf` files named `Anton-Regular.ttf`, `Lato-Regular.ttf`, `Lato-Bold.ttf` into
@@ -576,6 +617,17 @@ SQLite in WAL mode; schema in [`db/schema.sql`](db/schema.sql) is applied on boo
 | `staff_promotions` | Promotion log with the actor, old and new rank and reason |
 | `vouch_settings` | Vouch channel and per-guild rules |
 | `vouches` | Member vouches with author, reason and timestamp |
+| `rpg_users` | Titan Shards wallet, XP, level and robbery protection per guild member |
+| `rpg_cooldowns` | Persistent earning, robbery and investment cooldowns |
+| `rpg_inventory` | Stackable cards, cigarettes, property and items |
+| `rpg_gear` | Physical swords, helmets, armor, boots and rings (Class 1–30) |
+| `rpg_collectibles` | Owned role cards and their equipped state |
+| `rpg_card_roles` | Discord roles created by the bot for role cards |
+| `rpg_market` | Active member listings for roles, cards and spare rings |
+| `rpg_roll_stock` / `rpg_roll_state` | Per-guild roll stock and last UTC restock day |
+| `rpg_rolls` | Roll history |
+| `rpg_drops` | Active and claimed Titan Shard drops |
+| `rpg_transactions` | Audit trail for every wallet movement |
 | `bot_owners` | Extra bot owners added with `/botowner add` |
 | `sessions` | Dashboard sessions |
 | `meta` | Autogen last-run times, daily-event markers, notes |
@@ -744,7 +796,7 @@ src/lib/command-names.js    owner command-rename store and alias resolution
 src/render/                canvas helpers and every image renderer
 src/commands/              one file per command + registry, deploy, legacy prefix handler
 src/dashboard/             express app, OAuth, session store, server-rendered views
-scripts/                   smoke test, AOTR/value/upgrade checks, syntax check, fonts, premium key minting
+scripts/                   smoke test, AOTR/value/upgrade/RPG/build checks, syntax check, fonts, premium key minting
 deploy/                    systemd unit
 assets/fonts/              open-licensed fonts (downloaded)
 data/                      SQLite database (created at runtime, gitignored)
@@ -761,6 +813,9 @@ npm run check:aotr   # ping trigger, cooldown, 13 AOTR guide embeds, /aotr paylo
 npm run check:values # 13 families / 38 perks / 15 leaderboards, every card and page within Discord
                      # limits, menus, pagination, wrong-user and expired interactions, short answers
 npm run check:upgrade # ticket quotas, command renames and the runtime guild allowlist
+npm run check:rpg    # RPG tables, atomic transactions, cooldowns, shop, rolls, market and persistence
+npm run check:builds # exactly Builds 001–003, full cards, menu ownership and expiry
+npm run check:shop   # shop pages, buy confirmation, pagination, bracket sale and expiry
 ```
 
 All tests need no Discord token; the smoke test creates a throwaway database in `data/`. Each exits

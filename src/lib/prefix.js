@@ -2,10 +2,10 @@
  * Legacy message prefixes.
  *
  * Every guild has one configured prefix (`guilds.prefix`, default `!`). The
- * word `P` is accepted everywhere as well, so `Phelp` and `Ppromote` work next
- * to `!help` without changing the guild setting.
+ * prefixes `.`, `P` and `p` are accepted everywhere as well, so `.help`,
+ * `Phelp` and `phelp` work next to `!help` without changing the guild setting.
  */
-export const EXTRA_PREFIXES = ['P', 'p'];
+export const EXTRA_PREFIXES = ['.', 'P', 'p'];
 
 export function legacyPrefixes(configured) {
   const values = [configured, ...EXTRA_PREFIXES]

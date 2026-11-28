@@ -231,6 +231,47 @@ export function generateText(opts) {
   return generateFromChain(chain, opts);
 }
 
+/**
+ * Continue from a phrase without ever restarting at a random sentence.
+ * Used for chat replies: when the channel has no natural continuation we return
+ * an empty string so the caller can choose a short fallback instead of saying
+ * something unrelated.
+ */
+export function generateContinuation({
+  guildId, channelId, seed = [], maxWords = 16, minWords = 2, random = Math.random,
+}) {
+  const chain = getChain(guildId, channelId);
+  if (!chain?.map2?.size) return '';
+
+  const words = seed
+    .map((word) => String(word || '').toLowerCase())
+    .filter(Boolean);
+  if (!words.length) return '';
+
+  let context = words.slice(-2);
+  if (context.length === 1) context = [BOS, context[0]];
+
+  const produced = [];
+  let guard = 0;
+  while (produced.length < maxWords && guard < maxWords * 6) {
+    guard += 1;
+    const prefix = `${context[context.length - 2]} ${context[context.length - 1]}`;
+    let entries = entriesOf(chain.map2.get(prefix));
+    if (!entries.length) {
+      entries = entriesOf(chain.map1.get(context[context.length - 1]?.toLowerCase()));
+    }
+    if (!entries.length) break;
+
+    const token = weightedPick(entries, random);
+    if (!token || token === EOS || token === BOS) break;
+    produced.push(token);
+    context = [context[context.length - 1], token];
+  }
+
+  if (produced.length < minWords) return '';
+  return finish(produced);
+}
+
 /** Continue a user-supplied phrase using the channel corpus. */
 export function continueText(guildId, channelId, phrase, opts = {}) {
   const words = tokenize(phrase);

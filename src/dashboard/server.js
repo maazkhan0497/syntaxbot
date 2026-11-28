@@ -93,6 +93,7 @@ import {
   settingsPage,
   statsPage,
 } from './views.js';
+import { COMMANDS_JS, commandsPage } from './views-commands.js';
 import {
   boostersPage,
   dataPage,
@@ -373,6 +374,21 @@ export function createApp(client) {
 
   app.get('/healthz', (req, res) => {
     res.json({ ok: true, uptime: Math.round(process.uptime()), bot: client?.user?.tag || null });
+  });
+
+  app.get('/commands.js', (req, res) => {
+    res.type('application/javascript').send(COMMANDS_JS);
+  });
+
+  app.get('/commands', (req, res) => {
+    render(
+      res,
+      commandsPage({
+        ...viewBase(req),
+        commands: registeredCommands,
+        ownerOnly: listOwnerOnlyCommands(),
+      }),
+    );
   });
 
   app.get('/', (req, res) => {

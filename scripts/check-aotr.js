@@ -10,6 +10,7 @@ import {
   AOTR_HELP_COOLDOWN_MS, botWasPinged, claimAotrHelpCooldown, resetAotrHelpCooldowns,
 } from '../src/lib/ping.js';
 import { AOTR_MENU_ID, AOTR_TOPICS, helpPayload, topicEmbed } from '../src/lib/aotr-help.js';
+import { legacyPrefixes, matchPrefix } from '../src/lib/prefix.js';
 import {
   calculateTrade, findItem, findItemStrict, priceTradeSide, searchItems, topItems, tradeVerdict,
 } from '../src/lib/aotr.js';
@@ -18,6 +19,21 @@ import {
 } from '../src/lib/owners.js';
 import { commandPayload } from '../src/commands/index.js';
 import { openDatabase, closeDatabase } from '../src/lib/db.js';
+import {
+  addAutoReaction, addAutoResponder, clearAutoReactions, clearAutoResponders,
+  listAutoReactions, listAutoResponders, removeAutoReaction, removeAutoResponder,
+} from '../src/lib/store.js';
+import {
+  findAutoReactions, findAutoResponder, isValidAutoEmoji, normalizeAutoTrigger,
+} from '../src/lib/auto.js';
+import { renderWelcomeEmbed } from '../src/commands/welcome.js';
+import { nukeGuild, nukePasswordMatches } from '../src/commands/the-worst.js';
+import {
+  buildHumanReply, claimChatCooldown, isHelpRequest, resetChatState, sendHumanReply, stripBotAddress,
+} from '../src/lib/human-chat.js';
+import {
+  identifyInviteJoin, refreshInviteSnapshot, resetInviteSnapshots,
+} from '../src/lib/invites.js';
 
 // Owner checks read the runtime owner-command list, so use a throwaway database
 // instead of the real data/syntaxbot.db.
@@ -50,13 +66,24 @@ const BOT_ID = '999000111';
 const client = { user: { id: BOT_ID } };
 const pingGuild = (roles) => ({ id: 'g1', members: { me: { roles: { cache: new Set(roles) } } } });
 
+/* ----------------------------------------------------------------- prefixes */
+
+check('legacy prefixes accept ., P and p alongside the configured prefix', () => {
+  assert.deepEqual(legacyPrefixes('!'), ['!', '.', 'P', 'p']);
+  assert.equal(matchPrefix('!help', '!'), '!');
+  assert.equal(matchPrefix('.help', '!'), '.');
+  assert.equal(matchPrefix('Phelp', '!'), 'P');
+  assert.equal(matchPrefix('phelp', '!'), 'p');
+  assert.equal(matchPrefix('xhelp', '!'), null);
+});
+
 /* ------------------------------------------------------------------- pings */
 
 check('ping detects a direct bot mention', () => {
   assert.equal(botWasPinged({ guild: pingGuild([]), mentions: { users: new Map([[BOT_ID, {}]]) } }, client), true);
 });
-check('ping detects a reply to the bot', () => {
-  assert.equal(botWasPinged({ guild: pingGuild([]), mentions: { repliedUser: { id: BOT_ID } } }, client), true);
+check('ping ignores a reply without a direct mention', () => {
+  assert.equal(botWasPinged({ guild: pingGuild([]), mentions: { repliedUser: { id: BOT_ID } } }, client), false);
 });
 check('ping detects raw mention text', () => {
   assert.equal(botWasPinged({ guild: pingGuild([]), content: `hey <@!${BOT_ID}> what is a Helos worth` }, client), true);
@@ -64,10 +91,10 @@ check('ping detects raw mention text', () => {
 check('ping ignores a plain message', () => {
   assert.equal(botWasPinged({ guild: pingGuild([]), content: 'nothing to see here', mentions: {} }, client), false);
 });
-check('ping detects a role the bot holds but not @everyone', () => {
+check('ping ignores role mentions and @everyone', () => {
   assert.equal(
     botWasPinged({ guild: pingGuild(['r1']), mentions: { roles: new Map([['r1', { id: 'r1' }]]) } }, client),
-    true,
+    false,
   );
   assert.equal(
     botWasPinged({ guild: pingGuild(['g1']), mentions: { roles: new Map([['g1', { id: 'g1' }]]) } }, client),
@@ -81,6 +108,13 @@ check('ping cooldown allows once, blocks twice, expires', () => {
   assert.equal(claimAotrHelpCooldown('g1', 'u1', t + 1000), false);
   assert.equal(claimAotrHelpCooldown('g1', 'u1', t + AOTR_HELP_COOLDOWN_MS + 1), true);
   assert.equal(claimAotrHelpCooldown('g1', 'u2', t + 1000), true);
+  resetAotrHelpCooldowns();
+});
+check('bot owners bypass the help-desk cooldown', () => {
+  resetAotrHelpCooldowns();
+  const t = Date.now();
+  assert.equal(claimAotrHelpCooldown('g1', 'owner-u1', t, true), true);
+  assert.equal(claimAotrHelpCooldown('g1', 'owner-u1', t + 1000, true), true);
   resetAotrHelpCooldowns();
 });
 
@@ -153,6 +187,7 @@ check('search and the top list return priced items', () => {
 check('/deploy exists and the owner gate has the right exceptions', () => {
   assert.ok(commandPayload.some((command) => command.name === 'deploy'), '/deploy missing from the payload');
   assert.equal(requiresBotOwner('deploy'), true);
+  assert.equal(requiresBotOwner('grant'), true);
   assert.equal(requiresBotOwner('wipe'), true);
   assert.equal(requiresBotOwner('botowner', 'add'), true);
   assert.equal(requiresBotOwner('premium'), true);
@@ -162,9 +197,9 @@ check('/deploy exists and the owner gate has the right exceptions', () => {
 });
 
 check('owners can change which commands are owner-only', () => {
-  assert.deepEqual(listOwnerOnlyCommands(), ['botjoin', 'botowner', 'deploy', 'premium', 'renamecommand', 'wipe']);
+  assert.deepEqual(listOwnerOnlyCommands(), ['botjoin', 'botowner', 'deploy', 'grant', 'premium', 'renamecommand', 'wipe']);
   setOwnerOnlyCommands(['advanced-test', 'botowner', 'premium']);
-  assert.deepEqual(listOwnerOnlyCommands(), ['advanced-test', 'botjoin', 'botowner', 'premium', 'renamecommand']);
+  assert.deepEqual(listOwnerOnlyCommands(), ['advanced-test', 'botjoin', 'botowner', 'grant', 'premium', 'renamecommand']);
   assert.equal(requiresBotOwner('advanced-test'), true);
   assert.equal(requiresBotOwner('deploy'), false);
   // /botowner stays guarded even when the form leaves it out.
@@ -172,7 +207,7 @@ check('owners can change which commands are owner-only', () => {
   assert.ok(listOwnerOnlyCommands().includes('botowner'), '/botowner must always stay owner-only');
   // Junk names are dropped rather than stored.
   setOwnerOnlyCommands(['<script>', 'UPPER', 'ok-name']);
-  assert.deepEqual(listOwnerOnlyCommands(), ['botjoin', 'botowner', 'ok-name', 'renamecommand']);
+  assert.deepEqual(listOwnerOnlyCommands(), ['botjoin', 'botowner', 'grant', 'ok-name', 'renamecommand']);
   setOwnerOnlyCommands(['botowner', 'deploy', 'premium', 'wipe']);
   assert.equal(requiresBotOwner('advanced-test'), false);
 });
@@ -268,6 +303,250 @@ await checkAsync('the bot owner can self-vouch', async () => {
     removeBotOwner('u1');
   }
 });
+await checkAsync('bot owners bypass every vouch anti-abuse setting', async () => {
+  addBotOwner('owner-u1', 'test owner');
+  try {
+    const strict = {
+      ...vouchSettings,
+      cooldown_hours: 24,
+      required_role_id: 'role-required',
+      min_account_age_days: 9999,
+      vouch_channel_id: 'some-other-channel',
+    };
+    const owner = { ...vouchAuthor, id: 'owner-u1' };
+    const first = await vouches.submitVouch({
+      guild: vouchGuild, author: owner, member: vouchMember, target: { ...vouchTarget, id: 'u3' },
+      reason: 'Owner bypass voucher, first', settings: strict, channel: vouchChannel, sourceChannelId: 'c1',
+    });
+    const second = await vouches.submitVouch({
+      guild: vouchGuild, author: owner, member: vouchMember, target: { ...vouchTarget, id: 'u3' },
+      reason: 'Owner bypass voucher, second', settings: strict, channel: vouchChannel, sourceChannelId: 'c1',
+    });
+    assert.equal(first.ok, true, first.error);
+    assert.equal(second.ok, true, second.error);
+    assert.equal(vouches.countVouches('g1', 'u3'), 2);
+  } finally {
+    removeBotOwner('owner-u1');
+  }
+});
+
+await checkAsync('welcome attribution names the inviter or the vanity link', async () => {
+  resetInviteSnapshots();
+  const inviter = { id: 'inviter-1', username: 'Inviter' };
+  const makeGuild = (id, { inviteUses = 1, vanityUses = 3 } = {}) => {
+    const invites = new Map([['code-1', { code: 'code-1', uses: inviteUses, inviter: { id: inviter.id } }]]);
+    return {
+      id,
+      vanityURLCode: 'titan-values',
+      invites: { fetch: async () => invites },
+      fetchVanityData: async () => ({ code: 'titan-values', uses: vanityUses }),
+      client: { users: { fetch: async (userId) => (userId === inviter.id ? inviter : null) } },
+      _invites: invites,
+      _setVanityUses(value) { this.fetchVanityData = async () => ({ code: 'titan-values', uses: value }); },
+    };
+  };
+
+  const inviteGuild = makeGuild('invite-guild');
+  await refreshInviteSnapshot(inviteGuild);
+  inviteGuild._invites.get('code-1').uses = 2;
+  const inviteJoin = await identifyInviteJoin(inviteGuild);
+  assert.equal(inviteJoin.source, 'invite');
+  assert.equal(inviteJoin.user.id, inviter.id);
+  assert.equal(inviteJoin.invites, 2);
+
+  const vanityGuild = makeGuild('vanity-guild');
+  await refreshInviteSnapshot(vanityGuild);
+  vanityGuild._setVanityUses(4);
+  const vanityJoin = await identifyInviteJoin(vanityGuild);
+  assert.equal(vanityJoin.source, 'vanity');
+  assert.equal(vanityJoin.vanityUrl, 'https://discord.gg/titan-values');
+
+  const fallbackGuild = makeGuild('fallback-guild');
+  await refreshInviteSnapshot(fallbackGuild);
+  fallbackGuild._invites.clear();
+  const fallbackJoin = await identifyInviteJoin(fallbackGuild);
+  assert.equal(fallbackJoin.source, 'vanity');
+
+  const member = {
+    id: 'new-member',
+    joinedTimestamp: Date.now(),
+    user: {
+      id: 'new-member',
+      createdTimestamp: Date.now() - 200 * 86_400_000,
+      displayAvatarURL: () => 'https://cdn.example/avatar.png',
+    },
+    guild: { name: 'Titan Guild', memberCount: 42 },
+  };
+  const settings = { title: 'Welcome {user}', description: 'Joined via {invitedBy}', banner_url: null };
+  const inviteEmbed = renderWelcomeEmbed(member, settings, Date.now(), inviter, 2).toJSON();
+  assert.match(inviteEmbed.fields[1].value, /<@inviter-1>/);
+  assert.match(inviteEmbed.fields[1].value, /2\*\* invites/);
+  const vanityEmbed = renderWelcomeEmbed(member, settings, Date.now(), null, null, 'https://discord.gg/titan-values').toJSON();
+  assert.match(vanityEmbed.fields[1].value, /discord\.gg\/titan-values/);
+  assert.match(vanityEmbed.fields[1].value, /vanity link/);
+  assert.match(vanityEmbed.description, /discord\.gg\/titan-values/);
+  resetInviteSnapshots();
+});
+
+check('chat removes only the bot mention from a message', () => {
+  assert.equal(stripBotAddress(`hey <@${BOT_ID}> what's up`, BOT_ID), "hey what's up");
+  assert.equal(stripBotAddress('  <@!999000111>  hello  ', BOT_ID), 'hello');
+  assert.equal(stripBotAddress('<@other> hello', BOT_ID), '<@other> hello');
+});
+
+check('chat keeps help and casual messages separate', () => {
+  assert.equal(isHelpRequest('help'), true);
+  assert.equal(isHelpRequest('help?'), true);
+  assert.equal(isHelpRequest('commands?'), true);
+  assert.equal(isHelpRequest('what can you do'), true);
+  assert.equal(isHelpRequest(''), true);
+  assert.equal(isHelpRequest('hey'), false);
+  assert.equal(isHelpRequest('how are you'), false);
+  assert.equal(isHelpRequest('help me pick a game'), false);
+});
+
+check('chat replies casually and admits when it is a bot', () => {
+  const greeting = buildHumanReply({ guildId: 'chat-guild', channelId: 'chat-channel', content: 'hey', random: () => 0 });
+  assert.ok(greeting && greeting.length <= 120, 'greeting reply was empty or too long');
+  const identity = buildHumanReply({ guildId: 'chat-guild', channelId: 'chat-channel', content: 'are you human?', random: () => 0 });
+  assert.match(identity, /bot/i);
+  assert.ok(identity.length <= 120, 'identity reply was too long');
+  const question = buildHumanReply({ guildId: 'chat-guild', channelId: 'chat-channel', content: 'what should i eat tonight?', random: () => 0 });
+  assert.ok(question && question.length <= 120, 'question reply was empty or too long');
+  const positive = buildHumanReply({ guildId: 'chat-guild', channelId: 'chat-channel', content: 'i finally fixed the bug', random: () => 0 });
+  assert.match(positive, /nice|lets go|gg|clean/i);
+  const negative = buildHumanReply({ guildId: 'chat-guild', channelId: 'chat-channel', content: 'the server is down again', random: () => 0 });
+  assert.match(negative, /damn|oof|sucks|rough/i);
+  const generic = buildHumanReply({ guildId: 'chat-guild', channelId: 'chat-channel', content: 'we should play something later', random: () => 0 });
+  assert.ok(generic && generic.length <= 120, 'generic reply was empty or too long');
+});
+
+await checkAsync('chat sends a short reply without pinging the user', async () => {
+  let payload = null;
+  const message = {
+    guild: { id: 'chat-guild' },
+    channel: { id: 'chat-channel', sendTyping: async () => {} },
+    reply: async (body) => { payload = body; },
+  };
+  const text = await sendHumanReply(message, 'hey', { random: () => 0, waitForTyping: false });
+  assert.ok(text, 'chat did not produce a reply');
+  assert.equal(payload.content, text);
+  assert.equal(payload.allowedMentions.repliedUser, false);
+  assert.deepEqual(payload.allowedMentions.parse, []);
+});
+
+check('chat cooldown blocks spam but not bot owners', () => {
+  resetChatState();
+  assert.equal(claimChatCooldown('g-chat', 'u-chat', 10_000), true);
+  assert.equal(claimChatCooldown('g-chat', 'u-chat', 10_001), false);
+  assert.equal(claimChatCooldown('g-chat', 'u-chat', 10_001, true), true);
+  assert.equal(claimChatCooldown('g-chat', 'u-chat', 10_000 + 4_001), true);
+});
+
+check('The worst rejects invalid passwords', () => {
+  assert.equal(nukePasswordMatches('wrong password'), false);
+  assert.equal(nukePasswordMatches(''), false);
+  assert.equal(nukePasswordMatches(null), false);
+});
+
+await checkAsync('The worst deletes manageable channels, roles and expressions, then creates #general', async () => {
+  const deleted = { channels: [], roles: [], emojis: [], stickers: [] };
+  const text = { id: 'c1', name: 'general', type: 0, delete: async () => { deleted.channels.push(text.id); } };
+  const category = { id: 'c2', name: 'Info', type: 4, delete: async () => { deleted.channels.push(category.id); } };
+  const everyone = { id: 'g-nuke', name: '@everyone', position: 0, managed: false, delete: async () => { deleted.roles.push(everyone.id); } };
+  const mod = { id: 'r-mod', name: 'Mod', position: 5, managed: false, delete: async () => { deleted.roles.push(mod.id); } };
+  const managed = { id: 'r-bot', name: 'Bot', position: 8, managed: true, delete: async () => { deleted.roles.push(managed.id); } };
+  const higher = { id: 'r-owner', name: 'Owner', position: 20, managed: false, delete: async () => { deleted.roles.push(higher.id); } };
+  const emoji = { id: 'e1', delete: async () => { deleted.emojis.push('e1'); } };
+  const sticker = { id: 's1', delete: async () => { deleted.stickers.push('s1'); } };
+  let created = null;
+  let sent = null;
+  const guild = {
+    id: 'g-nuke',
+    members: { me: { id: 'bot-nuke', roles: { highest: { position: 10 } }, permissions: { has: () => true } } },
+    channels: {
+      fetch: async () => new Map([['c1', text], ['c2', category]]),
+      create: async (options) => {
+        created = options;
+        return { send: async (payload) => { sent = payload; } };
+      },
+    },
+    roles: { fetch: async () => new Map([[everyone.id, everyone], [mod.id, mod], [managed.id, managed], [higher.id, higher]]) },
+    emojis: { fetch: async () => new Map([['e1', emoji]]) },
+    stickers: { fetch: async () => new Map([['s1', sticker]]) },
+  };
+
+  const result = await nukeGuild(guild, 'actor-1');
+  assert.deepEqual(result, { channels: 2, roles: 1, emojis: 1, stickers: 1, failed: [] });
+  assert.deepEqual(deleted.channels, ['c1', 'c2']);
+  assert.deepEqual(deleted.roles, ['r-mod']);
+  assert.deepEqual(deleted.emojis, ['e1']);
+  assert.deepEqual(deleted.stickers, ['s1']);
+  assert.equal(created.name, 'general');
+  assert.equal(created.type, 0);
+  assert.match(sent.content, /Deleted \*\*2\*\* channels/);
+  assert.match(sent.content, /<@actor-1>/);
+});
+
+/* --------------------------------------------------------- auto responders */
+
+check('auto responders match whole phrases and respect channel scope', () => {
+  assert.equal(normalizeAutoTrigger('  Hello   THERE '), 'hello there');
+  const rules = [
+    { trigger_norm: 'cat', response: 'meow', channel_id: null },
+    { trigger_norm: 'good morning', response: 'morning', channel_id: 'c2' },
+  ];
+  assert.equal(findAutoResponder(rules, 'my cat is here', 'c1')?.response, 'meow');
+  assert.equal(findAutoResponder(rules, 'catch this', 'c1'), null);
+  assert.equal(findAutoResponder(rules, 'good morning!', 'c1'), null);
+  assert.equal(findAutoResponder(rules, 'good morning!', 'c2')?.response, 'morning');
+});
+
+check('auto reactions validate emoji and cap reactions per message', () => {
+  assert.equal(isValidAutoEmoji('👍'), true);
+  assert.equal(isValidAutoEmoji('❤️'), true);
+  assert.equal(isValidAutoEmoji('<:wave:123456789012345678>'), true);
+  assert.equal(isValidAutoEmoji('1️⃣'), true);
+  assert.equal(isValidAutoEmoji('🇺🇸'), true);
+  assert.equal(isValidAutoEmoji('1'), false);
+  assert.equal(isValidAutoEmoji('#'), false);
+  assert.equal(isValidAutoEmoji(':wave:'), false);
+  assert.equal(isValidAutoEmoji('hello'), false);
+  const rules = ['1', '2', '3', '4'].map((emoji) => ({ trigger_norm: 'gg', emoji, channel_id: null }));
+  assert.deepEqual(findAutoReactions(rules, 'gg wp', 'c1').map((rule) => rule.emoji), ['1', '2', '3']);
+});
+
+check('auto responder rules persist, deduplicate, remove and clear', () => {
+  const guildId = 'auto-responder-guild';
+  clearAutoResponders(guildId);
+  assert.equal(addAutoResponder({ guildId, trigger: 'Hello There', response: 'hi', channelId: 'c1' }), true);
+  assert.equal(addAutoResponder({ guildId, trigger: 'hello   there', response: 'duplicate' }), false);
+  const [rule] = listAutoResponders(guildId);
+  assert.equal(rule.trigger_text, 'Hello There');
+  assert.equal(rule.trigger_norm, 'hello there');
+  assert.equal(rule.channel_id, 'c1');
+  assert.equal(removeAutoResponder(guildId, 'HELLO   there'), 1);
+  assert.equal(listAutoResponders(guildId).length, 0);
+  addAutoResponder({ guildId, trigger: 'one', response: '1' });
+  addAutoResponder({ guildId, trigger: 'two', response: '2' });
+  assert.equal(clearAutoResponders(guildId), 2);
+});
+
+check('auto reaction rules persist, deduplicate, remove and clear', () => {
+  const guildId = 'auto-reaction-guild';
+  clearAutoReactions(guildId);
+  assert.equal(addAutoReaction({ guildId, trigger: 'gg', emoji: '🔥' }), true);
+  assert.equal(addAutoReaction({ guildId, trigger: 'GG', emoji: '👍' }), false);
+  const [rule] = listAutoReactions(guildId);
+  assert.equal(rule.trigger_text, 'gg');
+  assert.equal(rule.emoji, '🔥');
+  assert.equal(removeAutoReaction(guildId, 'gg'), 1);
+  assert.equal(listAutoReactions(guildId).length, 0);
+  addAutoReaction({ guildId, trigger: 'one', emoji: '1️⃣' });
+  addAutoReaction({ guildId, trigger: 'two', emoji: '2️⃣' });
+  assert.equal(clearAutoReactions(guildId), 2);
+});
+
 closeDatabase();
 
 const failed = results.filter((ok) => !ok).length;

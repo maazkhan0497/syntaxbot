@@ -412,6 +412,21 @@ await check('data wipes a member and all images', async () => {
 
 /* ------------------------------------------------------------------- admin */
 
+await check('command catalogue lists every registered command with copy controls', async () => {
+  const { status, html } = await get('/commands');
+  assert.equal(status, 200);
+  assert.ok(html.includes('All commands'), 'command catalogue heading missing');
+  const registry = await import('../src/commands/index.js');
+  for (const command of registry.commandPayload) {
+    assert.ok(html.includes(`/${command.name}`), `command /${command.name} missing from the catalogue`);
+  }
+  assert.ok(html.includes('data-copy="/help"'), 'copy control missing');
+  assert.ok(html.includes('src="/commands.js"'), 'catalogue script missing');
+  const script = await get('/commands.js');
+  assert.equal(script.status, 200);
+  assert.ok(script.html.includes('navigator.clipboard'), 'copy script missing clipboard support');
+});
+
 await check('owner panel shows bot status and the owner-only command list', async () => {
   const { status, html } = await get('/admin');
   assert.equal(status, 200);
@@ -429,7 +444,7 @@ await check('owner-only command list is saved and enforced', async () => {
   const response = await post('/admin/commands', { commands: ['botowner', 'deploy', 'help'] });
   assert.equal(response.status, 302);
   assert.equal(response.location, '/admin');
-  assert.deepEqual(owners.listOwnerOnlyCommands(), ['botjoin', 'botowner', 'deploy', 'help', 'renamecommand']);
+  assert.deepEqual(owners.listOwnerOnlyCommands(), ['botjoin', 'botowner', 'deploy', 'grant', 'help', 'renamecommand']);
   assert.equal(owners.requiresBotOwner('help'), true);
   assert.equal(owners.requiresBotOwner('wipe'), false);
   assert.equal(owners.requiresBotOwner('premium', 'redeem'), false);
@@ -440,7 +455,7 @@ await check('owner-only command list is saved and enforced', async () => {
 
   // Unknown names are ignored instead of stored.
   await post('/admin/commands', { commands: ['not-a-command', 'help'] });
-  assert.deepEqual(owners.listOwnerOnlyCommands(), ['botjoin', 'botowner', 'help', 'renamecommand']);
+  assert.deepEqual(owners.listOwnerOnlyCommands(), ['botjoin', 'botowner', 'grant', 'help', 'renamecommand']);
 
   await post('/admin/commands', { commands: ['botowner', 'deploy', 'premium', 'wipe'] });
   assert.equal(owners.requiresBotOwner('help'), false);
