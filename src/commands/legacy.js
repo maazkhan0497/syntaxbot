@@ -3,8 +3,8 @@
  * for servers that still type instead of using the slash menu.
  *
  * Supported: gen/generate, write, bruh, impact, jacque, help, info, promote,
- * vouch. Any guild prefix works, plus the word P, so `Ppromote` and `!promote`
- * both reach the staff promotion flow.
+ * vouch, aotr. Any guild prefix works, plus the word P, so `Ppromote` and
+ * `!promote` both reach the staff promotion flow.
  */
 import { AttachmentBuilder, PermissionsBitField } from 'discord.js';
 import { getGuildSettings, effectiveChannelConfig, corpusStats } from '../lib/store.js';
@@ -18,6 +18,7 @@ import { config } from '../lib/config.js';
 import { logger } from '../lib/logger.js';
 import { getStaffSettings, listStaffRanks, previousRanksFor, promoteMember, roleAssignError } from '../lib/staff.js';
 import { getVouchSettings, submitVouch } from '../lib/vouches.js';
+import { helpPayload } from '../lib/aotr-help.js';
 
 const log = logger.child('legacy');
 
@@ -32,6 +33,7 @@ function helpText(prefix) {
     `\`${prefix}info\` — server statistics`,
     `\`${prefix}promote @member @rank | reason\` — promote staff`,
     `\`${prefix}vouch @member | reason\` — vouch for a member`,
+    `\`${prefix}aotr\` — Attack on Titan: Revolution help desk`,
     '',
     'All features are also available as slash commands — see `/help`.',
   ].join('\n');
@@ -45,7 +47,7 @@ export async function handleLegacyCommand(message, prefix) {
   const [rawCommand, ...rest] = content.split(/\s+/);
   const command = rawCommand.toLowerCase();
   const args = rest.join(' ');
-  const supported = ['gen', 'generate', 'write', 'bruh', 'impact', 'jacque', 'help', 'info', 'promote', 'vouch'];
+  const supported = ['gen', 'generate', 'write', 'bruh', 'impact', 'jacque', 'help', 'info', 'promote', 'vouch', 'aotr'];
   if (!supported.includes(command)) return false;
 
   const guildId = message.guild.id;
@@ -54,6 +56,11 @@ export async function handleLegacyCommand(message, prefix) {
 
   if (command === 'help') {
     await message.reply(helpText(prefix));
+    return true;
+  }
+
+  if (command === 'aotr') {
+    await message.reply(helpPayload());
     return true;
   }
 
