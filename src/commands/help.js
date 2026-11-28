@@ -70,6 +70,23 @@ const COMMANDS = {
     ['/xp icon set/preview', 'choose or preview a custom XP icon'],
     ['/xp reward set/remove', 'configure level role rewards'],
   ],
+  aotr: [
+    ['/aotr value <item>', 'Attack on Titan: Revolution price check (families, perks, artifacts, serums, cosmetics)'],
+    ['/aotr trade <offer> <want>', 'trade calculator with a win / fair / loss verdict'],
+    ['/aotr top / search', 'most valuable items or search the item database'],
+    ['/aotr guide <topic>', 'families, perks, artifacts, serums, raids, waves, prestige and more'],
+    ['@mention the bot', 'opens the AOTR help desk menu'],
+  ],
+  staff: [
+    ['/promote', 'promote a staff member and post the announcement'],
+    ['/staff', 'staff ranks, announcement template and previous-rank settings'],
+    ['/staffquota', 'weekly and monthly activity quota progress'],
+    ['/vouch', 'vouch for a member'],
+    ['/vouches', 'vouch reputation and leaderboard'],
+    ['/vouchconfig', 'vouch channel and rules'],
+    ['/vouchremove', 'remove a vouch (staff)'],
+    ['/botowner', 'manage bot owners (bot owner only)'],
+  ],
   info: [
     ['/help', 'this list'],
     ['/information', 'server statistics'],
