@@ -681,7 +681,6 @@ collection.
 ```
 db/schema.sql              SQLite schema
 src/index.js               gateway client, events, startup, command registration
-db/schema.sql              SQLite schema
 src/lib/                   config, db, store, markov, learning, generator, autogen, filters,
                            premium, i18n, permissions, media, cooldown, logger,
                            staff (ranks, quotas, promotion), vouches, owners, ping,
