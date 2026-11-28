@@ -373,6 +373,12 @@ await check('vouches removes one from the dashboard feed', async () => {
   assert.equal(vouches.countVouches(GUILD_ID, '400000000000000003'), 0);
   const feed = await get(`/dashboard/${GUILD_ID}/vouches`);
   assert.ok(feed.html.includes('removed'), 'removed vouch missing from the audit feed');
+  // Vouches store milliseconds and the view formats seconds; a mismatch shows
+  // dates tens of thousands of years in the future.
+  assert.ok(
+    feed.html.includes(String(new Date().getFullYear())),
+    'the vouch feed did not render a current date',
+  );
 });
 
 /* ---------------------------------------------------------------- boosters */
