@@ -123,9 +123,11 @@ async function runDailyEvents() {
     if (!guildRow.event_types?.includes?.('daily')) continue;
     const key = `autogen:daily:${guildRow.guild_id}`;
     if (getMeta(key) === today) continue;
-    setMeta(key, today);
+    // Resolve the guild before recording the day: a guild that is not in the
+    // cache yet must still get its daily post once it is available.
     const guild = clientRef?.guilds?.cache?.get(guildRow.guild_id);
     if (!guild) continue;
+    setMeta(key, today);
     await triggerEvent(guild, 'daily').catch((error) => log.error('daily event failed', error));
   }
 }
