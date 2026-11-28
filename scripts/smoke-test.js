@@ -462,6 +462,43 @@ async function main() {
       assert.ok(names.includes(name), `missing command ${name}`);
     }
   });
+  check('every slash command has a clean, unique payload', () => {
+    const seen = new Set();
+    for (const payload of commandModule.commandPayload) {
+      assert.match(payload.name, /^[a-z0-9_-]{1,32}$/, `bad command name ${payload.name}`);
+      assert.ok(typeof payload.description === 'string' && payload.description.trim(), `${payload.name} has no description`);
+      assert.ok(payload.description.length <= 100, `${payload.name} description is too long`);
+      assert.ok(!seen.has(payload.name), `duplicate command ${payload.name}`);
+      seen.add(payload.name);
+      const optionNames = new Set();
+      for (const option of payload.options || []) {
+        assert.ok(option.name && /^[a-z0-9_-]{1,32}$/.test(option.name), `${payload.name} has a malformed option`);
+        assert.ok(typeof option.description === 'string' && option.description.trim(), `${payload.name}.${option.name} has no description`);
+        assert.ok(option.description.length <= 100, `${payload.name}.${option.name} description is too long`);
+        assert.ok(!optionNames.has(option.name), `${payload.name} repeats option ${option.name}`);
+        optionNames.add(option.name);
+        for (const child of option.options || []) {
+          assert.ok(
+            child.name && typeof child.description === 'string' && child.description.trim(),
+            `${payload.name}.${option.name}.${child.name} is incomplete`,
+          );
+        }
+      }
+    }
+    assert.equal(seen.size, commandModule.commands.size, 'payload and registry counts differ');
+  });
+
+  const ownersLib = await import('../src/lib/owners.js');
+  check('every command module is executable and the owner gate matches the panel list', () => {
+    const guarded = new Set(ownersLib.listOwnerOnlyCommands());
+    for (const [name, module] of commandModule.commands) {
+      assert.equal(typeof module.execute, 'function', `${name} has no execute function`);
+      assert.equal(ownersLib.requiresBotOwner(name), guarded.has(name), `${name} owner gate drifted from the saved list`);
+    }
+    assert.ok(guarded.has('botowner'), '/botowner must always be owner-only');
+    assert.equal(ownersLib.requiresBotOwner('premium', 'redeem'), false, '/premium redeem must stay open to managers');
+  });
+
   check('leaderboard test can post publicly or privately', () => {
     const command = commandModule.commandPayload.find((entry) => entry.name === 'leaderboard');
     const test = command.options.find((entry) => entry.name === 'test');
@@ -507,8 +544,10 @@ async function main() {
         getSubcommandGroup: () => null,
         getString: (name) => strings[name] ?? null,
         getInteger: (name) => numbers[name] ?? null,
+        getNumber: (name) => numbers[name] ?? null,
         getBoolean: (name) => booleans[name] ?? null,
         getChannel: (name) => channels[name] ?? null,
+        getRole: (name) => null,
         getUser: (name) => users[name] ?? null,
         getAttachment: (name) => attachments[name] ?? null,
       },
@@ -553,6 +592,13 @@ async function main() {
     ['bruh', {}],
     ['language', { strings: { language: 'ru' } }],
     ['togglementions', { booleans: { enabled: true } }],
+    ['messages', {}],
+    ['level', {}],
+    ['xpinfo', {}],
+    ['levelrewards', {}],
+    ['xpboost', {}],
+    ['modstats', { subcommand: 'view' }],
+    ['botowner', { subcommand: 'list' }],
   ];
 
   for (const [name, options] of commandTests) {
