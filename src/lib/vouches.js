@@ -3,8 +3,9 @@
  * reputation. Modelled on the behaviour of dedicated vouch bots:
  *
  * - `/vouch @user <reason>` submits a vouch into one configured channel.
- * - Anti-abuse: per-author cooldown, optional required role, optional minimum
- *   Discord account age, and self-vouches blocked by default.
+ * - Anti-abuse: one vouch per person, per-author cooldown, optional required
+ *   role, optional minimum Discord account age, and self-vouches blocked by
+ *   default.
  * - Every vouch is stored with its message id so staff can remove it later;
  *   removed vouches stop counting but stay in the audit trail.
  * - `/vouches` shows a profile (received/given + recent vouches) and the
@@ -94,6 +95,13 @@ export function lastVouchBy(guildId, authorId) {
     ORDER BY created_at DESC LIMIT 1`).get(guildId, authorId) || null;
 }
 
+/** True when this author already has a live vouch for this member. */
+export function hasVouched(guildId, authorId, targetId) {
+  return Boolean(getDb().prepare(`SELECT 1 AS ok FROM vouches
+    WHERE guild_id=? AND author_id=? AND target_id=? AND removed_at IS NULL LIMIT 1`)
+    .get(guildId, authorId, targetId));
+}
+
 export function getVouch(guildId, vouchId) {
   return getDb().prepare('SELECT * FROM vouches WHERE guild_id=? AND id=?').get(guildId, vouchId) || null;
 }
@@ -165,6 +173,9 @@ export async function submitVouch({
   if (text.length > 300) return { ok: false, error: 'Keep the vouch reason under 300 characters.' };
   if (target.bot) return { ok: false, error: 'Bots cannot collect vouches.' };
   if (target.id === author.id && !config.allow_self) return { ok: false, error: 'You cannot vouch for yourself.' };
+  if (hasVouched(guild.id, author.id, target.id)) {
+    return { ok: false, error: `You have already vouched for <@${target.id}>. Each member collects one vouch per person.` };
+  }
   if (config.vouch_channel_id && sourceChannelId && sourceChannelId !== config.vouch_channel_id) {
     return { ok: false, error: `Vouches are only accepted in <#${config.vouch_channel_id}>.` };
   }
