@@ -326,6 +326,8 @@ npm start                   # bot + dashboard
 | `npm run smoke` | self test with no Discord token needed |
 | `npm run check` | Parse every source file |
 | `npm run check:aotr` | Check the AOTR help desk, pricing, owner gate and vouch rules |
+| `npm run check:dashboard` | Exercise every dashboard route and form against a live server |
+| `npm run check:commands` | Run every slash command against a mocked interaction and assert it responds |
 
 Fonts are optional: without them the renderer falls back to system fonts. If the download is blocked,
 copy any `.ttf` files named `Anton-Regular.ttf`, `Lato-Regular.ttf`, `Lato-Bold.ttf` into
@@ -461,8 +463,16 @@ normal public bot.
 | `/dashboard/:id/automation` | Automation switches, timer, event triggers, active channels |
 | `/dashboard/:id/filters` | Add/remove word filters |
 | `/dashboard/:id/stats` | Daily learned/generated/command counters and a table |
+| `/dashboard/:id/welcome` | Join embed: channel, title, message, banner and live preview |
+| `/dashboard/:id/leveling` | XP rate, cooldown, daily bonus, icon, boosts, level roles, member XP |
+| `/dashboard/:id/leaderboards` | Automatic weekly/monthly boards, time zone and reset rules |
+| `/dashboard/:id/staff` | Announcement template, rank ladder, quotas and promotion log |
+| `/dashboard/:id/vouches` | Vouch rules, embed colour, leaderboard and moderation |
+| `/dashboard/:id/moderation` | Moderation totals and the recent action feed |
+| `/dashboard/:id/boosters` | Personal booster-role switch, colour and tracked roles |
+| `/dashboard/:id/data` | Delete a channel's corpus, one member's messages, images or everything |
 | `/dashboard/:id/premium` | Plan comparison and key activation |
-| `/admin` | Operator-only: mint premium keys, instance totals |
+| `/admin` | Owner panel: bot health, instance totals, bot owners, premium keys and which commands stay owner-only |
 | `/healthz` | JSON health probe for uptime monitors |
 
 Security notes: session cookies are `HttpOnly`, `SameSite=Lax` and `Secure` on https; every POST form
@@ -484,7 +494,9 @@ dashboard.
 npm run premium-key -- --days 30 --note "community event"
 ```
 
-Operators listed in `ADMIN_USER_IDS` can also mint keys in the dashboard at `/admin`.
+Bot owners can also mint keys in the owner panel at `/admin`, together with bot health, the owner
+list and the owner-only command configuration. Accounts in `ADMIN_USER_IDS` keep access to the same
+panel for backwards compatibility.
 
 | Feature | Free | Premium |
 | --- | --- | --- |
@@ -703,7 +715,7 @@ data/                      SQLite database (created at runtime, gitignored)
 
 ```bash
 npm run check        # parse all files
-npm run smoke        # 75 checks: schema, learning, generation, filters, premium, all renderers, command
+npm run smoke        # 84 checks: schema, learning, generation, filters, premium, all renderers, command
                      # bodies, command registry, dashboard routes
 npm run check:aotr   # ping trigger, cooldown, 13 AOTR guide embeds, /aotr payload, strict item
                      # matching, trade calculator, /deploy + owner gate, vouch rules on an in-memory DB
