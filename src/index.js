@@ -14,7 +14,7 @@ import { handleLegacyCommand } from './commands/legacy.js';
 import { matchPrefix } from './lib/prefix.js';
 import { helpPayload, handleAotrComponent } from './lib/aotr-help.js';
 import { botWasPinged, claimAotrHelpCooldown } from './lib/ping.js';
-import { OWNER_ONLY_COMMANDS, isBotOwner } from './lib/owners.js';
+import { requiresBotOwner, isBotOwner } from './lib/owners.js';
 import { cleanupBoosterRole } from './commands/booster.js';
 import { renderWelcomeEmbed } from './commands/welcome.js';
 import { identifyInviter, noteInviteCreated, noteInviteDeleted, refreshInviteSnapshot } from './lib/invites.js';
@@ -37,13 +37,12 @@ async function registerCommands(client) {
     return;
   }
   try {
-    if (config.devGuildId) {
-      const guild = await client.guilds.fetch(config.devGuildId);
-      await guild.commands.set(commandPayload);
-      log.info(`registered ${commandPayload.length} commands in dev guild ${guild.name}`);
-    } else if (isPrivateMode()) {
-      // Private mode: guild-scoped commands only. Clear any global commands left
-      // over from a public run so they never show up in other servers.
+    if (isPrivateMode()) {
+      // Private mode wins over DISCORD_DEV_GUILD_ID. The dev guild is often not
+      // on the allowlist, and registering only there would leave the real
+      // servers with no commands at all (deploy.js already behaves this way).
+      // Clear any global commands left over from a public run so they never
+      // show up in other servers.
       await client.application.commands.set([]).catch((error) => log.warn('could not clear global commands', error.message));
       for (const guildId of config.allowedGuildIds) {
         const guild = await client.guilds.fetch(guildId).catch(() => null);
@@ -54,6 +53,10 @@ async function registerCommands(client) {
         await guild.commands.set(commandPayload);
         log.info(`registered ${commandPayload.length} commands in ${guild.name} (${guild.id})`);
       }
+    } else if (config.devGuildId) {
+      const guild = await client.guilds.fetch(config.devGuildId);
+      await guild.commands.set(commandPayload);
+      log.info(`registered ${commandPayload.length} commands in dev guild ${guild.name}`);
     } else {
       await client.application.commands.set(commandPayload);
       log.info(`registered ${commandPayload.length} global commands`);
@@ -198,7 +201,10 @@ async function main() {
     }
     const command = commands.get(interaction.commandName);
     if (!command) return;
-    if (OWNER_ONLY_COMMANDS.has(interaction.commandName) && !isBotOwner(interaction.user.id)) {
+    const subcommand = interaction.commandName === 'premium'
+      ? interaction.options.getSubcommand(false)
+      : null;
+    if (requiresBotOwner(interaction.commandName, subcommand) && !isBotOwner(interaction.user.id)) {
       await respond(interaction, {
         content: 'This command is restricted to the bot owner.',
         ephemeral: true,
