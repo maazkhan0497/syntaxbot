@@ -72,15 +72,44 @@ export function listStaffRanks(guildId) {
 }
 
 export function setStaffRank(guildId, {
-  roleId, label = '', position = 0, weeklyQuota = 0, monthlyQuota = 0, metric = 'messages',
+  roleId, label = '', position = 0, weeklyQuota = 0, monthlyQuota = 0,
+  monthlyTicketQuota = 0, metric = 'messages',
 }) {
-  getDb().prepare(`INSERT INTO staff_ranks (guild_id, role_id, label, position, weekly_quota, monthly_quota, quota_metric)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+  getDb().prepare(`INSERT INTO staff_ranks
+    (guild_id, role_id, label, position, weekly_quota, monthly_quota, monthly_ticket_quota, quota_metric)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(guild_id, role_id) DO UPDATE SET
       label=excluded.label, position=excluded.position,
-      weekly_quota=excluded.weekly_quota, monthly_quota=excluded.monthly_quota, quota_metric=excluded.quota_metric`)
-    .run(guildId, roleId, label, position, weeklyQuota, monthlyQuota, metric);
+      weekly_quota=excluded.weekly_quota, monthly_quota=excluded.monthly_quota,
+      monthly_ticket_quota=excluded.monthly_ticket_quota, quota_metric=excluded.quota_metric`)
+    .run(guildId, roleId, label, position, weeklyQuota, monthlyQuota, monthlyTicketQuota, metric);
   return listStaffRanks(guildId);
+}
+
+/* ------------------------------------------------------- Support tickets */
+
+/** Add (or subtract, with a negative amount) tickets a member handled on a day. */
+export function logStaffTickets({ guildId, userId, amount, updatedBy = null, now = Date.now() }) {
+  const day = new Date(now).toISOString().slice(0, 10);
+  const db = getDb();
+  db.prepare(`INSERT INTO staff_tickets (guild_id, user_id, day, count, updated_by, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(guild_id, user_id, day) DO UPDATE SET
+      count=MAX(0, count + excluded.count), updated_by=excluded.updated_by, updated_at=excluded.updated_at`)
+    .run(guildId, userId, day, Math.trunc(amount), updatedBy, Math.floor(now / 1000));
+  return db.prepare('SELECT count FROM staff_tickets WHERE guild_id=? AND user_id=? AND day=?').get(guildId, userId, day)?.count || 0;
+}
+
+/** Tickets handled per member in a day range: Map<userId, count>. */
+export function staffTicketActivity(guildId, startDay, endDay) {
+  const rows = getDb().prepare(`SELECT user_id, SUM(count) AS total FROM staff_tickets
+    WHERE guild_id=? AND day>=? AND day<=? GROUP BY user_id`).all(guildId, startDay, endDay);
+  return new Map(rows.map((row) => [row.user_id, Number(row.total) || 0]));
+}
+
+export function staffTicketTotal(guildId, userId, startDay, endDay) {
+  return getDb().prepare(`SELECT COALESCE(SUM(count), 0) AS total FROM staff_tickets
+    WHERE guild_id=? AND user_id=? AND day>=? AND day<=?`).get(guildId, userId, startDay, endDay).total || 0;
 }
 
 export function removeStaffRank(guildId, roleId) {

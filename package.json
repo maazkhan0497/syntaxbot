@@ -17,6 +17,8 @@
     "smoke": "node scripts/smoke-test.js",
     "check": "node scripts/check-syntax.js",
     "check:aotr": "node scripts/check-aotr.js",
+    "check:values": "node scripts/check-values.js",
+    "check:upgrade": "node scripts/check-owner-upgrade.js",
     "check:dashboard": "node scripts/check-dashboard.js",
     "check:commands": "node scripts/check-commands.js",
     "generate:xp-icons": "node scripts/generate-xp-icons.js",

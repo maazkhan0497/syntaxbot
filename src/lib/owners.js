@@ -11,7 +11,8 @@ import { config } from './config.js';
 import { getDb } from './db.js';
 
 const OWNER_ONLY_KEY = 'owner_only_commands';
-const SELF_GUARDED = 'botowner';
+// These stay owner-only even if an owner edits the configurable list.
+const SELF_GUARDED = ['botowner', 'botjoin', 'renamecommand'];
 
 /** Commands that are owner-only until an owner changes the list. */
 export const DEFAULT_OWNER_ONLY_COMMANDS = Object.freeze(['botowner', 'deploy', 'premium', 'wipe']);
@@ -22,7 +23,7 @@ function cleanNames(values) {
   const list = (Array.isArray(values) ? values : [])
     .map((value) => String(value || '').trim())
     .filter((value) => NAME_PATTERN.test(value));
-  return [...new Set([SELF_GUARDED, ...list])].sort();
+  return [...new Set([...SELF_GUARDED, ...list])].sort();
 }
 
 /** Every command that currently requires a bot owner. */

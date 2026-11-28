@@ -2,22 +2,26 @@
  * SyntaxBot entrypoint: Discord client + optional web dashboard.
  */
 import { Client, Events, GatewayIntentBits, Partials, ActivityType, PermissionsBitField } from 'discord.js';
-import { config, assertConfig, dashboardConfigIssues, isAllowedGuild, isPrivateMode } from './lib/config.js';
+import { config, assertConfig, dashboardConfigIssues, isPrivateMode } from './lib/config.js';
 import { logger } from './lib/logger.js';
 import { openDatabase, closeDatabase } from './lib/db.js';
 import { getGuildSettings, listGuilds, bumpStat, recordMessageCount, getMessageCounts, getWelcomeSettings } from './lib/store.js';
 import { learnMessage } from './lib/learning.js';
 import { noteMessage, startScheduler, stopScheduler, triggerEvent } from './lib/autogen.js';
 import { startLeaderboardScheduler, stopLeaderboardScheduler } from './lib/leaderboards.js';
-import { commands, commandPayload } from './commands/index.js';
+import { getCommand, commandPayload, refreshCommandPayload } from './commands/index.js';
 import { handleLegacyCommand } from './commands/legacy.js';
 import { matchPrefix } from './lib/prefix.js';
 import { helpPayload, handleAotrComponent } from './lib/aotr-help.js';
+import { handleValueComponent } from './lib/aotr-values-ui.js';
+import { tradingAnswer } from './lib/aotr-answers.js';
 import { botWasPinged, claimAotrHelpCooldown } from './lib/ping.js';
 import { requiresBotOwner, isBotOwner } from './lib/owners.js';
 import { cleanupBoosterRole } from './commands/booster.js';
 import { renderWelcomeEmbed } from './commands/welcome.js';
-import { identifyInviter, noteInviteCreated, noteInviteDeleted, refreshInviteSnapshot } from './lib/invites.js';
+import { identifyInviteJoin, noteInviteCreated, noteInviteDeleted, refreshInviteSnapshot } from './lib/invites.js';
+import { applyCommandRenames, canonicalCommandName } from './lib/command-names.js';
+import { allowedGuildIds, isGuildAllowed } from './lib/guild-access.js';
 import { awardMessageXP, rewardsBetweenLevels } from './lib/xp.js';
 import { langOf, respond } from './commands/util.js';
 
@@ -44,7 +48,7 @@ async function registerCommands(client) {
       // Clear any global commands left over from a public run so they never
       // show up in other servers.
       await client.application.commands.set([]).catch((error) => log.warn('could not clear global commands', error.message));
-      for (const guildId of config.allowedGuildIds) {
+      for (const guildId of allowedGuildIds()) {
         const guild = await client.guilds.fetch(guildId).catch(() => null);
         if (!guild) {
           log.warn(`cannot register commands: the bot is not a member of guild ${guildId}`);
@@ -69,6 +73,9 @@ async function registerCommands(client) {
 async function main() {
   assertConfig({ requireToken: true });
   openDatabase();
+  // Owner renames live in the database, so the payload is rebuilt once it is open.
+  applyCommandRenames();
+  refreshCommandPayload();
 
   const client = new Client({
     intents: [
@@ -90,12 +97,11 @@ async function main() {
 
     if (isPrivateMode()) log.info(`private mode: only guilds ${config.allowedGuildIds.join(', ')} are served`);
     for (const guild of ready.guilds.cache.values()) {
-      if (!isAllowedGuild(guild.id)) {
-        log.warn(`leaving guild ${guild.name} (${guild.id}) — not listed in ALLOWED_GUILD_IDS`);
-        guild.leave().catch((error) => log.error(`could not leave guild ${guild.id}`, error));
+      getGuildSettings(guild.id); // ensure a settings row exists for the dashboard
+      if (!isGuildAllowed(guild.id)) {
+        log.warn(`guild ${guild.name} (${guild.id}) is not approved yet — run /botjoin server_id:${guild.id} to serve it`);
         continue;
       }
-      getGuildSettings(guild.id); // ensure a settings row exists for the dashboard
       await refreshInviteSnapshot(guild);
     }
     startScheduler(ready);
@@ -120,7 +126,7 @@ async function main() {
 
   client.on(Events.MessageCreate, async (message) => {
     if (!message.guild || message.author.bot || message.system) return;
-    if (!isAllowedGuild(message.guild.id)) return;
+    if (!isGuildAllowed(message.guild.id)) return;
     try {
       recordMessageCount(message.guild.id, message.author.id, message.createdTimestamp);
       if (/^g\.m(?:\s|$)/i.test(message.content.trim())) {
@@ -137,6 +143,15 @@ async function main() {
       }
       if (botWasPinged(message, client)) {
         if (!claimAotrHelpCooldown(message.guild.id, message.author.id)) return;
+        // A value question gets one short, casual answer; anything else opens
+        // the full help menu. Both come from the same PDF-derived database.
+        const answer = tradingAnswer(message.content);
+        if (answer) {
+          await message.reply({ content: answer, allowedMentions: { parse: [] } }).catch((error) => {
+            log.error(`could not answer ${message.author.tag}'s value question`, error);
+          });
+          return;
+        }
         log.info(`AOTR help desk opened for ${message.author.tag} in ${message.guild.name} (${message.guild.id})`);
         await message.reply(helpPayload()).catch((error) => {
           log.error(`could not reply to ${message.author.tag}'s ping — check View Channel, Send Messages and Embed Links`, error);
@@ -191,20 +206,23 @@ async function main() {
       return;
     }
     if (interaction.isStringSelectMenu() && (await handleAotrComponent(interaction))) return;
+    if (await handleValueComponent(interaction)) return;
     if (!interaction.isChatInputCommand()) return;
-    if (!isAllowedGuild(interaction.guildId)) {
+    if (!isGuildAllowed(interaction.guildId)) {
       await respond(interaction, {
         content: 'This bot is private and only works inside its own server.',
         ephemeral: true,
       }).catch(() => {});
       return;
     }
-    const command = commands.get(interaction.commandName);
+    // Owner renames change the registered name, so resolve it back to the command.
+    const commandName = canonicalCommandName(interaction.commandName);
+    const command = getCommand(interaction.commandName);
     if (!command) return;
-    const subcommand = interaction.commandName === 'premium'
+    const subcommand = commandName === 'premium'
       ? interaction.options.getSubcommand(false)
       : null;
-    if (requiresBotOwner(interaction.commandName, subcommand) && !isBotOwner(interaction.user.id)) {
+    if (requiresBotOwner(commandName, subcommand) && !isBotOwner(interaction.user.id)) {
       await respond(interaction, {
         content: 'This command is restricted to the bot owner.',
         ephemeral: true,
@@ -229,13 +247,14 @@ async function main() {
   });
 
   client.on(Events.GuildCreate, async (guild) => {
-    if (!isAllowedGuild(guild.id)) {
-      log.warn(`joined ${guild.name} (${guild.id}) but it is not allowed — leaving`);
-      guild.leave().catch((error) => log.error(`could not leave guild ${guild.id}`, error));
-      return;
-    }
+    // The bot never leaves on its own: the owner adds it wherever they want it.
     log.info(`joined guild ${guild.name} (${guild.id})`);
     getGuildSettings(guild.id);
+    await refreshInviteSnapshot(guild).catch(() => {});
+    if (!isGuildAllowed(guild.id)) {
+      log.warn(`guild ${guild.name} (${guild.id}) is not approved yet — run /botjoin server_id:${guild.id} to serve it`);
+      return;
+    }
     if (AUTO_DEPLOY_ENABLED) {
       await guild.commands
         .set(commandPayload)
@@ -245,15 +264,18 @@ async function main() {
   });
 
   client.on(Events.GuildMemberAdd, async (member) => {
-    if (member.user.bot || !isAllowedGuild(member.guild.id)) return;
+    if (member.user.bot || !isGuildAllowed(member.guild.id)) return;
     try {
       const settings = getWelcomeSettings(member.guild.id);
       if (settings) {
         const channel = await member.guild.channels.fetch(settings.channel_id).catch(() => null);
         if (channel?.isTextBased()) {
           const now = Date.now();
-          const inviter = await identifyInviter(member.guild);
-          await channel.send({ embeds: [renderWelcomeEmbed(member, settings, now, inviter)], allowedMentions: { users: [member.id], parse: [] } });
+          const joined = await identifyInviteJoin(member.guild);
+          await channel.send({
+            embeds: [renderWelcomeEmbed(member, settings, now, joined?.user || null, joined?.invites ?? null)],
+            allowedMentions: { users: [member.id], parse: [] },
+          });
         }
       }
     } catch (error) {
@@ -266,14 +288,14 @@ async function main() {
   client.on(Events.InviteDelete, noteInviteDeleted);
 
   client.on(Events.GuildMemberRemove, async (member) => {
-    if (member.user?.bot || !isAllowedGuild(member.guild.id)) return;
+    if (member.user?.bot || !isGuildAllowed(member.guild.id)) return;
     await cleanupBoosterRole(member, 'Remove the member’s personal booster role after they leave')
       .catch((error) => log.error('could not clean up the departing member’s booster role', error));
     await triggerEvent(member.guild, 'member_leave').catch((error) => log.error('member_leave event failed', error));
   });
 
   client.on(Events.GuildMemberUpdate, async (oldMember, newMember) => {
-    if (!isAllowedGuild(newMember.guild.id)) return;
+    if (!isGuildAllowed(newMember.guild.id)) return;
     if (!oldMember.premiumSince && newMember.premiumSince) {
       await triggerEvent(newMember.guild, 'boost').catch((error) => log.error('boost event failed', error));
     }

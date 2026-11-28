@@ -251,9 +251,23 @@ CREATE TABLE IF NOT EXISTS staff_ranks (
   position      INTEGER NOT NULL DEFAULT 0,
   weekly_quota  INTEGER NOT NULL DEFAULT 0,
   monthly_quota INTEGER NOT NULL DEFAULT 0,
+  monthly_ticket_quota INTEGER NOT NULL DEFAULT 0, -- support tickets handled per month
   quota_metric  TEXT NOT NULL DEFAULT 'messages', -- messages | xp
   PRIMARY KEY (guild_id, role_id)
 ) WITHOUT ROWID;
+
+-- Support tickets a staff member handled, logged by /ticket. One row per
+-- member per UTC day; the monthly quota sums the days in the period.
+CREATE TABLE IF NOT EXISTS staff_tickets (
+  guild_id   TEXT NOT NULL,
+  user_id    TEXT NOT NULL,
+  day        TEXT NOT NULL, -- YYYY-MM-DD (UTC)
+  count      INTEGER NOT NULL DEFAULT 0,
+  updated_by TEXT,
+  updated_at INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (guild_id, user_id, day)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_staff_tickets_guild_day ON staff_tickets (guild_id, day);
 
 CREATE TABLE IF NOT EXISTS staff_promotions (
   id                INTEGER PRIMARY KEY AUTOINCREMENT,

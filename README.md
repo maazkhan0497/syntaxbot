@@ -62,22 +62,34 @@ gamepasses and beginner controls. The same data powers `/aotr value`, `/aotr tra
 `/aotr search` and `/aotr guide`, so a price never disagrees with itself. Values are community
 estimates in Emperor’s Keys shipped in `src/lib/aotr-data.js`; update that one file to refresh them.
 
-**Staff team** — `/staff` defines an ordered rank ladder with weekly and monthly message or XP quotas,
-a customisable promotion-announcement template with `{placeholders}`, an announcement channel and a
-private log channel. `/promote` moves the member between rank roles, removes the old ones and posts the
-announcement. `/staffquota` shows every staff member against their target, worst first. The same flow is
+**PDF value database** — `/values` opens an interactive browser built only from the supplied
+`Value list file compresssed.pdf`: Families (13), Perks (38) and Leaderboards (15). Pick a category,
+pick an item, and the bot posts that item’s own card with rarity, value, demand, trend, tax and image.
+The list paginates, has Back and Main Menu buttons, is locked to the member who opened it and expires
+after 15 minutes. Counts and every field live in `src/lib/aotr-value-db.js`; missing fields read
+“Not listed” and nothing is estimated. Pinging the bot with a value question (for example
+`@SyntaxBot what is a Reiss worth`) gets a short, casual answer from the same PDF data.
+
+**Staff team** — `/staff` defines an ordered rank ladder with weekly and monthly message or XP quotas
+plus a monthly ticket quota per rank, a customisable promotion-announcement template with `{placeholders}`,
+an announcement channel and a private log channel. `/promote` moves the member between rank roles, removes
+the old ones and posts the announcement. `/ticket add` logs tickets a staff member handled, and
+`/staffquota` shows every staff member's messages and tickets for the month, worst first. The same flow is
 available through `Ppromote` for servers that type.
 
 **Vouches** — `/vouch` records a vouch with a reason, posts it in the configured channel, blocks
-self-vouches and duplicate vouches from the same member, and keeps a running total. `/vouches` shows a
+duplicate vouches from the same member, and keeps a running total. Only the bot owner may vouch for
+themselves. `/vouches` shows a
 member’s reputation, `/vouchconfig` sets the channel and rules, `/vouchremove` removes a vouch with a
 reason.
 
-**Bot owners** — `/deploy`, `/premium`, `/wipe` and `/botowner` are reserved for the bot owner, except
+**Bot owners** — `/deploy`, `/premium`, `/wipe`, `/botowner`, `/botjoin` and `/renamecommand` are
+reserved for the bot owner, except
 `/premium redeem`, which any member with **Manage Server** may use. `/deploy` re-registers the slash
 commands in Discord without a restart. The permanent owner comes from `BOT_OWNER_IDS` (default
 `1241262207795331106`); `/botowner add` grants the same access to another member and
-`/botowner remove` takes it back.
+`/botowner remove` takes it back. `/botjoin` adds the bot to any server and keeps it there;
+`/renamecommand` renames any slash command.
 
 **Dashboard** — Discord OAuth2 login, server picker, statistics, per-channel configuration,
 automation settings, filters, premium activation and an operator page for minting keys.
@@ -167,6 +179,12 @@ boosting or leave; owner-override roles remain if the owner stops boosting.
 | `/aotr top` | `category` | Most valuable items, optionally limited to cosmetics, families, perks, artifacts or serums |
 | `/aotr search` | `query` | Finds items by partial name, including common misspellings |
 | `/aotr guide` | `topic` | Any of the 13 help-desk guides |
+| `/values` | — | Interactive PDF value browser: Families, Perks, Leaderboards |
+
+**The PDF value browser.** `/values` posts a category menu; choosing Families, Perks or Leaderboards
+shows a paginated list, and choosing an item opens its own embed with rarity, category, value, demand,
+trend and tax. Every component id carries the opening member’s id and open time, so another member
+cannot drive the menu and a menu older than 15 minutes answers “expired” instead of editing.
 
 **The ping help desk.** Mention the bot, mention a role it holds, or reply to one of its messages and it
 answers with the help-desk embed and a 13-option select menu. Picking an option posts that guide
@@ -181,16 +199,21 @@ All values live in `src/lib/aotr-data.js` — families, perks, artifacts, serums
 items, gamepasses, raids, missions, maps, currencies and guides. Edit that file to refresh the snapshot;
 both the command and the ping menu read it.
 
+The PDF-only value database lives in `src/lib/aotr-value-db.js` (records) and `src/lib/aotr-values-ui.js`
+(menu and cards). Only Families, Perks and Leaderboards are included there, exactly as printed in the
+supplied PDF; the PDF’s other categories are deliberately left out.
+
 ### Staff team
 
 | Command | Options | What it does |
 | --- | --- | --- |
 | `/staff config` | `announcement_channel` `log_channel` `announce` `ping` | Where promotions are posted, where they are logged, and the defaults |
 | `/staff message view` / `edit` / `reset` | — | Read, edit in a popup, or restore the announcement template |
-| `/staff rank set` | `role` `label` `position` `weekly` `monthly` `metric` | Add or update a rung on the ladder |
+| `/staff rank set` | `role` `label` `position` `weekly` `monthly` `monthly_tickets` `metric` | Add or update a rung on the ladder |
 | `/staff rank remove` / `list` | `role` | Remove a rank, or show the ladder and its targets |
 | `/promote` | `member` `rank` `previous` `reason` `channel` `announce` `ping` `remove_previous` | Move the member to the new rank, drop the old staff roles and post the announcement |
-| `/staffquota` | `period` `user` | Progress bars for every staff member, behind-quota first |
+| `/staffquota` | `period` `user` | Monthly message and ticket progress for every staff member, behind-quota first |
+| `/ticket add` / `remove` / `view` | `member` `count` | Log tickets a staff member handled this month (Manage Server to log or view others) |
 
 The template supports `{member}`, `{memberName}`, `{memberId}`, `{promotedBy}`, `{promotedByName}`,
 `{previousRank}`, `{newRank}`, `{removedRoles}`, `{reason}`, `{server}` and `{date}`. A typo’d
@@ -205,16 +228,25 @@ placeholder stays visible as written instead of silently disappearing.
 | `/vouchconfig` | — | Pick the vouch channel and review the rules |
 | `/vouchremove` | `user` `reason` | Remove the latest vouch with an audit reason |
 
-Self-vouches and repeated vouches from the same member for the same target are rejected.
+Self-vouches are allowed only for the bot owner; repeated vouches from the same member for the same
+target are rejected.
 
 ### Bot owners
 
-`/deploy`, `/premium`, `/wipe` and `/botowner` only work for bot owners — with one exception:
-`/premium redeem` is open to anyone with **Manage Server**, so a guild can activate a key without the
-owner. `/deploy` re-registers the slash commands (private mode keeps them in `ALLOWED_GUILD_IDS`, else
-`DISCORD_DEV_GUILD_ID`, else global). `/botowner list` shows every owner, `/botowner add` and
-`/botowner remove` manage the added ones. Owners listed in `BOT_OWNER_IDS` are permanent and cannot be
-removed in Discord.
+`/deploy`, `/premium`, `/wipe`, `/botowner`, `/botjoin` and `/renamecommand` only work for bot owners —
+with one exception: `/premium redeem` is open to anyone with **Manage Server**, so a guild can activate a
+key without the owner. `/deploy` re-registers the slash commands (private mode keeps them in
+`ALLOWED_GUILD_IDS` plus servers approved with `/botjoin`, else `DISCORD_DEV_GUILD_ID`, else global).
+`/botowner list` shows every owner, `/botowner add` and `/botowner remove` manage the added ones. Owners
+listed in `BOT_OWNER_IDS` are permanent and cannot be removed in Discord.
+
+`/botjoin server_id:<id>` generates an invite link for that server, approves it at runtime and registers
+its commands; `/botjoin server_id:<id> remove:true` stops serving it. The bot never leaves a server on
+its own — an unapproved server is ignored until it is approved.
+
+`/renamecommand command:<name> name:<new name>` renames any slash command for everyone without touching
+the code; `/renamecommand reset:true` restores the original. Renames are stored in the database,
+survive restarts, and are re-registered immediately.
 
 ### Information
 
@@ -326,6 +358,8 @@ npm start                   # bot + dashboard
 | `npm run smoke` | self test with no Discord token needed |
 | `npm run check` | Parse every source file |
 | `npm run check:aotr` | Check the AOTR help desk, pricing, owner gate and vouch rules |
+| `npm run check:values` | Check the PDF value database, menus, pagination, ownership and expiry |
+| `npm run check:upgrade` | Check ticket quotas, command renames and the runtime guild allowlist |
 | `npm run check:dashboard` | Exercise every dashboard route and form against a live server |
 | `npm run check:commands` | Run every slash command against a mocked interaction and assert it responds |
 
@@ -347,7 +381,7 @@ All configuration is environment variables; `.env` is loaded automatically.
 | `PUBLIC_URL` | dashboard | `http://localhost:3000` | Public origin, no trailing slash |
 | `SESSION_SECRET` | dashboard | dev placeholder | Long random string for session cookies |
 | `DISCORD_DEV_GUILD_ID` | no | — | Register commands instantly in one guild |
-| `ALLOWED_GUILD_IDS` | no | `1516423038516858971` | Personal-server lock. Comma-separated server IDs the bot may serve; empty = public |
+| `ALLOWED_GUILD_IDS` | no | `1516423038516858971` | Personal-server lock. Comma-separated server IDs the bot may serve; empty = public. Owners can approve more at runtime with `/botjoin` |
 | `BOT_OWNER_IDS` | no | `1241262207795331106` | Permanent bot owners allowed to run `/deploy`, `/premium`, `/wipe` and `/botowner` |
 | `DASHBOARD_ENABLED` | no | `true` | Start the web dashboard with the bot |
 | `DASHBOARD_PORT` | no | `3000` | Listen port |
@@ -380,11 +414,11 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 5. Open the dashboard, sign in with Discord, pick the server.
 
 For a same-server role gate, run `/verify role:@Verified channel:#verify`. Set the welcome embed with
-`/welcome setup channel:#welcome`; it includes member count, invite attribution when identifiable,
-account age, join time, and the member avatar. Optional `title` and `message` accept `{user}`, `{server}`,
-`{memberCount}`, `{accountAge}`, `{joinedAt}`, and `{invitedBy}`; `banner` accepts an HTTPS image URL.
-Invite attribution requires the bot to have Manage Server permission and is shown as Unknown when
-Discord cannot identify one. Use `/welcome test` for a private preview, or set its `public` option
+`/welcome setup channel:#welcome`; it includes member count, the inviter and their total invites when
+identifiable, account age, join time, and the member avatar. Optional `title` and `message` accept
+`{user}`, `{server}`, `{memberCount}`, `{accountAge}`, `{joinedAt}`, and `{invitedBy}`; `banner` accepts an
+HTTPS image URL. Invite attribution requires the bot to have Manage Server permission; when Discord
+cannot identify the inviter, the inviter field and `{invitedBy}` stay blank. Use `/welcome test` for a private preview, or set its `public` option
 to `true` to show the preview in-channel. `/welcome disable` stops automatic posts.
 
 XP and leveling commands are `/rank`, `/level`, `/xp view`, `/xpleaderboard`, `/levelrewards`,
@@ -438,8 +472,9 @@ With that set the bot
 
 - registers its slash commands as guild commands inside those servers only, so
   no other server ever sees them;
-- leaves any other server it is added to, and ignores messages, interactions and
-  member events from servers not on the list (the scheduler skips them too);
+- never leaves a server on its own, but ignores messages, interactions and member
+  events from servers not on the list (the scheduler skips them too); the owner
+  approves extra servers at runtime with `/botjoin server_id:<id>`;
 - rejects dashboard requests for any other server with a 403, even for users who
   have Manage Server there.
 
@@ -700,12 +735,16 @@ db/schema.sql              SQLite schema
 src/index.js               gateway client, events, startup, command registration
 src/lib/                   config, db, store, markov, learning, generator, autogen, filters,
                            premium, i18n, permissions, media, cooldown, logger,
-                           staff (ranks, quotas, promotion), vouches, owners, ping,
-                           aotr-data (values and guides), aotr (search, prices, trade), aotr-help (menu)
+                           staff (ranks, quotas, promotion), vouches, owners, ping, guild-access,
+                           command-names (owner renames),
+                           aotr-data (values and guides), aotr (search, prices, trade), aotr-help (menu),
+                           aotr-value-db (PDF records), aotr-values-ui (browser), aotr-answers (short replies)
+src/lib/guild-access.js     runtime server allowlist for /botjoin
+src/lib/command-names.js    owner command-rename store and alias resolution
 src/render/                canvas helpers and every image renderer
 src/commands/              one file per command + registry, deploy, legacy prefix handler
 src/dashboard/             express app, OAuth, session store, server-rendered views
-scripts/                   smoke test, AOTR check, syntax check, fonts, premium key minting
+scripts/                   smoke test, AOTR/value/upgrade checks, syntax check, fonts, premium key minting
 deploy/                    systemd unit
 assets/fonts/              open-licensed fonts (downloaded)
 data/                      SQLite database (created at runtime, gitignored)
@@ -719,9 +758,12 @@ npm run smoke        # 84 checks: schema, learning, generation, filters, premium
                      # bodies, command registry, dashboard routes
 npm run check:aotr   # ping trigger, cooldown, 13 AOTR guide embeds, /aotr payload, strict item
                      # matching, trade calculator, /deploy + owner gate, vouch rules on an in-memory DB
+npm run check:values # 13 families / 38 perks / 15 leaderboards, every card and page within Discord
+                     # limits, menus, pagination, wrong-user and expired interactions, short answers
+npm run check:upgrade # ticket quotas, command renames and the runtime guild allowlist
 ```
 
-Both tests need no Discord token; the smoke test creates a throwaway database in `data/`. Each exits
+All tests need no Discord token; the smoke test creates a throwaway database in `data/`. Each exits
 non-zero on failure.
 
 ---

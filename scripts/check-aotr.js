@@ -13,7 +13,9 @@ import { AOTR_MENU_ID, AOTR_TOPICS, helpPayload, topicEmbed } from '../src/lib/a
 import {
   calculateTrade, findItem, findItemStrict, priceTradeSide, searchItems, topItems, tradeVerdict,
 } from '../src/lib/aotr.js';
-import { requiresBotOwner, listOwnerOnlyCommands, setOwnerOnlyCommands } from '../src/lib/owners.js';
+import {
+  addBotOwner, isBotOwner, listOwnerOnlyCommands, removeBotOwner, requiresBotOwner, setOwnerOnlyCommands,
+} from '../src/lib/owners.js';
 import { commandPayload } from '../src/commands/index.js';
 import { openDatabase, closeDatabase } from '../src/lib/db.js';
 
@@ -160,9 +162,9 @@ check('/deploy exists and the owner gate has the right exceptions', () => {
 });
 
 check('owners can change which commands are owner-only', () => {
-  assert.deepEqual(listOwnerOnlyCommands(), ['botowner', 'deploy', 'premium', 'wipe']);
+  assert.deepEqual(listOwnerOnlyCommands(), ['botjoin', 'botowner', 'deploy', 'premium', 'renamecommand', 'wipe']);
   setOwnerOnlyCommands(['advanced-test', 'botowner', 'premium']);
-  assert.deepEqual(listOwnerOnlyCommands(), ['advanced-test', 'botowner', 'premium']);
+  assert.deepEqual(listOwnerOnlyCommands(), ['advanced-test', 'botjoin', 'botowner', 'premium', 'renamecommand']);
   assert.equal(requiresBotOwner('advanced-test'), true);
   assert.equal(requiresBotOwner('deploy'), false);
   // /botowner stays guarded even when the form leaves it out.
@@ -170,7 +172,7 @@ check('owners can change which commands are owner-only', () => {
   assert.ok(listOwnerOnlyCommands().includes('botowner'), '/botowner must always stay owner-only');
   // Junk names are dropped rather than stored.
   setOwnerOnlyCommands(['<script>', 'UPPER', 'ok-name']);
-  assert.deepEqual(listOwnerOnlyCommands(), ['botowner', 'ok-name']);
+  assert.deepEqual(listOwnerOnlyCommands(), ['botjoin', 'botowner', 'ok-name', 'renamecommand']);
   setOwnerOnlyCommands(['botowner', 'deploy', 'premium', 'wipe']);
   assert.equal(requiresBotOwner('advanced-test'), false);
 });
@@ -230,7 +232,7 @@ await checkAsync('a removed vouch stops counting and can be replaced', async () 
   assert.equal(again.ok, true, again.error);
   assert.equal(vouches.countVouches('g1', 'u2'), 1);
 });
-await checkAsync('self-vouches are blocked', async () => {
+await checkAsync('self-vouches are blocked for members', async () => {
   const self = await vouches.submitVouch({
     guild: vouchGuild,
     author: vouchAuthor,
@@ -242,7 +244,29 @@ await checkAsync('self-vouches are blocked', async () => {
     sourceChannelId: 'c1',
   });
   assert.equal(self.ok, false);
-  assert.match(self.error, /yourself/i);
+  assert.match(self.error, /bot owner/i);
+  assert.equal(vouches.countVouches('g1', 'u1'), 0);
+});
+
+await checkAsync('the bot owner can self-vouch', async () => {
+  addBotOwner('u1', 'test owner');
+  assert.equal(isBotOwner('u1'), true);
+  try {
+    const ownerSelf = await vouches.submitVouch({
+      guild: vouchGuild,
+      author: vouchAuthor,
+      member: vouchMember,
+      target: { ...vouchTarget, id: 'u1' },
+      reason: 'Owner reputation, verified',
+      settings: vouchSettings,
+      channel: vouchChannel,
+      sourceChannelId: 'c1',
+    });
+    assert.equal(ownerSelf.ok, true, ownerSelf.error);
+    assert.equal(vouches.countVouches('g1', 'u1'), 1);
+  } finally {
+    removeBotOwner('u1');
+  }
 });
 closeDatabase();
 

@@ -10,7 +10,8 @@
  * over the bot posts the finished board once, then records the new period.
  */
 import { EmbedBuilder } from 'discord.js';
-import { config, isAllowedGuild } from './config.js';
+import { config } from './config.js';
+import { isGuildAllowed } from './guild-access.js';
 import { getDb } from './db.js';
 import { logger } from './logger.js';
 import { listGuilds } from './store.js';
@@ -329,7 +330,7 @@ async function tick() {
   try {
     for (const guildRow of listGuilds()) {
       const guildId = guildRow.guild_id;
-      if (!isAllowedGuild(guildId)) continue;
+      if (!isGuildAllowed(guildId)) continue;
       const settings = getLeaderboardSettings(guildId);
       if (!settings.enabled || !settings.channel_id) continue;
       const base = optionsFromSettings(settings);

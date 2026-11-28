@@ -404,6 +404,7 @@ export function helpEmbed() {
         AOTR_TOPICS.map((topic) => `${topic.emoji} ${topic.label}`).join('\n'),
         '',
         '**Handy commands**',
+        '`/values` — browse Families, Perks and Leaderboards',
         '`/aotr value <item>` — price check',
         '`/aotr trade offer:<...> want:<...>` — trade calculator',
         '`/aotr top` — most valuable items',

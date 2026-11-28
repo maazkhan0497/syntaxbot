@@ -53,6 +53,17 @@ export function openDatabase(filename = config.databasePath) {
   if (version < 5) db.pragma('user_version = 5');
   // v6: staff promotions and quotas, community vouches, runtime bot owners.
   if (version < 6) db.pragma('user_version = 6');
+  // v7: monthly support-ticket quotas for staff ranks and their daily log.
+  if (version < 7) {
+    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='staff_ranks'").all();
+    if (tables.length) {
+      const columns = db.prepare('PRAGMA table_info(staff_ranks)').all().map((column) => column.name);
+      if (!columns.includes('monthly_ticket_quota')) {
+        db.exec('ALTER TABLE staff_ranks ADD COLUMN monthly_ticket_quota INTEGER NOT NULL DEFAULT 0');
+      }
+    }
+    db.pragma('user_version = 7');
+  }
   log.info(`database ready at ${filename}`);
   return db;
 }

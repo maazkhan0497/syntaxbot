@@ -2,7 +2,8 @@ import crypto from 'node:crypto';
 import express from 'express';
 import session from 'express-session';
 import { ChannelType, PermissionFlagsBits } from 'discord.js';
-import { config, assertConfig, isAllowedGuild, isPrivateMode } from '../lib/config.js';
+import { config, assertConfig, isPrivateMode } from '../lib/config.js';
+import { isGuildAllowed } from '../lib/guild-access.js';
 import { logger } from '../lib/logger.js';
 import { activeChannels, resetChannelTimer } from '../lib/autogen.js';
 import {
@@ -131,7 +132,7 @@ function takeFlash(req) {
 
 function botGuilds(client) {
   return new Set(
-    client?.guilds?.cache ? [...client.guilds.cache.keys()].filter((id) => isAllowedGuild(id)) : [],
+    client?.guilds?.cache ? [...client.guilds.cache.keys()].filter((id) => isGuildAllowed(id)) : [],
   );
 }
 
@@ -334,7 +335,7 @@ export function createApp(client) {
 
   const requireGuild = async (req, res, next) => {
     try {
-      if (!isAllowedGuild(req.params.guildId)) {
+      if (!isGuildAllowed(req.params.guildId)) {
         res.status(403);
         render(res, errorPage({ ...viewBase(req), title: 'Private bot', message: 'This bot is private and only serves its own server.', status: 403 }));
         return;
@@ -426,7 +427,7 @@ export function createApp(client) {
 
   app.get('/dashboard', requireAuth, (req, res) => {
     const guilds = (req.session.guilds || [])
-      .filter((guild) => isAllowedGuild(guild.id))
+      .filter((guild) => isGuildAllowed(guild.id))
       .map((guild) => ({
         ...guild,
         icon: guildIconUrl(guild.id, guild.icon, 128),
@@ -943,6 +944,7 @@ export function createApp(client) {
       position: clamp(toInt(req.body.position, 0), 0, 1000),
       weeklyQuota: clamp(toInt(req.body.weekly_quota, 0), 0, 100_000),
       monthlyQuota: clamp(toInt(req.body.monthly_quota, 0), 0, 1_000_000),
+      monthlyTicketQuota: clamp(toInt(req.body.monthly_ticket_quota, 0), 0, 100_000),
       metric: req.body.metric === 'xp' ? 'xp' : 'messages',
     });
     flash(req, 'ok', 'Rank saved.');
@@ -986,7 +988,6 @@ export function createApp(client) {
       cooldown_hours: clamp(toInt(req.body.cooldown_hours, current.cooldown_hours), 0, 720),
       min_account_age_days: clamp(toInt(req.body.min_account_age_days, current.min_account_age_days), 0, 3650),
       required_role_id: requiredRole.value,
-      allow_self: bool(req.body.allow_self),
       color,
     });
     flash(req, 'ok', 'Vouch settings saved.');

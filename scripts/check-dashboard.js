@@ -429,7 +429,7 @@ await check('owner-only command list is saved and enforced', async () => {
   const response = await post('/admin/commands', { commands: ['botowner', 'deploy', 'help'] });
   assert.equal(response.status, 302);
   assert.equal(response.location, '/admin');
-  assert.deepEqual(owners.listOwnerOnlyCommands(), ['botowner', 'deploy', 'help']);
+  assert.deepEqual(owners.listOwnerOnlyCommands(), ['botjoin', 'botowner', 'deploy', 'help', 'renamecommand']);
   assert.equal(owners.requiresBotOwner('help'), true);
   assert.equal(owners.requiresBotOwner('wipe'), false);
   assert.equal(owners.requiresBotOwner('premium', 'redeem'), false);
@@ -440,7 +440,7 @@ await check('owner-only command list is saved and enforced', async () => {
 
   // Unknown names are ignored instead of stored.
   await post('/admin/commands', { commands: ['not-a-command', 'help'] });
-  assert.deepEqual(owners.listOwnerOnlyCommands(), ['botowner', 'help']);
+  assert.deepEqual(owners.listOwnerOnlyCommands(), ['botjoin', 'botowner', 'help', 'renamecommand']);
 
   await post('/admin/commands', { commands: ['botowner', 'deploy', 'premium', 'wipe'] });
   assert.equal(owners.requiresBotOwner('help'), false);

@@ -9,7 +9,7 @@ function summary(settings) {
     `Cooldown: ${settings.cooldown_hours ? `${settings.cooldown_hours}h per member` : 'off'}`,
     `Minimum account age: ${settings.min_account_age_days ? `${settings.min_account_age_days} days` : 'off'}`,
     `Required role: ${settings.required_role_id ? `<@&${settings.required_role_id}>` : 'none'}`,
-    `Self-vouches: ${settings.allow_self ? 'allowed' : 'blocked'}`,
+    'Self-vouches: bot owner only',
     `Embed colour: ${settings.color}`,
   ].join('\n');
 }
@@ -21,7 +21,6 @@ export const data = slash('vouchconfig', 'Configure the vouch channel, anti-abus
   .addIntegerOption((o) => o.setName('min_account_age_days').setDescription('Minimum Discord account age to vouch (0 disables)').setMinValue(0).setMaxValue(365))
   .addRoleOption((o) => o.setName('required_role').setDescription('Role members must hold to vouch'))
   .addBooleanOption((o) => o.setName('clear_required_role').setDescription('Remove the required-role restriction'))
-  .addBooleanOption((o) => o.setName('allow_self').setDescription('Allow members to vouch for themselves'))
   .addStringOption((o) => o.setName('color').setDescription('Embed colour as a hex code, e.g. #57f287').setMinLength(6).setMaxLength(7));
 
 export async function execute(interaction) {
@@ -38,7 +37,6 @@ export async function execute(interaction) {
     const minAge = interaction.options.getInteger('min_account_age_days');
     const requiredRole = interaction.options.getRole('required_role');
     const clearRole = interaction.options.getBoolean('clear_required_role');
-    const allowSelf = interaction.options.getBoolean('allow_self');
     const color = interaction.options.getString('color');
 
     if (vouchChannel) patch.vouch_channel_id = vouchChannel.id;
@@ -47,7 +45,6 @@ export async function execute(interaction) {
     if (minAge !== null) patch.min_account_age_days = minAge;
     if (requiredRole) patch.required_role_id = requiredRole.id;
     if (clearRole) patch.required_role_id = null;
-    if (allowSelf !== null) patch.allow_self = allowSelf ? 1 : 0;
     if (color) {
       if (!/^#?[0-9a-f]{6}$/i.test(color)) {
         await respond(interaction, { content: 'Colour must be a hex code such as `#57f287`.', ephemeral: true });

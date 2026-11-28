@@ -1,6 +1,7 @@
 import { slash, respond, langOf, safeExecute, embed } from './util.js';
 import { config } from '../lib/config.js';
 import { getGuildSettings } from '../lib/store.js';
+import { registeredCommandName } from '../lib/command-names.js';
 
 const COMMANDS = {
   generation: [
@@ -71,6 +72,7 @@ const COMMANDS = {
     ['/xp reward set/remove', 'configure level role rewards'],
   ],
   aotr: [
+    ['/values', 'browse the PDF value database — Families, Perks and Leaderboards'],
     ['/aotr value <item>', 'Attack on Titan: Revolution price check (families, perks, artifacts, serums, cosmetics)'],
     ['/aotr trade <offer> <want>', 'trade calculator with a win / fair / loss verdict'],
     ['/aotr top / search', 'most valuable items or search the item database'],
@@ -80,12 +82,15 @@ const COMMANDS = {
   staff: [
     ['/promote', 'promote a staff member and post the announcement'],
     ['/staff', 'staff ranks, announcement template and previous-rank settings'],
-    ['/staffquota', 'weekly and monthly activity quota progress'],
+    ['/staffquota', 'monthly message and ticket quota progress'],
+    ['/ticket add/remove/view', 'log support tickets staff handled this month'],
     ['/vouch', 'vouch for a member'],
     ['/vouches', 'vouch reputation and leaderboard'],
     ['/vouchconfig', 'vouch channel and rules'],
     ['/vouchremove', 'remove a vouch (staff)'],
     ['/botowner', 'manage bot owners (bot owner only)'],
+    ['/botjoin', 'add the bot to any server and keep it there (bot owner only)'],
+    ['/renamecommand', 'rename any slash command (bot owner only)'],
     ['/deploy', 're-register the slash commands (bot owner only)'],
   ],
   info: [
@@ -107,7 +112,10 @@ export async function execute(interaction) {
       const prefix = settings.prefix ? `\nLegacy prefix: \`${settings.prefix}\` — try \`${settings.prefix}gen\` or \`${settings.prefix}help\`.` : '';
       const fields = Object.entries(COMMANDS).map(([group, entries]) => ({
         name: group[0].toUpperCase() + group.slice(1),
-        value: entries.map(([name, description]) => `\`${name}\` — ${description}`).join('\n'),
+        value: entries.map(([name, description]) => {
+          const shown = name.replace(/^\/([a-z0-9-]+)/, (match, command) => `/${registeredCommandName(command)}`);
+          return `\`${shown}\` — ${description}`;
+        }).join('\n'),
       }));
       await respond(interaction, {
         embeds: [

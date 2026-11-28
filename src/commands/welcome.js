@@ -15,7 +15,7 @@ export const data = slash('welcome', 'Set up a welcome embed for new members')
     .addBooleanOption((o) => o.setName('public').setDescription('Show the preview to everyone in this channel')))
   .addSubcommand((s) => s.setName('disable').setDescription('Stop automatic welcome embeds'));
 
-export function renderWelcomeEmbed(member, settings, timestamp = Date.now(), inviter = null) {
+export function renderWelcomeEmbed(member, settings, timestamp = Date.now(), inviter = null, inviteCount = null) {
   const ageDays = Math.max(0, Math.floor((timestamp - member.user.createdTimestamp) / 86400000));
   const years = Math.floor(ageDays / 365);
   const months = Math.floor((ageDays % 365) / 30);
@@ -28,7 +28,10 @@ export function renderWelcomeEmbed(member, settings, timestamp = Date.now(), inv
     .replaceAll('{memberCount}', String(member.guild.memberCount))
     .replaceAll('{accountAge}', age)
     .replaceAll('{joinedAt}', `<t:${Math.floor(joined / 1000)}:R> · <t:${Math.floor(joined / 1000)}:f>`)
-    .replaceAll('{invitedBy}', inviter ? `<@${inviter.id}>` : 'Unknown');
+    .replaceAll('{invitedBy}', inviter ? `<@${inviter.id}>` : '\u200b');
+  const inviteLine = inviter
+    ? `<@${inviter.id}>${Number.isFinite(inviteCount) ? ` · **${inviteCount}** ${inviteCount === 1 ? 'invite' : 'invites'}` : ''}`
+    : '\u200b';
   const builder = new EmbedBuilder()
     .setColor(0x5865f2)
     .setTitle(replace(settings.title).slice(0, 256))
@@ -36,7 +39,7 @@ export function renderWelcomeEmbed(member, settings, timestamp = Date.now(), inv
     .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
     .addFields(
       { name: '📊 Members', value: `We now have **${member.guild.memberCount}** members`, inline: false },
-      { name: '🎟️ Invited by', value: inviter ? `<@${inviter.id}>` : 'Unknown', inline: true },
+      { name: '🎟️ Invited by', value: inviteLine, inline: true },
       { name: '🟢 Account age', value: age, inline: true },
       { name: '⏱️ Joined at', value: `<t:${Math.floor(joined / 1000)}:R>\n<t:${Math.floor(joined / 1000)}:f>`, inline: false },
     )
@@ -62,7 +65,7 @@ export async function execute(interaction) {
       }
       const isPublic = interaction.options.getBoolean('public') || false;
       await respond(interaction, {
-        content: `${isPublic ? 'Public' : 'Private'} preview for <#${settings.channel_id}>. Invite attribution is **Unknown** in a test preview; real joins use tracked invite usage when Discord makes it identifiable.`,
+        content: `${isPublic ? 'Public' : 'Private'} preview for <#${settings.channel_id}>. The inviter field is blank in a test preview; real joins show the inviter and their total invites when Discord makes the invite identifiable.`,
         embeds: [renderWelcomeEmbed(interaction.member, settings)],
         ephemeral: !isPublic,
         allowedMentions: { parse: [] },
@@ -83,6 +86,6 @@ export async function execute(interaction) {
       catch { await respond(interaction, { content: 'Banner must be a valid HTTPS image URL.', ephemeral: true }); return; }
     }
     saveWelcomeSettings({ guildId: interaction.guildId, channelId: channel.id, title, description, bannerUrl });
-    await respond(interaction, { content: `Welcome embeds will be posted in ${channel}. They include member count, inviter when identifiable, account age, join time, and avatar${bannerUrl ? ' plus the banner image' : ''}. Placeholders: {user}, {server}, {memberCount}, {accountAge}, {joinedAt}, {invitedBy}.`, ephemeral: true });
+    await respond(interaction, { content: `Welcome embeds will be posted in ${channel}. They include member count, the inviter and their total invites when identifiable (blank otherwise), account age, join time, and avatar${bannerUrl ? ' plus the banner image' : ''}. Placeholders: {user}, {server}, {memberCount}, {accountAge}, {joinedAt}, {invitedBy}.`, ephemeral: true });
   });
 }

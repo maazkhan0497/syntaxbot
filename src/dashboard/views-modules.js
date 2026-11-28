@@ -322,6 +322,7 @@ export function staffPage({ user, loginUrl, guild, settings, ranks, promotions, 
         <td>${e(rank.label || rank.role_id)}<br><small class="muted">${e(rank.role_id)}</small></td>
         <td>${rank.weekly_quota || '—'}</td>
         <td>${rank.monthly_quota || '—'}</td>
+        <td>${rank.monthly_ticket_quota || '—'}</td>
         <td>${e(rank.quota_metric)}</td>
         <td style="text-align:right"><form method="post" action="/dashboard/${guild.id}/staff/ranks">
           <input type="hidden" name="action" value="remove"><input type="hidden" name="role_id" value="${e(rank.role_id)}">
@@ -368,12 +369,13 @@ export function staffPage({ user, loginUrl, guild, settings, ranks, promotions, 
         </div>
         <div class="row">
           <div class="field"><label>Weekly quota</label><input type="number" name="weekly_quota" min="0" max="100000" value="0"></div>
-          <div class="field"><label>Monthly quota</label><input type="number" name="monthly_quota" min="0" max="1000000" value="0"></div>
+          <div class="field"><label>Monthly messages</label><input type="number" name="monthly_quota" min="0" max="1000000" value="0"></div>
+          <div class="field"><label>Monthly tickets</label><input type="number" name="monthly_ticket_quota" min="0" max="100000" value="0"></div>
           <div class="field"><label>Metric</label><select name="metric"><option value="messages">Messages</option><option value="xp">XP</option></select></div>
         </div>
         <button type="submit">Add or update rank</button>
       </form>
-      ${ranks.length ? `<table style="margin-top:14px"><thead><tr><th>Pos</th><th>Rank</th><th>Week</th><th>Month</th><th>Metric</th><th></th></tr></thead><tbody>${rankRows}</tbody></table>` : '<p class="muted">No ranks configured yet.</p>'}
+      ${ranks.length ? `<table style="margin-top:14px"><thead><tr><th>Pos</th><th>Rank</th><th>Week</th><th>Month</th><th>Tickets</th><th>Metric</th><th></th></tr></thead><tbody>${rankRows}</tbody></table>` : '<p class="muted">No ranks configured yet.</p>'}
     </div>
   </div>
   <div class="card" style="margin-top:16px">
@@ -435,7 +437,7 @@ export function vouchesPage({ user, loginUrl, guild, settings, leaderboard, rece
         </div>
         <div class="field"><label>Required role</label>${roleSelect('required_role_id', roles, settings.required_role_id, { includeEmpty: true, emptyLabel: 'Anyone' })}</div>
         <div class="field"><label>Embed colour</label><input type="text" name="color" maxlength="7" value="${e(settings.color)}" placeholder="#57f287"></div>
-        ${check('allow_self', 'Allow members to vouch for themselves', settings.allow_self)}
+        <p class="muted" style="font-size:12.5px">Self-vouches are reserved for bot owners.</p>
         <button type="submit">Save vouch settings</button>
       </form>
       <p class="muted" style="font-size:12.5px;margin-bottom:0">One live vouch per member per target is always enforced.</p>

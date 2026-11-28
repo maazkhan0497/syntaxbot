@@ -16,7 +16,10 @@ export async function execute(interaction) {
   await safeExecute(interaction, async () => {
     // Imported lazily: the loader imports every command file, so a static
     // import of ./index.js would be circular.
-    const { commandPayload } = await import('./index.js');
+    const { commandPayload, refreshCommandPayload } = await import('./index.js');
+    const { applyCommandRenames } = await import('../lib/command-names.js');
+    applyCommandRenames();
+    refreshCommandPayload();
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
     const scope = [`this server (${interaction.guild.name})`];

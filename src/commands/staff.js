@@ -43,6 +43,7 @@ export const data = slash('staff', 'Configure staff promotions, the announcement
       .addIntegerOption((o) => o.setName('position').setDescription('Ladder order, higher is more senior').setMinValue(0).setMaxValue(100))
       .addIntegerOption((o) => o.setName('weekly').setDescription('Weekly message quota (0 disables)').setMinValue(0).setMaxValue(100000))
       .addIntegerOption((o) => o.setName('monthly').setDescription('Monthly message quota (0 disables)').setMinValue(0).setMaxValue(1000000))
+      .addIntegerOption((o) => o.setName('monthly_tickets').setDescription('Monthly support-ticket quota (0 disables)').setMinValue(0).setMaxValue(100000))
       .addStringOption((o) => o.setName('metric').setDescription('What the quota counts')
         .addChoices({ name: 'Messages sent', value: 'messages' }, { name: 'XP earned', value: 'xp' })))
     .addSubcommand((s) => s.setName('remove').setDescription('Remove a rank from the ladder')
@@ -178,11 +179,12 @@ export async function execute(interaction) {
           position: interaction.options.getInteger('position') ?? existing?.position ?? 0,
           weeklyQuota: interaction.options.getInteger('weekly') ?? existing?.weekly_quota ?? 0,
           monthlyQuota: interaction.options.getInteger('monthly') ?? existing?.monthly_quota ?? 0,
+          monthlyTicketQuota: interaction.options.getInteger('monthly_tickets') ?? existing?.monthly_ticket_quota ?? 0,
           metric,
         });
         const saved = listStaffRanks(guildId).find((rank) => rank.role_id === role.id);
         await respond(interaction, {
-          content: `Saved **${saved.label}** · position ${saved.position} · weekly ${saved.weekly_quota} · monthly ${saved.monthly_quota} · counts ${saved.quota_metric}.`,
+          content: `Saved **${saved.label}** · position ${saved.position} · weekly ${saved.weekly_quota} messages · monthly ${saved.monthly_quota} messages · monthly ${saved.monthly_ticket_quota} tickets · counts ${saved.quota_metric}.`,
           ephemeral: true,
           allowedMentions: { parse: [] },
         });
@@ -205,7 +207,7 @@ export async function execute(interaction) {
         embeds: [embed({
           title: 'Staff rank ladder',
           description: ranks.length
-            ? ranks.map((rank) => `**${rank.position}.** ${rankLabel(rank, interaction.guild)} · weekly ${rank.weekly_quota} · monthly ${rank.monthly_quota} · ${rank.quota_metric}`).join('\n')
+            ? ranks.map((rank) => `**${rank.position}.** ${rankLabel(rank, interaction.guild)} · weekly ${rank.weekly_quota} msgs · monthly ${rank.monthly_quota} msgs · monthly ${rank.monthly_ticket_quota} tickets · ${rank.quota_metric}`).join('\n')
             : 'No ranks configured yet. Use `/staff rank set` to add one, then `/promote` and `/staffquota` can use it.',
           color: config.colors.brand,
           footer: 'Higher position = more senior rank',

@@ -10,13 +10,19 @@
  */
 import { REST, Routes } from 'discord.js';
 import { config, assertConfig, isPrivateMode } from '../lib/config.js';
-import { commandPayload } from './index.js';
+import { openDatabase } from '../lib/db.js';
+import { applyCommandRenames } from '../lib/command-names.js';
+import { allowedGuildIds } from '../lib/guild-access.js';
+import { commandPayload, refreshCommandPayload } from './index.js';
 
 async function main() {
   assertConfig({ requireToken: true });
+  openDatabase();
+  applyCommandRenames();
+  refreshCommandPayload();
   const rest = new REST({ version: '10' }).setToken(config.token);
 
-  const targets = isPrivateMode() ? config.allowedGuildIds : config.devGuildId ? [config.devGuildId] : [];
+  const targets = isPrivateMode() ? allowedGuildIds() : config.devGuildId ? [config.devGuildId] : [];
 
   if (!targets.length) {
     console.log(`Registering ${commandPayload.length} commands globally…`);

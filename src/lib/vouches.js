@@ -13,6 +13,7 @@
  */
 import { EmbedBuilder } from 'discord.js';
 import { getDb } from './db.js';
+import { isBotOwner } from './owners.js';
 
 export const VOUCH_COLOR = 0x57f287;
 export const VOUCH_DANGER = 0xed4245;
@@ -172,7 +173,11 @@ export async function submitVouch({
   if (text.length < 5) return { ok: false, error: 'A vouch needs a reason of at least 5 characters.' };
   if (text.length > 300) return { ok: false, error: 'Keep the vouch reason under 300 characters.' };
   if (target.bot) return { ok: false, error: 'Bots cannot collect vouches.' };
-  if (target.id === author.id && !config.allow_self) return { ok: false, error: 'You cannot vouch for yourself.' };
+  // Self-vouches are reserved for the bot owner (primary or added with
+  // /botowner); nobody else can boost their own reputation.
+  if (target.id === author.id && !isBotOwner(author.id)) {
+    return { ok: false, error: 'Only the bot owner can vouch for themselves.' };
+  }
   if (hasVouched(guild.id, author.id, target.id)) {
     return { ok: false, error: `You have already vouched for <@${target.id}>. Each member collects one vouch per person.` };
   }
