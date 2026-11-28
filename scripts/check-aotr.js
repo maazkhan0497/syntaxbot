@@ -13,8 +13,13 @@ import { AOTR_MENU_ID, AOTR_TOPICS, helpPayload, topicEmbed } from '../src/lib/a
 import {
   calculateTrade, findItem, findItemStrict, priceTradeSide, searchItems, topItems, tradeVerdict,
 } from '../src/lib/aotr.js';
-import { requiresBotOwner } from '../src/lib/owners.js';
+import { requiresBotOwner, listOwnerOnlyCommands, setOwnerOnlyCommands } from '../src/lib/owners.js';
 import { commandPayload } from '../src/commands/index.js';
+import { openDatabase, closeDatabase } from '../src/lib/db.js';
+
+// Owner checks read the runtime owner-command list, so use a throwaway database
+// instead of the real data/syntaxbot.db.
+openDatabase(':memory:');
 
 const results = [];
 function check(name, fn) {
@@ -154,11 +159,25 @@ check('/deploy exists and the owner gate has the right exceptions', () => {
   assert.equal(requiresBotOwner('vouches'), false);
 });
 
+check('owners can change which commands are owner-only', () => {
+  assert.deepEqual(listOwnerOnlyCommands(), ['botowner', 'deploy', 'premium', 'wipe']);
+  setOwnerOnlyCommands(['advanced-test', 'botowner', 'premium']);
+  assert.deepEqual(listOwnerOnlyCommands(), ['advanced-test', 'botowner', 'premium']);
+  assert.equal(requiresBotOwner('advanced-test'), true);
+  assert.equal(requiresBotOwner('deploy'), false);
+  // /botowner stays guarded even when the form leaves it out.
+  setOwnerOnlyCommands(['premium']);
+  assert.ok(listOwnerOnlyCommands().includes('botowner'), '/botowner must always stay owner-only');
+  // Junk names are dropped rather than stored.
+  setOwnerOnlyCommands(['<script>', 'UPPER', 'ok-name']);
+  assert.deepEqual(listOwnerOnlyCommands(), ['botowner', 'ok-name']);
+  setOwnerOnlyCommands(['botowner', 'deploy', 'premium', 'wipe']);
+  assert.equal(requiresBotOwner('advanced-test'), false);
+});
+
 /* ----------------------------------------------------------------- vouches */
 
-const { openDatabase, closeDatabase } = await import('../src/lib/db.js');
 const vouches = await import('../src/lib/vouches.js');
-openDatabase(':memory:');
 
 const vouchChannel = {
   id: 'c1',
