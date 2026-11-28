@@ -79,15 +79,24 @@ export function demandBar(demand) {
   return `demand ${demand}/10`;
 }
 
+/**
+ * Relevance score for a needle. Word-boundary aware so one or two letters of
+ * noise ("a", "x", "the") match nothing instead of the first item with that
+ * substring — a trade must never be priced from a typo.
+ */
 function score(item, needle) {
   const name = normalize(item.name);
   if (name === needle) return 100;
-  if (name.startsWith(needle)) return 80;
-  if (name.includes(needle)) return 60;
-  // Ignore one-letter noise like "a" so junk input does not match everything.
+  if (needle.length >= 3) {
+    if (name.startsWith(needle)) return 80;
+    if (name.includes(` ${needle}`)) return 60;
+    // Mid-word hits only count for longer needles, and only as a weak match.
+    if (needle.length >= 5 && name.includes(needle)) return 30;
+  }
   const words = needle.split(' ').filter((word) => word.length >= 2);
   if (!words.length) return 0;
-  const hits = words.filter((word) => name.includes(word)).length;
+  const nameWords = name.split(' ');
+  const hits = words.filter((word) => nameWords.some((part) => part === word || part.startsWith(word))).length;
   if (hits === words.length) return 40;
   if (hits > 0) return 20 + hits;
   return 0;
@@ -108,6 +117,21 @@ export function searchItems(query, limit = 10) {
 export function findItem(query) {
   const [best] = searchItems(query, 1);
   return best || null;
+}
+
+/**
+ * Confident lookup for prices: exact, prefix, word-start or all-words matches
+ * only. Weak mid-word and partial-word hits are treated as "not priced" so a
+ * trade calculator never quotes the wrong item.
+ */
+export function findItemStrict(query) {
+  const needle = normalize(query);
+  if (!needle) return null;
+  const best = ITEM_INDEX
+    .map((item) => ({ item, points: score(item, needle) }))
+    .filter((entry) => entry.points >= 40)
+    .sort((a, b) => b.points - a.points || (b.item.value || 0) - (a.item.value || 0))[0];
+  return best ? best.item : null;
 }
 
 export function itemTitle(item) {
@@ -183,7 +207,7 @@ export function priceTradeSide(text, { limit = 12 } = {}) {
   let total = 0;
 
   for (const entry of entries) {
-    const item = findItem(entry.name);
+    const item = findItemStrict(entry.name);
     if (!item) {
       unknown.push(`\`${entry.name}\`${entry.qty > 1 ? ` ×${entry.qty}` : ''}`);
       continue;
