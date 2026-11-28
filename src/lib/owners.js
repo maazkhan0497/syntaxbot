@@ -9,6 +9,18 @@ import { getDb } from './db.js';
 /** Commands that touch the whole bot or destroy data, so owners only. */
 export const OWNER_ONLY_COMMANDS = new Set(['botowner', 'deploy', 'premium', 'wipe']);
 
+/**
+ * True when this invocation needs a bot owner.
+ *
+ * `/premium redeem` is exempt: redeeming a key is how a server activates the
+ * plan it was given, and the command itself already requires Manage Server.
+ * The rest of `/premium` (status, plan comparison) stays operator-only.
+ */
+export function requiresBotOwner(commandName, subcommand = null) {
+  if (!OWNER_ONLY_COMMANDS.has(commandName)) return false;
+  return !(commandName === 'premium' && subcommand === 'redeem');
+}
+
 export function primaryOwnerIds() {
   return config.ownerIds;
 }
