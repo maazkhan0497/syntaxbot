@@ -1,3 +1,4 @@
+import { MessageFlags } from 'discord.js';
 import { slash, respond, safeExecute, embed } from './util.js';
 import { config } from '../lib/config.js';
 import {
@@ -18,7 +19,7 @@ export const data = slash('staffquota', 'Show staff activity against their rank 
 
 export async function execute(interaction) {
   await safeExecute(interaction, async () => {
-    await interaction.deferReply();
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
     const guildId = interaction.guildId;
     const ranks = listStaffRanks(guildId);
