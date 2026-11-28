@@ -12,6 +12,7 @@ import { startLeaderboardScheduler, stopLeaderboardScheduler } from './lib/leade
 import { commands, commandPayload } from './commands/index.js';
 import { handleLegacyCommand } from './commands/legacy.js';
 import { matchPrefix } from './lib/prefix.js';
+import { helpPayload, handleAotrComponent } from './lib/aotr-help.js';
 import { OWNER_ONLY_COMMANDS, isBotOwner } from './lib/owners.js';
 import { cleanupBoosterRole } from './commands/booster.js';
 import { renderWelcomeEmbed } from './commands/welcome.js';
@@ -21,6 +22,37 @@ import { langOf, respond } from './commands/util.js';
 
 const log = logger.child('bot');
 const startedAt = Date.now();
+
+/** Users who pinged the AOTR help desk recently, so a ping storm answers once. */
+const aotrHelpCooldowns = new Map();
+const AOTR_HELP_COOLDOWN_MS = 45_000;
+
+function botWasPinged(message, client) {
+  if (message.mentions?.users?.has(client.user.id)) return true;
+  if (message.mentions?.repliedUser?.id === client.user.id) return true;
+  const botRoles = message.guild?.members?.me?.roles?.cache;
+  if (!botRoles || !message.mentions?.roles?.size) return false;
+  for (const role of message.mentions.roles.values()) {
+    // @everyone is technically a role the bot has, but answering every
+    // announcement ping would be spam. Only real roles count.
+    if (role.id !== message.guild.id && botRoles.has(role.id)) return true;
+  }
+  return false;
+}
+
+function claimAotrHelpCooldown(guildId, userId) {
+  const key = `${guildId}:${userId}`;
+  const now = Date.now();
+  const last = aotrHelpCooldowns.get(key) || 0;
+  if (now - last < AOTR_HELP_COOLDOWN_MS) return false;
+  aotrHelpCooldowns.set(key, now);
+  if (aotrHelpCooldowns.size > 5000) {
+    for (const [entry, timestamp] of aotrHelpCooldowns) {
+      if (now - timestamp > AOTR_HELP_COOLDOWN_MS) aotrHelpCooldowns.delete(entry);
+    }
+  }
+  return true;
+}
 
 async function registerCommands(client) {
   if (!['1', 'true', 'yes'].includes(String(process.env.AUTO_DEPLOY_COMMANDS || '').toLowerCase())) return;
@@ -119,6 +151,10 @@ async function main() {
         const handled = await handleLegacyCommand(message, prefix);
         if (handled) return;
       }
+      if (botWasPinged(message, client) && claimAotrHelpCooldown(message.guild.id, message.author.id)) {
+        await message.reply(helpPayload());
+        return;
+      }
       const xpAward = awardMessageXP({ guildId: message.guild.id, userId: message.author.id, content: message.content, now: message.createdTimestamp });
       if (xpAward.awarded && xpAward.leveledUp) {
         const member = message.member || await message.guild.members.fetch(message.author.id).catch(() => null);
@@ -166,6 +202,7 @@ async function main() {
       }
       return;
     }
+    if (interaction.isStringSelectMenu() && (await handleAotrComponent(interaction))) return;
     if (!interaction.isChatInputCommand()) return;
     if (!isAllowedGuild(interaction.guildId)) {
       await respond(interaction, {
