@@ -169,10 +169,9 @@ function guildRoles(client, guildId) {
 }
 
 /**
- * A channel must really live in this guild, so a crafted form cannot write
- * settings that point at another server's channel. When the bot is not in the
- * guild yet there is nothing to validate against, so only the id shape is
- * checked.
+ * A channel must really live in this guild, so a crafted form cannot point a
+ * setting at another server's channel. When the bot is not in the guild yet
+ * there is nothing to validate against, so only the id shape is checked.
  */
 function channelBelongs(client, guildId, channelId) {
   if (!/^\d{5,32}$/.test(String(channelId || ''))) return false;
@@ -589,6 +588,62 @@ export function createApp(client) {
       flash(req, 'ok', 'Channel removed from automation.');
     }
     res.redirect(`/dashboard/${guildId}/automation`);
+  });
+
+  app.get('/dashboard/:guildId/filters', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    const premium = isPremiumGuild(guildId);
+    render(
+      res,
+      filtersPage({
+        ...viewBase(req),
+        guild: req.guild,
+        filters: listFilters(guildId),
+        premium,
+        limits: limitsFor(premium),
+        botPresent: botGuilds(client).has(guildId),
+      }),
+    );
+  });
+
+  app.post('/dashboard/:guildId/filters', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    const premium = isPremiumGuild(guildId);
+    const limits = limitsFor(premium);
+    const action = req.body.action;
+
+    if (action === 'add') {
+      const word = String(req.body.word || '').trim().toLowerCase();
+      if (!/^[\p{L}\p{N}_'-]{1,40}$/u.test(word)) {
+        flash(req, 'error', 'Filters must be a single word up to 40 characters.');
+      } else if (listFilters(guildId).length >= limits.maxFilters) {
+        flash(req, 'error', `Your plan allows ${limits.maxFilters} filters.`);
+      } else {
+        addFilter(guildId, word, req.session.user.id);
+        flash(req, 'ok', `Filter “${word}” added.`);
+      }
+    } else if (action === 'remove') {
+      removeFilter(guildId, String(req.body.word || ''));
+      flash(req, 'ok', 'Filter removed.');
+    }
+    res.redirect(`/dashboard/${guildId}/filters`);
+  });
+
+  app.get('/dashboard/:guildId/stats', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    const premium = isPremiumGuild(guildId);
+    render(
+      res,
+      statsPage({
+        ...viewBase(req),
+        guild: req.guild,
+        settings: getGuildSettings(guildId),
+        stats: corpusStats(guildId),
+        daily: guildStats(guildId, 14),
+        premium,
+        botPresent: botGuilds(client).has(guildId),
+      }),
+    );
   });
 
   /* ------------------------------------------------------------ welcome */
