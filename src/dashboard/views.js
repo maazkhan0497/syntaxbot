@@ -31,9 +31,12 @@ background:#232a3a;color:#c7d0e2;border:1px solid var(--line)}
 .badge.warn{background:rgba(250,166,26,.13);color:#ffc861;border-color:rgba(250,166,26,.32)}
 .badge.premium{background:linear-gradient(135deg,rgba(250,166,26,.2),rgba(168,85,247,.2));color:#ffd479;border-color:rgba(250,166,26,.35)}
 label{display:block;font-size:13px;color:var(--muted);margin:0 0 6px}
-input[type=text],input[type=number],select{width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--line);
-background:#0f131a;color:var(--text);font-size:14px}
-input[type=text]:focus,input[type=number]:focus,select:focus{outline:2px solid rgba(88,101,242,.5);border-color:var(--brand)}
+input[type=text],input[type=number],select,textarea{width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--line);
+background:#0f131a;color:var(--text);font-size:14px;font-family:inherit}
+textarea{resize:vertical;line-height:1.5}
+input[type=text]:focus,input[type=number]:focus,select:focus,textarea:focus{outline:2px solid rgba(88,101,242,.5);border-color:var(--brand)}
+.preview{border:1px dashed var(--line);border-radius:12px;padding:16px;background:#0f131a}
+.preview b{font-size:16px}
 .field{margin-bottom:14px}
 .row{display:flex;gap:12px;flex-wrap:wrap}.row>*{flex:1;min-width:150px}
 .check{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#11151d;margin-bottom:8px}
@@ -109,7 +112,7 @@ ${body}
 </html>`;
 }
 
-function flashBlock(flash) {
+export function flashBlock(flash) {
   if (!flash) return '';
   return `<div class="flash ${flash.type === 'error' ? 'error' : 'ok'}">${e(flash.message)}</div>`;
 }
@@ -158,14 +161,22 @@ export function guildPicker({ user, loginUrl, guilds, botGuilds, flash }) {
   return layout({ title: 'Your servers', user, loginUrl, body });
 }
 
-function tabs(guildId, active) {
+export function tabs(guildId, active) {
   const items = [
     ['overview', 'Overview', `/dashboard/${guildId}`],
     ['settings', 'Settings', `/dashboard/${guildId}/settings`],
     ['channels', 'Channels', `/dashboard/${guildId}/channels`],
     ['automation', 'Automation', `/dashboard/${guildId}/automation`],
+    ['welcome', 'Welcome', `/dashboard/${guildId}/welcome`],
+    ['leveling', 'Leveling', `/dashboard/${guildId}/leveling`],
+    ['leaderboards', 'Leaderboards', `/dashboard/${guildId}/leaderboards`],
+    ['staff', 'Staff', `/dashboard/${guildId}/staff`],
+    ['vouches', 'Vouches', `/dashboard/${guildId}/vouches`],
+    ['moderation', 'Moderation', `/dashboard/${guildId}/moderation`],
+    ['boosters', 'Boosters', `/dashboard/${guildId}/boosters`],
     ['filters', 'Filters', `/dashboard/${guildId}/filters`],
     ['stats', 'Statistics', `/dashboard/${guildId}/stats`],
+    ['data', 'Data', `/dashboard/${guildId}/data`],
     ['premium', 'Premium', `/dashboard/${guildId}/premium`],
   ];
   return `<nav class="tabs">${items
@@ -173,7 +184,7 @@ function tabs(guildId, active) {
     .join('')}</nav>`;
 }
 
-function guildHeader(guild, { premium, premiumUntil, present }) {
+export function guildHeader(guild, { premium, premiumUntil, present }) {
   const icon = guild.icon ? `<img src="${e(guild.icon)}" alt="">` : e(guild.name.slice(0, 2).toUpperCase());
   return `<div style="display:flex;align-items:center;gap:14px;margin-bottom:18px">
     <span class="avatar" style="width:52px;height:52px">${icon}</span>
@@ -455,16 +466,34 @@ export function premiumPage({ user, loginUrl, guild, settings, premium, limits, 
   return layout({ title: `Premium · ${guild.name}`, user, loginUrl, body });
 }
 
-export function adminPage({ user, loginUrl, keys, flash, stats }) {
+export function adminPage({ user, loginUrl, keys, flash, stats, owners = [] }) {
   const rows = keys
     .map(
       (key) => `<tr><td><code>${e(key.key)}</code></td><td>${key.duration_days}d</td><td>${key.redeemed_at ? `redeemed by ${e(key.redeemed_guild || '')}` : '<span class="badge ok">unused</span>'}</td><td>${new Date(key.created_at * 1000).toLocaleDateString()}</td></tr>`,
+    )
+    .join('');
+  const ownerRows = owners
+    .map(
+      (owner) => `<tr><td>${e(owner.id)}</td><td>${owner.source === 'env' ? '<span class="badge">BOT_OWNER_IDS</span>' : '<span class="badge ok">added</span>'}</td><td style="text-align:right">${
+        owner.source === 'env'
+          ? ''
+          : `<form method="post" action="/admin/owners"><input type="hidden" name="action" value="remove"><input type="hidden" name="user_id" value="${e(owner.id)}"><button class="btn small danger" type="submit">Remove</button></form>`
+      }</td></tr>`,
     )
     .join('');
   const body = `<main>
   ${flashBlock(flash)}
   <h1>Operator admin</h1>
   <p class="lead">Instance totals: ${stats.guilds} servers · ${stats.messages.toLocaleString('en-US')} messages · ${stats.generated.toLocaleString('en-US')} generations.</p>
+  <div class="card" style="margin-bottom:16px">
+    <h2>Bot owners</h2>
+    <p class="muted" style="margin-top:0">Owners may run <code>/deploy</code>, <code>/premium</code>, <code>/wipe</code> and <code>/botowner</code>. Accounts from <code>BOT_OWNER_IDS</code> are permanent.</p>
+    <form method="post" action="/admin/owners" style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:14px">
+      <div class="field" style="flex:1;min-width:220px;margin:0"><label>Discord user ID</label><input type="text" name="user_id" maxlength="32" placeholder="123456789012345678" required></div>
+      <button type="submit">Add owner</button>
+    </form>
+    ${owners.length ? `<table><thead><tr><th>Account</th><th>Source</th><th></th></tr></thead><tbody>${ownerRows}</tbody></table>` : '<p class="muted">No owners configured.</p>'}
+  </div>
   <div class="grid cols-2">
     <div class="card">
       <h2>Mint a premium key</h2>
@@ -492,7 +521,7 @@ function escapeList(values) {
   return values?.length ? values.map((value) => e(value)).join(', ') : '—';
 }
 
-function barChart(rows, { tall = false } = {}) {
+export function barChart(rows, { tall = false } = {}) {
   const days = rows.length ? rows : [];
   if (!days.length) return '<p class="muted">No data yet.</p>';
   const width = 720;
