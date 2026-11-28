@@ -13,9 +13,21 @@ export function listPromotions(guildId, limit = 20) {
     ORDER BY created_at DESC, id DESC LIMIT ?`).all(guildId, limit);
 }
 
-/** Every vouch in the server, including removed ones, for the audit feed. */
+/**
+ * Every vouch in the server, including removed ones, for the audit feed.
+ *
+ * Vouches store millisecond timestamps because the cooldown maths compares them
+ * with Date.now(); every other table stores seconds and the dashboard's date
+ * helper expects seconds. Convert here so the feed shows real dates instead of
+ * the year 58000.
+ */
 export function recentGuildVouches(guildId, limit = 25) {
-  return getDb().prepare(`SELECT * FROM vouches WHERE guild_id=?
+  return getDb().prepare(`SELECT id, guild_id, author_id, target_id, reason, channel_id, message_id,
+      CAST(created_at / 1000 AS INTEGER) AS created_at,
+      removed_by,
+      CASE WHEN removed_at IS NULL THEN NULL ELSE CAST(removed_at / 1000 AS INTEGER) END AS removed_at,
+      remove_reason
+    FROM vouches WHERE guild_id=?
     ORDER BY created_at DESC, id DESC LIMIT ?`).all(guildId, limit);
 }
 
