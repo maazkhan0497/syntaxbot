@@ -9,18 +9,64 @@ import {
   addFilter,
   corpusStats,
   createPremiumKey,
+  deleteWelcomeSettings,
+  getBoosterSettings,
   getGuildSettings,
+  getModerationStats,
+  getWelcomeSettings,
   globalStats,
   guildStats,
   isPremiumGuild,
   listChannelSettings,
   listFilters,
+  listLearnedChannels,
   listPremiumKeys,
   redeemPremiumKey,
   removeFilter,
+  saveWelcomeSettings,
+  updateBoosterSettings,
   updateGuildSettings,
   upsertChannelSettings,
+  wipeChannel,
+  wipeGuild,
+  wipeImages,
+  wipeUser,
 } from '../lib/store.js';
+import {
+  XP_ICONS,
+  changeXP,
+  deleteLevelReward,
+  getXPLeaderboard,
+  getXPSettings,
+  listLevelRewards,
+  setLevelReward,
+  setXPBoost,
+  updateXPSettings,
+} from '../lib/xp.js';
+import {
+  getLeaderboardSettings,
+  isValidTimeZone,
+  leaderboardRange,
+  leaderboardRows,
+  nextReset,
+  updateLeaderboardSettings,
+} from '../lib/leaderboards.js';
+import {
+  DEFAULT_PROMOTION_TEMPLATE,
+  getStaffSettings,
+  listStaffRanks,
+  removeStaffRank,
+  setStaffRank,
+  updateStaffSettings,
+} from '../lib/staff.js';
+import {
+  getVouchSettings,
+  markVouchRemoved,
+  updateVouchSettings,
+  vouchLeaderboard,
+} from '../lib/vouches.js';
+import { addBotOwner, listBotOwners, removeBotOwner } from '../lib/owners.js';
+import { listBoosterRoles, listModerationActions, listPromotions, recentGuildVouches } from './queries.js';
 import { limitsFor, PREMIUM_LIMITS } from '../lib/premium.js';
 import { GENERATION_TYPES } from '../lib/generator.js';
 import { SqliteSessionStore } from './session-store.js';
@@ -38,6 +84,16 @@ import {
   settingsPage,
   statsPage,
 } from './views.js';
+import {
+  boostersPage,
+  dataPage,
+  leaderboardsPage,
+  levelingPage,
+  moderationPage,
+  staffPage,
+  vouchesPage,
+  welcomePage,
+} from './views-modules.js';
 
 const log = logger.child('dashboard');
 
@@ -100,6 +156,55 @@ function textChannels(client, guildId) {
     .filter((channel) => channel.type === ChannelType.GuildText || channel.type === ChannelType.GuildAnnouncement)
     .sort((a, b) => (a.rawPosition ?? 0) - (b.rawPosition ?? 0))
     .map((channel) => ({ id: channel.id, name: channel.name }));
+}
+
+/** Roles usable in dashboard selects: every role except @everyone, most senior first. */
+function guildRoles(client, guildId) {
+  const guild = client?.guilds?.cache?.get(guildId);
+  if (!guild) return [];
+  return [...guild.roles.cache.values()]
+    .filter((role) => role.id !== guild.id && !role.managed)
+    .sort((a, b) => (b.rawPosition ?? 0) - (a.rawPosition ?? 0))
+    .map((role) => ({ id: role.id, name: role.name }));
+}
+
+/**
+ * A channel must really live in this guild, so a crafted form cannot write
+ * settings that point at another server's channel. When the bot is not in the
+ * guild yet there is nothing to validate against, so only the id shape is
+ * checked.
+ */
+function channelBelongs(client, guildId, channelId) {
+  if (!/^\d{5,32}$/.test(String(channelId || ''))) return false;
+  const known = textChannels(client, guildId);
+  return known.length ? known.some((channel) => channel.id === channelId) : true;
+}
+
+/** Same rule for roles. */
+function roleBelongs(client, guildId, roleId) {
+  if (!/^\d{5,32}$/.test(String(roleId || ''))) return false;
+  const known = guildRoles(client, guildId);
+  return known.length ? known.some((role) => role.id === roleId) : true;
+}
+
+function optionalChannel(client, guildId, value, req) {
+  const id = String(value || '').trim();
+  if (!id) return { ok: true, value: null };
+  if (!channelBelongs(client, guildId, id)) {
+    flash(req, 'error', 'That channel does not belong to this server.');
+    return { ok: false };
+  }
+  return { ok: true, value: id };
+}
+
+function optionalRole(client, guildId, value, req) {
+  const id = String(value || '').trim();
+  if (!id) return { ok: true, value: null };
+  if (!roleBelongs(client, guildId, id)) {
+    flash(req, 'error', 'That role does not belong to this server.');
+    return { ok: false };
+  }
+  return { ok: true, value: id };
 }
 
 function bool(value) {
@@ -486,60 +591,430 @@ export function createApp(client) {
     res.redirect(`/dashboard/${guildId}/automation`);
   });
 
-  app.get('/dashboard/:guildId/filters', requireAuth, requireGuild, (req, res) => {
+  /* ------------------------------------------------------------ welcome */
+
+  app.get('/dashboard/:guildId/welcome', requireAuth, requireGuild, (req, res) => {
     const guildId = req.guildMeta.id;
     const premium = isPremiumGuild(guildId);
     render(
       res,
-      filtersPage({
+      welcomePage({
         ...viewBase(req),
         guild: req.guild,
-        filters: listFilters(guildId),
+        settings: getWelcomeSettings(guildId),
+        channels: textChannels(client, guildId),
         premium,
-        limits: limitsFor(premium),
         botPresent: botGuilds(client).has(guildId),
       }),
     );
   });
 
-  app.post('/dashboard/:guildId/filters', requireAuth, requireGuild, (req, res) => {
+  app.post('/dashboard/:guildId/welcome', requireAuth, requireGuild, (req, res) => {
     const guildId = req.guildMeta.id;
-    const premium = isPremiumGuild(guildId);
-    const limits = limitsFor(premium);
-    const action = req.body.action;
-
-    if (action === 'add') {
-      const word = String(req.body.word || '').trim().toLowerCase();
-      if (!/^[\p{L}\p{N}_'-]{1,40}$/u.test(word)) {
-        flash(req, 'error', 'Filters must be a single word up to 40 characters.');
-      } else if (listFilters(guildId).length >= limits.maxFilters) {
-        flash(req, 'error', `Your plan allows ${limits.maxFilters} filters.`);
-      } else {
-        addFilter(guildId, word, req.session.user.id);
-        flash(req, 'ok', `Filter “${word}” added.`);
-      }
-    } else if (action === 'remove') {
-      removeFilter(guildId, String(req.body.word || ''));
-      flash(req, 'ok', 'Filter removed.');
+    if (req.body.action === 'disable') {
+      const removed = deleteWelcomeSettings(guildId);
+      flash(req, removed ? 'ok' : 'error', removed ? 'Welcome messages turned off.' : 'There was no welcome embed to turn off.');
+      return res.redirect(`/dashboard/${guildId}/welcome`);
     }
-    res.redirect(`/dashboard/${guildId}/filters`);
+    const channelId = String(req.body.channel_id || '').trim();
+    if (!channelBelongs(client, guildId, channelId)) {
+      flash(req, 'error', 'Choose a text channel from this server.');
+      return res.redirect(`/dashboard/${guildId}/welcome`);
+    }
+    const title = String(req.body.title || '').trim().slice(0, 256) || 'Welcome to {server}!';
+    const description = String(req.body.description || '').trim().slice(0, 2000);
+    if (!description) {
+      flash(req, 'error', 'The welcome message cannot be empty.');
+      return res.redirect(`/dashboard/${guildId}/welcome`);
+    }
+    const banner = String(req.body.banner_url || '').trim();
+    if (banner && !/^https?:\/\/\S+$/i.test(banner)) {
+      flash(req, 'error', 'The banner must be an http(s) image URL, or left empty.');
+      return res.redirect(`/dashboard/${guildId}/welcome`);
+    }
+    saveWelcomeSettings({ guildId, channelId, title, description, bannerUrl: banner || null });
+    flash(req, 'ok', 'Welcome embed saved.');
+    res.redirect(`/dashboard/${guildId}/welcome`);
   });
 
-  app.get('/dashboard/:guildId/stats', requireAuth, requireGuild, (req, res) => {
+  /* ----------------------------------------------------------- leveling */
+
+  app.get('/dashboard/:guildId/leveling', requireAuth, requireGuild, (req, res) => {
     const guildId = req.guildMeta.id;
     const premium = isPremiumGuild(guildId);
     render(
       res,
-      statsPage({
+      levelingPage({
         ...viewBase(req),
         guild: req.guild,
-        settings: getGuildSettings(guildId),
-        stats: corpusStats(guildId),
-        daily: guildStats(guildId, 14),
+        settings: getXPSettings(guildId),
+        rewards: listLevelRewards(guildId),
+        top: getXPLeaderboard(guildId, 10),
         premium,
         botPresent: botGuilds(client).has(guildId),
       }),
     );
+  });
+
+  app.post('/dashboard/:guildId/leveling', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    const current = getXPSettings(guildId);
+    const minXP = clamp(toInt(req.body.min_xp, current.min_xp), 0, 1000);
+    const maxXP = clamp(toInt(req.body.max_xp, current.max_xp), 0, 1000);
+    const icon = XP_ICONS.includes(req.body.icon_type) ? req.body.icon_type : current.icon_type;
+    updateXPSettings(guildId, {
+      enabled: bool(req.body.enabled),
+      cooldown_seconds: clamp(toInt(req.body.cooldown_seconds, current.cooldown_seconds), 0, 3600),
+      min_xp: Math.min(minXP, maxXP),
+      max_xp: Math.max(minXP, maxXP),
+      daily_goal: clamp(toInt(req.body.daily_goal, current.daily_goal), 0, 1000),
+      daily_bonus: clamp(toInt(req.body.daily_bonus, current.daily_bonus), 0, 5000),
+      icon_type: icon,
+    });
+    flash(req, 'ok', 'XP settings saved.');
+    res.redirect(`/dashboard/${guildId}/leveling`);
+  });
+
+  app.post('/dashboard/:guildId/leveling/boost', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    if (req.body.action === 'stop') {
+      setXPBoost(guildId, 1, 0);
+      flash(req, 'ok', 'XP boost stopped.');
+      return res.redirect(`/dashboard/${guildId}/leveling`);
+    }
+    const multiplier = Math.min(10, Math.max(1, Number.parseFloat(req.body.multiplier) || 1));
+    const minutes = clamp(toInt(req.body.minutes, 60), 1, 10080);
+    setXPBoost(guildId, multiplier, minutes);
+    flash(req, 'ok', `XP boost set to ${multiplier}× for ${minutes} minutes.`);
+    res.redirect(`/dashboard/${guildId}/leveling`);
+  });
+
+  app.post('/dashboard/:guildId/leveling/rewards', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    if (req.body.action === 'remove') {
+      deleteLevelReward(guildId, clamp(toInt(req.body.level, 0), 0, 1000));
+      flash(req, 'ok', 'Level reward removed.');
+      return res.redirect(`/dashboard/${guildId}/leveling`);
+    }
+    const level = clamp(toInt(req.body.level, 0), 1, 1000);
+    const roleId = String(req.body.role_id || '').trim();
+    if (!level || !roleBelongs(client, guildId, roleId)) {
+      flash(req, 'error', 'Give a level between 1 and 1000 and a role from this server.');
+      return res.redirect(`/dashboard/${guildId}/leveling`);
+    }
+    setLevelReward(guildId, level, roleId);
+    flash(req, 'ok', `Level ${level} now grants that role.`);
+    res.redirect(`/dashboard/${guildId}/leveling`);
+  });
+
+  app.post('/dashboard/:guildId/leveling/member', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    const userId = String(req.body.user_id || '').trim();
+    const operation = String(req.body.operation || '');
+    if (!/^\d{5,32}$/.test(userId) || !['add', 'remove', 'set', 'reset'].includes(operation)) {
+      flash(req, 'error', 'Enter a valid member id and operation.');
+      return res.redirect(`/dashboard/${guildId}/leveling`);
+    }
+    const amount = operation === 'reset' ? 0 : clamp(toInt(req.body.amount, 0), 0, 10_000_000);
+    const total = changeXP(guildId, userId, operation, amount);
+    flash(req, 'ok', `Member ${userId} now has ${total.toLocaleString('en-US')} XP.`);
+    res.redirect(`/dashboard/${guildId}/leveling`);
+  });
+
+  /* -------------------------------------------------------- leaderboards */
+
+  function leaderboardOptions(settings) {
+    return {
+      timeZone: settings.timezone || 'UTC',
+      resetHour: settings.reset_hour,
+      weekStart: settings.week_start,
+      monthDay: settings.month_day,
+    };
+  }
+
+  app.get('/dashboard/:guildId/leaderboards', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    const settings = getLeaderboardSettings(guildId);
+    const premium = isPremiumGuild(guildId);
+    const range = leaderboardRange('weekly', leaderboardOptions(settings));
+    const preview = leaderboardRows(guildId, 'levels', range, 10).map((row) => ({ user_id: row.user_id, value: row.xp }));
+    render(
+      res,
+      leaderboardsPage({
+        ...viewBase(req),
+        guild: req.guild,
+        settings,
+        channels: textChannels(client, guildId),
+        preview,
+        nextResets: {
+          weekly: new Date(nextReset('weekly', settings)).toLocaleString(),
+          monthly: new Date(nextReset('monthly', settings)).toLocaleString(),
+        },
+        premium,
+        botPresent: botGuilds(client).has(guildId),
+      }),
+    );
+  });
+
+  app.post('/dashboard/:guildId/leaderboards', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    const current = getLeaderboardSettings(guildId);
+    const enabled = bool(req.body.enabled);
+    const channel = optionalChannel(client, guildId, req.body.channel_id, req);
+    if (!channel.ok) return res.redirect(`/dashboard/${guildId}/leaderboards`);
+    if (enabled && !channel.value) {
+      flash(req, 'error', 'Choose a channel before enabling automatic leaderboards.');
+      return res.redirect(`/dashboard/${guildId}/leaderboards`);
+    }
+    const timezone = String(req.body.timezone || 'UTC').trim().slice(0, 60) || 'UTC';
+    if (!isValidTimeZone(timezone)) {
+      flash(req, 'error', `“${timezone}” is not a known time zone. Use an IANA name such as Europe/London.`);
+      return res.redirect(`/dashboard/${guildId}/leaderboards`);
+    }
+    updateLeaderboardSettings(guildId, {
+      enabled,
+      channel_id: channel.value || current.channel_id,
+      weekly: bool(req.body.weekly),
+      monthly: bool(req.body.monthly),
+      levels: bool(req.body.levels),
+      messages: bool(req.body.messages),
+      reset_hour: clamp(toInt(req.body.reset_hour, current.reset_hour), 0, 23),
+      timezone,
+      week_start: clamp(toInt(req.body.week_start, current.week_start), 1, 7),
+      month_day: clamp(toInt(req.body.month_day, current.month_day), 1, 28),
+    });
+    flash(req, 'ok', 'Leaderboard settings saved.');
+    res.redirect(`/dashboard/${guildId}/leaderboards`);
+  });
+
+  /* --------------------------------------------------------------- staff */
+
+  app.get('/dashboard/:guildId/staff', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    const premium = isPremiumGuild(guildId);
+    render(
+      res,
+      staffPage({
+        ...viewBase(req),
+        guild: req.guild,
+        settings: getStaffSettings(guildId),
+        ranks: listStaffRanks(guildId),
+        promotions: listPromotions(guildId, 20),
+        channels: textChannels(client, guildId),
+        roles: guildRoles(client, guildId),
+        premium,
+        botPresent: botGuilds(client).has(guildId),
+      }),
+    );
+  });
+
+  app.post('/dashboard/:guildId/staff', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    if (req.body.action === 'template_reset') {
+      updateStaffSettings(guildId, { message_template: DEFAULT_PROMOTION_TEMPLATE });
+      flash(req, 'ok', 'Announcement template restored.');
+      return res.redirect(`/dashboard/${guildId}/staff`);
+    }
+    const announce = optionalChannel(client, guildId, req.body.announcement_channel_id, req);
+    if (!announce.ok) return res.redirect(`/dashboard/${guildId}/staff`);
+    const logChannel = optionalChannel(client, guildId, req.body.log_channel_id, req);
+    if (!logChannel.ok) return res.redirect(`/dashboard/${guildId}/staff`);
+    const template = String(req.body.message_template || '').trim().slice(0, 2000);
+    updateStaffSettings(guildId, {
+      announcement_channel_id: announce.value,
+      log_channel_id: logChannel.value,
+      announce_default: bool(req.body.announce_default),
+      ping_default: bool(req.body.ping_default),
+      message_template: template || DEFAULT_PROMOTION_TEMPLATE,
+    });
+    flash(req, 'ok', 'Staff settings saved.');
+    res.redirect(`/dashboard/${guildId}/staff`);
+  });
+
+  app.post('/dashboard/:guildId/staff/ranks', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    const roleId = String(req.body.role_id || '').trim();
+    if (!roleBelongs(client, guildId, roleId)) {
+      flash(req, 'error', 'Choose a role from this server.');
+      return res.redirect(`/dashboard/${guildId}/staff`);
+    }
+    if (req.body.action === 'remove') {
+      removeStaffRank(guildId, roleId);
+      flash(req, 'ok', 'Rank removed from the ladder.');
+      return res.redirect(`/dashboard/${guildId}/staff`);
+    }
+    setStaffRank(guildId, {
+      roleId,
+      label: String(req.body.label || '').trim().slice(0, 60),
+      position: clamp(toInt(req.body.position, 0), 0, 1000),
+      weeklyQuota: clamp(toInt(req.body.weekly_quota, 0), 0, 100_000),
+      monthlyQuota: clamp(toInt(req.body.monthly_quota, 0), 0, 1_000_000),
+      metric: req.body.metric === 'xp' ? 'xp' : 'messages',
+    });
+    flash(req, 'ok', 'Rank saved.');
+    res.redirect(`/dashboard/${guildId}/staff`);
+  });
+
+  /* ------------------------------------------------------------- vouches */
+
+  app.get('/dashboard/:guildId/vouches', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    const premium = isPremiumGuild(guildId);
+    render(
+      res,
+      vouchesPage({
+        ...viewBase(req),
+        guild: req.guild,
+        settings: getVouchSettings(guildId),
+        leaderboard: vouchLeaderboard(guildId, 10),
+        recent: recentGuildVouches(guildId, 25),
+        channels: textChannels(client, guildId),
+        roles: guildRoles(client, guildId),
+        premium,
+        botPresent: botGuilds(client).has(guildId),
+      }),
+    );
+  });
+
+  app.post('/dashboard/:guildId/vouches', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    const current = getVouchSettings(guildId);
+    const vouchChannel = optionalChannel(client, guildId, req.body.vouch_channel_id, req);
+    if (!vouchChannel.ok) return res.redirect(`/dashboard/${guildId}/vouches`);
+    const logChannel = optionalChannel(client, guildId, req.body.log_channel_id, req);
+    if (!logChannel.ok) return res.redirect(`/dashboard/${guildId}/vouches`);
+    const requiredRole = optionalRole(client, guildId, req.body.required_role_id, req);
+    if (!requiredRole.ok) return res.redirect(`/dashboard/${guildId}/vouches`);
+    const color = /^#[0-9a-f]{6}$/i.test(String(req.body.color || '').trim()) ? String(req.body.color).trim() : current.color;
+    updateVouchSettings(guildId, {
+      vouch_channel_id: vouchChannel.value,
+      log_channel_id: logChannel.value,
+      cooldown_hours: clamp(toInt(req.body.cooldown_hours, current.cooldown_hours), 0, 720),
+      min_account_age_days: clamp(toInt(req.body.min_account_age_days, current.min_account_age_days), 0, 3650),
+      required_role_id: requiredRole.value,
+      allow_self: bool(req.body.allow_self),
+      color,
+    });
+    flash(req, 'ok', 'Vouch settings saved.');
+    res.redirect(`/dashboard/${guildId}/vouches`);
+  });
+
+  app.post('/dashboard/:guildId/vouches/:vouchId/remove', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    const vouchId = Number.parseInt(req.params.vouchId, 10);
+    if (!Number.isFinite(vouchId)) {
+      flash(req, 'error', 'Invalid vouch.');
+      return res.redirect(`/dashboard/${guildId}/vouches`);
+    }
+    const reason = String(req.body.reason || '').trim().slice(0, 200) || 'removed from the dashboard';
+    const removed = markVouchRemoved(guildId, vouchId, req.session.user.id, reason);
+    flash(req, removed ? 'ok' : 'error', removed ? 'Vouch removed; it stops counting immediately.' : 'That vouch was already removed.');
+    res.redirect(`/dashboard/${guildId}/vouches`);
+  });
+
+  /* ---------------------------------------------------------- moderation */
+
+  app.get('/dashboard/:guildId/moderation', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    const premium = isPremiumGuild(guildId);
+    render(
+      res,
+      moderationPage({
+        ...viewBase(req),
+        guild: req.guild,
+        stats: getModerationStats(guildId),
+        recent: listModerationActions(guildId, 25),
+        premium,
+        botPresent: botGuilds(client).has(guildId),
+      }),
+    );
+  });
+
+  /* ------------------------------------------------------------ boosters */
+
+  app.get('/dashboard/:guildId/boosters', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    const premium = isPremiumGuild(guildId);
+    render(
+      res,
+      boostersPage({
+        ...viewBase(req),
+        guild: req.guild,
+        settings: getBoosterSettings(guildId),
+        tracked: listBoosterRoles(guildId),
+        premium,
+        botPresent: botGuilds(client).has(guildId),
+      }),
+    );
+  });
+
+  app.post('/dashboard/:guildId/boosters', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    const current = getBoosterSettings(guildId);
+    const color = /^#[0-9a-f]{6}$/i.test(String(req.body.default_color || '').trim())
+      ? String(req.body.default_color).trim()
+      : current.default_color;
+    updateBoosterSettings(guildId, { enabled: bool(req.body.enabled), default_color: color });
+    flash(req, 'ok', 'Booster role settings saved.');
+    res.redirect(`/dashboard/${guildId}/boosters`);
+  });
+
+  /* ---------------------------------------------------------------- data */
+
+  app.get('/dashboard/:guildId/data', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    const premium = isPremiumGuild(guildId);
+    render(
+      res,
+      dataPage({
+        ...viewBase(req),
+        guild: req.guild,
+        stats: corpusStats(guildId),
+        channels: textChannels(client, guildId),
+        learnedChannels: listLearnedChannels(guildId).map((row) => ({
+          channel_id: row.channel_id,
+          messages: row.weight,
+        })),
+        premium,
+        botPresent: botGuilds(client).has(guildId),
+      }),
+    );
+  });
+
+  app.post('/dashboard/:guildId/data', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    const back = `/dashboard/${guildId}/data`;
+    if (String(req.body.confirm || '').trim().toUpperCase() !== 'DELETE') {
+      flash(req, 'error', 'Type DELETE in the confirmation box to run a deletion.');
+      return res.redirect(back);
+    }
+    const action = String(req.body.action || '');
+    if (action === 'channel') {
+      const channelId = String(req.body.channel_id || '').trim();
+      if (!/^\d{5,32}$/.test(channelId)) {
+        flash(req, 'error', 'Choose a channel to clear.');
+        return res.redirect(back);
+      }
+      wipeChannel(guildId, channelId);
+      flash(req, 'ok', 'That channel\'s learned text and images were deleted.');
+    } else if (action === 'user') {
+      const userId = String(req.body.user_id || '').trim();
+      if (!/^\d{5,32}$/.test(userId)) {
+        flash(req, 'error', 'Enter a valid member id.');
+        return res.redirect(back);
+      }
+      wipeUser(guildId, userId);
+      flash(req, 'ok', 'Stored messages for that member were deleted.');
+    } else if (action === 'images') {
+      const result = wipeImages(guildId);
+      flash(req, 'ok', `${result.removed} collected image${result.removed === 1 ? '' : 's'} deleted.`);
+    } else if (action === 'all') {
+      wipeGuild(guildId);
+      flash(req, 'ok', 'The learned corpus was wiped. The server starts fresh.');
+    } else {
+      flash(req, 'error', 'Unknown deletion type.');
+    }
+    res.redirect(back);
   });
 
   app.get('/dashboard/:guildId/premium', requireAuth, requireGuild, (req, res) => {
@@ -569,7 +1044,35 @@ export function createApp(client) {
   });
 
   app.get('/admin', requireAuth, requireAdmin, (req, res) => {
-    render(res, adminPage({ ...viewBase(req), keys: listPremiumKeys(50), stats: globalStats() }));
+    render(
+      res,
+      adminPage({
+        ...viewBase(req),
+        keys: listPremiumKeys(50),
+        stats: globalStats(),
+        owners: listBotOwners(),
+      }),
+    );
+  });
+
+  app.post('/admin/owners', requireAuth, requireAdmin, (req, res) => {
+    const userId = String(req.body.user_id || '').trim();
+    if (!/^\d{5,32}$/.test(userId)) {
+      flash(req, 'error', 'Bot owners are identified by their Discord user id.');
+      return res.redirect('/admin');
+    }
+    try {
+      if (req.body.action === 'remove') {
+        const removed = removeBotOwner(userId);
+        flash(req, removed ? 'ok' : 'error', removed ? `Removed ${userId} from the bot owners.` : 'That account is not an added owner.');
+      } else {
+        const added = addBotOwner(userId, req.session.user.id);
+        flash(req, added ? 'ok' : 'error', added ? `${userId} can now run bot-owner commands.` : 'That account is already a bot owner.');
+      }
+    } catch (error) {
+      flash(req, 'error', error.message);
+    }
+    res.redirect('/admin');
   });
 
   app.post('/admin/keys', requireAuth, requireAdmin, (req, res) => {
