@@ -110,7 +110,14 @@ async function get(path) {
 }
 
 async function post(path, fields) {
-  const body = new URLSearchParams({ _csrf: CSRF, ...fields });
+  // Repeated fields (checkbox groups such as commands[]) must be appended one
+  // by one, so `extended: false` on the server turns them into an array.
+  const body = new URLSearchParams();
+  body.set('_csrf', CSRF);
+  for (const [key, value] of Object.entries(fields)) {
+    if (Array.isArray(value)) for (const item of value) body.append(key, item);
+    else body.set(key, String(value));
+  }
   const response = await fetch(`${base}${path}`, {
     method: 'POST',
     headers: { Cookie: sessionCookie, 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -149,6 +156,16 @@ for (const [name, suffix] of routes) {
     assert.ok(!html.includes('undefined</'), 'template leaked undefined');
   });
 }
+
+await check('every POST form carries a CSRF token', async () => {
+  const pages = [...routes.map(([name, suffix]) => [name, `/dashboard/${GUILD_ID}${suffix}`]), ['owner panel', '/admin']];
+  for (const [name, path] of pages) {
+    const { html } = await get(path);
+    const forms = (html.match(/<form method="post"/g) || []).length;
+    const tokens = (html.match(/name="_csrf"/g) || []).length;
+    assert.equal(tokens, forms, `${name} has ${forms} POST forms but ${tokens} CSRF tokens`);
+  }
+});
 
 await check('operator page lists bot owners', async () => {
   const { status, html } = await get('/admin');
@@ -306,6 +323,18 @@ await check('staff adds, updates and removes a rank', async () => {
   assert.equal(staff.listStaffRanks(GUILD_ID).length, 0);
 });
 
+await check('staff removes a rank whose role disappeared from Discord', async () => {
+  await post(`/dashboard/${GUILD_ID}/staff/ranks`, { action: 'add', role_id: '300000000000000001', label: 'Moderator' });
+  assert.equal(staff.listStaffRanks(GUILD_ID).length, 1);
+  fakeGuild.roles.cache.delete('300000000000000001');
+  try {
+    await post(`/dashboard/${GUILD_ID}/staff/ranks`, { action: 'remove', role_id: '300000000000000001' });
+    assert.equal(staff.listStaffRanks(GUILD_ID).length, 0, 'stale rank could not be removed');
+  } finally {
+    fakeGuild.roles.cache.set('300000000000000001', role);
+  }
+});
+
 await check('staff rejects a role that is not in the server', async () => {
   await post(`/dashboard/${GUILD_ID}/staff/ranks`, { action: 'add', role_id: '5555555555', label: 'Ghost' });
   assert.equal(staff.listStaffRanks(GUILD_ID).length, 0);
@@ -376,6 +405,57 @@ await check('data wipes a member and all images', async () => {
 });
 
 /* ------------------------------------------------------------------- admin */
+
+await check('owner panel shows bot status and the owner-only command list', async () => {
+  const { status, html } = await get('/admin');
+  assert.equal(status, 200);
+  assert.ok(html.includes('Owner panel'), 'owner panel heading missing');
+  assert.ok(html.includes('Owner-only commands'), 'owner-only command card missing');
+  assert.ok(html.includes('value="wipe"'), 'registered commands missing from the config list');
+  assert.ok(html.includes('Uptime'), 'bot status missing');
+  const dashboard = await get(`/dashboard/${GUILD_ID}`);
+  assert.ok(dashboard.html.includes('href="/admin"'), 'owner panel link missing from the navigation');
+});
+
+await check('owner-only command list is saved and enforced', async () => {
+  const owners = await import('../src/lib/owners.js');
+  assert.equal(owners.requiresBotOwner('help'), false);
+  const response = await post('/admin/commands', { commands: ['botowner', 'deploy', 'help'] });
+  assert.equal(response.status, 302);
+  assert.equal(response.location, '/admin');
+  assert.deepEqual(owners.listOwnerOnlyCommands(), ['botowner', 'deploy', 'help']);
+  assert.equal(owners.requiresBotOwner('help'), true);
+  assert.equal(owners.requiresBotOwner('wipe'), false);
+  assert.equal(owners.requiresBotOwner('premium', 'redeem'), false);
+
+  // /botowner cannot be dropped from the guarded list.
+  await post('/admin/commands', { commands: ['help'] });
+  assert.ok(owners.listOwnerOnlyCommands().includes('botowner'));
+
+  // Unknown names are ignored instead of stored.
+  await post('/admin/commands', { commands: ['not-a-command', 'help'] });
+  assert.deepEqual(owners.listOwnerOnlyCommands(), ['botowner', 'help']);
+
+  await post('/admin/commands', { commands: ['botowner', 'deploy', 'premium', 'wipe'] });
+  assert.equal(owners.requiresBotOwner('help'), false);
+});
+
+await check('a bot owner without ADMIN_USER_IDS can still open the owner panel', async () => {
+  const { config } = await import('../src/lib/config.js');
+  const savedAdmins = config.adminUserIds;
+  const savedOwners = config.ownerIds;
+  try {
+    config.adminUserIds = [];
+    const allowed = await get('/admin');
+    assert.equal(allowed.status, 200, 'BOT_OWNER_IDS account was refused');
+    config.ownerIds = [];
+    const denied = await get('/admin');
+    assert.equal(denied.status, 403, 'a non-owner reached the owner panel');
+  } finally {
+    config.adminUserIds = savedAdmins;
+    config.ownerIds = savedOwners;
+  }
+});
 
 await check('admin adds and removes a bot owner', async () => {
   await post('/admin/owners', { user_id: '4242424242' });
