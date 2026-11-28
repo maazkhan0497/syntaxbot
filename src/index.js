@@ -13,6 +13,7 @@ import { commands, commandPayload } from './commands/index.js';
 import { handleLegacyCommand } from './commands/legacy.js';
 import { matchPrefix } from './lib/prefix.js';
 import { helpPayload, handleAotrComponent } from './lib/aotr-help.js';
+import { botWasPinged, claimAotrHelpCooldown } from './lib/ping.js';
 import { OWNER_ONLY_COMMANDS, isBotOwner } from './lib/owners.js';
 import { cleanupBoosterRole } from './commands/booster.js';
 import { renderWelcomeEmbed } from './commands/welcome.js';
@@ -23,39 +24,18 @@ import { langOf, respond } from './commands/util.js';
 const log = logger.child('bot');
 const startedAt = Date.now();
 
-/** Users who pinged the AOTR help desk recently, so a ping storm answers once. */
-const aotrHelpCooldowns = new Map();
-const AOTR_HELP_COOLDOWN_MS = 45_000;
-
-function botWasPinged(message, client) {
-  if (message.mentions?.users?.has(client.user.id)) return true;
-  if (message.mentions?.repliedUser?.id === client.user.id) return true;
-  const botRoles = message.guild?.members?.me?.roles?.cache;
-  if (!botRoles || !message.mentions?.roles?.size) return false;
-  for (const role of message.mentions.roles.values()) {
-    // @everyone is technically a role the bot has, but answering every
-    // announcement ping would be spam. Only real roles count.
-    if (role.id !== message.guild.id && botRoles.has(role.id)) return true;
-  }
-  return false;
-}
-
-function claimAotrHelpCooldown(guildId, userId) {
-  const key = `${guildId}:${userId}`;
-  const now = Date.now();
-  const last = aotrHelpCooldowns.get(key) || 0;
-  if (now - last < AOTR_HELP_COOLDOWN_MS) return false;
-  aotrHelpCooldowns.set(key, now);
-  if (aotrHelpCooldowns.size > 5000) {
-    for (const [entry, timestamp] of aotrHelpCooldowns) {
-      if (now - timestamp > AOTR_HELP_COOLDOWN_MS) aotrHelpCooldowns.delete(entry);
-    }
-  }
-  return true;
-}
+// Command registration runs on every boot unless it is explicitly turned off.
+// Registering on boot is what makes new commands appear right after a restart;
+// the old opt-in default left servers staring at an empty slash list.
+const AUTO_DEPLOY_ENABLED = !['0', 'false', 'no', 'off'].includes(
+  String(process.env.AUTO_DEPLOY_COMMANDS ?? '').trim().toLowerCase(),
+);
 
 async function registerCommands(client) {
-  if (!['1', 'true', 'yes'].includes(String(process.env.AUTO_DEPLOY_COMMANDS || '').toLowerCase())) return;
+  if (!AUTO_DEPLOY_ENABLED) {
+    log.warn('automatic command registration is disabled (AUTO_DEPLOY_COMMANDS=false) — run `npm run deploy-commands` after changing commands');
+    return;
+  }
   try {
     if (config.devGuildId) {
       const guild = await client.guilds.fetch(config.devGuildId);
@@ -79,7 +59,7 @@ async function registerCommands(client) {
       log.info(`registered ${commandPayload.length} global commands`);
     }
   } catch (error) {
-    log.error('automatic command registration failed — run `npm run deploy-commands`', error);
+    log.error('automatic command registration failed — check that the bot was invited with the applications.commands scope, then run `npm run deploy-commands`', error);
   }
 }
 
@@ -117,6 +97,7 @@ async function main() {
     }
     startScheduler(ready);
     startLeaderboardScheduler(ready);
+    log.info(`AOTR help desk ready: ${commandPayload.length} commands, ping the bot or use /aotr`);
     await registerCommands(ready);
 
     if (config.dashboard.enabled) {
@@ -151,8 +132,12 @@ async function main() {
         const handled = await handleLegacyCommand(message, prefix);
         if (handled) return;
       }
-      if (botWasPinged(message, client) && claimAotrHelpCooldown(message.guild.id, message.author.id)) {
-        await message.reply(helpPayload());
+      if (botWasPinged(message, client)) {
+        if (!claimAotrHelpCooldown(message.guild.id, message.author.id)) return;
+        log.info(`AOTR help desk opened for ${message.author.tag} in ${message.guild.name} (${message.guild.id})`);
+        await message.reply(helpPayload()).catch((error) => {
+          log.error(`could not reply to ${message.author.tag}'s ping — check View Channel, Send Messages and Embed Links`, error);
+        });
         return;
       }
       const xpAward = awardMessageXP({ guildId: message.guild.id, userId: message.author.id, content: message.content, now: message.createdTimestamp });
@@ -237,7 +222,7 @@ async function main() {
     }
   });
 
-  client.on(Events.GuildCreate, (guild) => {
+  client.on(Events.GuildCreate, async (guild) => {
     if (!isAllowedGuild(guild.id)) {
       log.warn(`joined ${guild.name} (${guild.id}) but it is not allowed — leaving`);
       guild.leave().catch((error) => log.error(`could not leave guild ${guild.id}`, error));
@@ -245,6 +230,12 @@ async function main() {
     }
     log.info(`joined guild ${guild.name} (${guild.id})`);
     getGuildSettings(guild.id);
+    if (AUTO_DEPLOY_ENABLED) {
+      await guild.commands
+        .set(commandPayload)
+        .then(() => log.info(`registered ${commandPayload.length} commands in new guild ${guild.name}`))
+        .catch((error) => log.warn(`could not register commands in ${guild.name}`, error.message));
+    }
   });
 
   client.on(Events.GuildMemberAdd, async (member) => {
