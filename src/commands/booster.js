@@ -13,6 +13,7 @@ import {
   saveBoosterRole,
   updateBoosterSettings,
 } from '../lib/store.js';
+import { isBotOwner as isConfiguredBotOwner } from '../lib/owners.js';
 import { canManageGuild, respond, safeExecute, slash } from './util.js';
 
 const log = logger.child('booster');
@@ -101,7 +102,10 @@ async function canBotManageRoles(guild) {
 }
 
 async function isBotOwner(interaction) {
+  // Use the same owner list everywhere: BOT_OWNER_IDS plus owners added with
+  // /botowner or the dashboard, not only ADMIN_USER_IDS and the app owner.
   if (config.adminUserIds.includes(interaction.user.id)) return true;
+  if (isConfiguredBotOwner(interaction.user.id)) return true;
   const app = interaction.client.application;
   let owner = app?.owner;
   if (!owner && app?.fetch) {
