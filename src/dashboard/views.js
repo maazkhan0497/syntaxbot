@@ -74,6 +74,10 @@ background:var(--panel);transition:.15s}
 .price{font-size:13px;color:var(--muted)}
 .chart{width:100%;height:170px}
 footer.foot{color:#5f6a7f;font-size:12.5px;text-align:center;padding:26px}
+.checklist{max-height:440px;overflow:auto;padding-right:6px}
+.checklist .check{align-items:flex-start}
+.checklist .check span{display:block}
+.checklist .check code{font-size:12.5px}
 .toast{display:none}
 @media(max-width:640px){.hero h1{font-size:30px}main{padding:20px 14px 60px}table{font-size:13px}}
 `;
@@ -83,7 +87,7 @@ function nav({ user, loginUrl, active }) {
     <a class="brand" href="/"><span class="logo">∿</span> SyntaxBot</a>
     <nav>
       ${user ? `<a href="/dashboard">Servers</a>` : ''}
-      ${user ? `<a href="/dashboard">Dashboard</a>` : ''}
+      ${user?.owner ? `<a href="/admin">Owner panel</a>` : ''}
       ${
         user
           ? `<span class="user"><img src="${e(user.avatar)}" alt=""> ${e(user.username)}</span>
@@ -466,7 +470,28 @@ export function premiumPage({ user, loginUrl, guild, settings, premium, limits, 
   return layout({ title: `Premium · ${guild.name}`, user, loginUrl, body });
 }
 
-export function adminPage({ user, loginUrl, keys, flash, stats, owners = [] }) {
+function formatUptime(seconds) {
+  const total = Math.max(0, Math.round(Number(seconds) || 0));
+  const days = Math.floor(total / 86400);
+  const hours = Math.floor((total % 86400) / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  if (days) return `${days}d ${hours}h`;
+  if (hours) return `${hours}h ${minutes}m`;
+  return `${minutes}m`;
+}
+
+export function adminPage({
+  user,
+  loginUrl,
+  keys,
+  flash,
+  stats,
+  owners = [],
+  ownerOnly = [],
+  commands = [],
+  adminUserIds = [],
+  bot = null,
+}) {
   const rows = keys
     .map(
       (key) => `<tr><td><code>${e(key.key)}</code></td><td>${key.duration_days}d</td><td>${key.redeemed_at ? `redeemed by ${e(key.redeemed_guild || '')}` : '<span class="badge ok">unused</span>'}</td><td>${new Date(key.created_at * 1000).toLocaleDateString()}</td></tr>`,
@@ -481,18 +506,58 @@ export function adminPage({ user, loginUrl, keys, flash, stats, owners = [] }) {
       }</td></tr>`,
     )
     .join('');
+  const ownerOnlySet = new Set(ownerOnly);
+  const commandRows = commands
+    .map(
+      (command) => `<label class="check"><input type="checkbox" name="commands" value="${e(command.name)}" ${ownerOnlySet.has(command.name) ? 'checked' : ''} ${command.name === 'botowner' ? 'disabled checked' : ''}><span><code>/${e(command.name)}</code> — ${e(command.description || '')}</span></label>`,
+    )
+    .join('');
+  const guardedNote = ownerOnlySet.has('botowner')
+    ? ''
+    : '<p class="muted" style="font-size:12.5px">Saving adds <code>/botowner</code> back — it must stay owner-only so the list cannot be edited by someone who is not an owner.</p>';
   const body = `<main>
   ${flashBlock(flash)}
-  <h1>Operator admin</h1>
-  <p class="lead">Instance totals: ${stats.guilds} servers · ${stats.messages.toLocaleString('en-US')} messages · ${stats.generated.toLocaleString('en-US')} generations.</p>
-  <div class="card" style="margin-bottom:16px">
-    <h2>Bot owners</h2>
-    <p class="muted" style="margin-top:0">Owners may run <code>/deploy</code>, <code>/premium</code>, <code>/wipe</code> and <code>/botowner</code>. Accounts from <code>BOT_OWNER_IDS</code> are permanent.</p>
+  <h1>Owner panel</h1>
+  <p class="lead">Everything an instance owner needs: bot health, owners, premium keys and which commands stay owner-only.</p>
+  <section class="grid cols-3" style="margin-bottom:16px">
+    <div class="card">
+      <h3>Bot status</h3>
+      <p style="margin:0 0 4px"><b>${e(bot ? bot.tag : 'not connected')}</b></p>
+      <p class="muted" style="margin:0;font-size:13px">${bot ? `${bot.guilds} server${bot.guilds === 1 ? '' : 's'} · ${bot.ping === null ? 'no gateway ping' : `${bot.ping} ms`}` : 'No gateway client in this process'}</p>
+      <p class="muted" style="margin:6px 0 0;font-size:13px">Uptime ${e(formatUptime(bot?.uptimeSeconds))}</p>
+    </div>
+    <div class="card">
+      <h3>Instance totals</h3>
+      <p class="stat" style="font-size:24px;margin:0">${stats.guilds} <span class="stat-label">servers</span></p>
+      <p class="muted" style="margin:6px 0 0;font-size:13px">${stats.messages.toLocaleString('en-US')} messages learned<br>${stats.generated.toLocaleString('en-US')} generations published</p>
+    </div>
+    <div class="card">
+      <h3>Access</h3>
+      <p class="muted" style="margin:0;font-size:13px">${owners.length} bot owner${owners.length === 1 ? '' : 's'}<br>${ownerOnlySet.size} owner-only command${ownerOnlySet.size === 1 ? '' : 's'}<br>${adminUserIds.length} ADMIN_USER_IDS operator${adminUserIds.length === 1 ? '' : 's'}</p>
+      <p class="muted" style="margin:6px 0 0;font-size:12.5px">${adminUserIds.length ? `Operators: ${adminUserIds.map((id) => e(id)).join(', ')}` : 'No extra ADMIN_USER_IDS configured.'}</p>
+    </div>
+  </section>
+  <div class="grid cols-2" style="margin-bottom:16px">
+    <div class="card">
+      <h2>Owner-only commands</h2>
+      <p class="muted">Only bot owners can run the commands ticked below. Everyone else gets “restricted to the bot owner”. <code>/premium redeem</code> always stays available to server managers.</p>
+      ${commands.length
+        ? `<form method="post" action="/admin/commands">
+            <div class="checklist">${commandRows}</div>
+            ${guardedNote}
+            <p style="margin:14px 0 0"><button type="submit">Save owner-only commands</button></p>
+          </form>`
+        : '<p class="muted">No commands are registered in this process.</p>'}
+    </div>
+    <div class="card">
+      <h2>Bot owners</h2>
+      <p class="muted" style="margin-top:0">Owners may run the owner-only commands and open this panel. Accounts from <code>BOT_OWNER_IDS</code> are permanent.</p>
     <form method="post" action="/admin/owners" style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:14px">
       <div class="field" style="flex:1;min-width:220px;margin:0"><label>Discord user ID</label><input type="text" name="user_id" maxlength="32" placeholder="123456789012345678" required></div>
       <button type="submit">Add owner</button>
     </form>
-    ${owners.length ? `<table><thead><tr><th>Account</th><th>Source</th><th></th></tr></thead><tbody>${ownerRows}</tbody></table>` : '<p class="muted">No owners configured.</p>'}
+      ${owners.length ? `<table><thead><tr><th>Account</th><th>Source</th><th></th></tr></thead><tbody>${ownerRows}</tbody></table>` : '<p class="muted">No owners configured.</p>'}
+    </div>
   </div>
   <div class="grid cols-2">
     <div class="card">
@@ -509,7 +574,7 @@ export function adminPage({ user, loginUrl, keys, flash, stats, owners = [] }) {
     </div>
   </div>
 </main>`;
-  return layout({ title: 'Operator admin', user, loginUrl, body });
+  return layout({ title: 'Owner panel', user, loginUrl, body });
 }
 
 export function errorPage({ user, loginUrl, title, message, status }) {
