@@ -34,16 +34,16 @@ const EXTRA_ALIASES = {
 };
 
 const INTENTS = [
-  /\bphow (?:do|can|should|would|does|to)\b/,
-  /\bwhat(?:s'|s| is are does|do)\b/,
-  /\bwhatz\b/,
-  /\explain\b/,
-  /\bcommand(?:ss)�\b/,
+  /\bhow (?:do|can|should|would|does|to)\b/,
+  /\bwhat(?:'s|s| is| are| does| do)\b/,
+  /\bwhats\b/,
+  /\bexplain\b/,
+  /\bcommand(?:s)?\b/,
   /\bhelp (?:me|with|on)\b/,
   /\bwhere (?:do|can|is)\b/,
   /\busage\b/,
   /\bworks?\b/,
-  /\bmean([:ming}+?\b/,
+  /\bmean(?:s|ing)?\b/,
   /\busing?\b/,
   /\bcan i\b/,
   /\bdo i\b/,
@@ -75,7 +75,8 @@ export function commandHelpIndex(payload = commandPayload) {
     entries.push(entry);
     byPath.set(entry.path.join(' '), entry);
 
-    for (const option of json.options || []) {      if (option.type === TYPE_SUBCOMMAND) {
+    for (const option of json.options || []) {
+      if (option.type === TYPE_SUBCOMMAND) {
         const sub = makeEntry([json.name, option.name], option.description, option.options, { parent: json.name });
         entries.push(sub);
         byPath.set(sub.path.join(' '), sub);
@@ -155,7 +156,7 @@ export function findCommandQuestion(content, { pinged = false } = {}) {
   return null;
 }
 
-/* ---------------------------------------------------------------- answers */
+/* ------------------------------------------------------------------ answers */
 
 function optionLines(entry) {
   return entry.options
@@ -163,9 +164,9 @@ function optionLines(entry) {
     .map((option) => {
       const required = option.required ? ' **(required)**' : '';
       const choices = option.choices?.length
-        ? ` — one of ${option.choices.map((choice) => `\`$choice.name}\`).join(', ')}`
+        ? ` — one of ${option.choices.map((choice) => `\`${choice.name}\``).join(', ')}`
         : '';
-      return `• \`${option.name}`${required} — ${option.description || 'no description' }${choices}`;
+      return `• \`${option.name}\`${required} — ${option.description || 'no description'}${choices}`;
     });
 }
 
@@ -181,7 +182,7 @@ export function commandUsage(entry) {
 export function commandHelpEmbed(entry) {
   const embed = new EmbedBuilder()
     .setColor(AOTR_COLOR)
-    .setTitle(` 📘 /${entry.path.join(' ')}`.slice(0, 256))
+    .setTitle(`📘 /${entry.path.join(' ')}`.slice(0, 256))
     .setDescription(
       [
         entry.description,
@@ -223,7 +224,7 @@ const POPULAR = [
   ['builds', 'verified AOTR builds'],
   ['rank', 'your level card'],
   ['balance', 'wallet and net worth'],
-  ['stop', 'roles, equipment and markets'],
+  ['shop', 'roles, equipment and markets'],
   ['serverinfo', 'rules, roles and guidelines'],
   ['daily', 'your daily Titan Shards'],
 ];

@@ -171,8 +171,8 @@ function staffAnswer(facts) {
   const staff = facts.roles.filter((role) => /staff|mod|admin|owner|helper/i.test(role));
   return [
     'Staff are the members with the moderation roles.',
-    staff.length ? `Here that means: ${staff.slice(0, 69).join(', ')}.` : '',
-    'Ping a moderator or open a ticket with `/ticket` If something needs attention.',
+    staff.length ? `Here that means: ${staff.slice(0, 6).join(', ')}.` : '',
+    'Ping a moderator or open a ticket with `/ticket` if something needs attention.',
   ]
     .filter(Boolean)
     .join(' ');
@@ -180,9 +180,9 @@ function staffAnswer(facts) {
 
 function roleLookup(content, guild) {
   const text = content.toLowerCase();
-  const ask = /\b(how (?:do|can) (?:the )?(?:sserver |discord )?owner|who owns (?:the|this)? ?(?:server|discord)|server owner)\b/.test(text);
+  const ask = /\b(how (?:do|can) i get|how to get|how do i become|what is|whats|what's)\b/.test(text);
   if (!ask) return null;
-  const roles = [...(guild?.roles?.cache?.values?.() || [])];
+  const roles = [...(guild?.roles?.cache?.values?.() || [])].filter((role) => role.id !== guild?.id);
   const match = roles.find((role) => {
     const name = String(role.name || '').toLowerCase();
     return name.length > 2 && new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(text);
@@ -197,65 +197,59 @@ function roleLookup(content, guild) {
 /* ---------------------------------------------------------------- matching */
 
 const CHECKS = [
-  { test: /\b(who(?:'s| is) (?:the )?(?:sserver |discord )?owner|who owns (?:the|this)? ?(?:server|discord)|server owner)\b/, answer: ownerAnswer },
-  { test: /\b(how many (?:channels|people|users)|member count|how members)‹Ë[œİÙ\ˆY[X™\œĞ[œİÙ\ˆKˆÈ\İˆ×ŠİÈX[H
-Î˜Ú[›™[ß^Ú[›™[ß›ÚXÙHÚ[›™[Ê_Ú[›™[Ûİ[
-W‹Ë[œİÙ\ˆÚ[›™[Ğ[œİÙ\ˆKˆÈ\İˆ×ŠİÈX[H›Û\ßÚ]›Û\ßÚXÚ›Û\ß›ÛH\İ\İ
-ÎH
-OÜ›Û\ÊW‹Ë[œİÙ\ˆ›Û\Ğ[œİÙ\ˆKˆÈ\İˆ×ŠÚ[ˆØ\È
-Î_\ÊHÙ\™\ˆ
-Î›XY_Ü™X]Y
-_Ù\™\ˆ
-Î˜YÙ_Ü™X]Y
-_İÈÛ\È
-Î_\ÊHÙ\™\ŠW‹Ë[œİÙ\ˆÜ™X]Y[œİÙ\ˆKˆÈ\İˆ×Š›ÛÜİÏß›ÛÜİ]™[š]›È]™[
-W‹Ë[œİÙ\ˆ›ÛÜİ[œİÙ\ˆKˆÈ\İˆ×™\šYšXØ][Ûˆ]™[‹Ë[œİÙ\ˆ™\šYšXØ][Û[œİÙ\ˆKˆÈ\İˆ×œİY™—Ÿ›[Ù\˜]ÜœÏ×ŸÚÈ\™HH
-Î›[ÙßYZ[œÊW‹Ë[œİÙ\ˆİY™[œİÙ\ˆKˆÈ\İˆ×™Ù[\Ï×‹Ë[œİÙ\ˆÙ[\Ğ[œİÙ\ˆKˆÈ\İˆ×Š][ˆ
-OÜÚ\™Ï×Ÿ˜İ\œ™[˜ŞWŸšİÈ
-Î™ßØ[ŠHHX\›—ŸšİÈÈX\›—‹Ë[œİÙ\ˆÚ\™Ğ[œİÙ\ˆKˆÈ\İˆ×Š]™[Ïß˜[šÚ[™ß˜[šÈ\
-W‹Ë[œİÙ\ˆ˜[šĞ[œİÙ\ˆKˆÈ\İˆ×œÚÜŸÚ]Ø[ˆH^W‹Ë[œİÙ\ˆÚÜ[œİÙ\ˆKˆÈ\İˆ×š[š]\Ï×ŸšİÈ
-Î™ßØ[ŠHH[š]W‹Ë[œİÙ\ˆ[š]\Ğ[œİÙ\ˆKˆÈ\İˆ×œ[\Ï×‹Ë[œİÙ\ˆ[\Ğ[œİÙ\ˆKˆÈ\İˆ×˜Y\Ï×Ÿ˜Y[™×Ÿ^‹Ë[œİÙ\ˆ˜YP[œİÙ\ˆK—NÂ‚˜ÛÛœİÕT”‘SÖWÕÓÔ‘ÈH×ŠÙ^\ÏßÛÛØÜ›ÛÏßX\ÚÜÏßÜ[œÏß™\ÛÛ˜[˜ÙJW‹ÎÂ‚‹ÊŠ‚ˆ
-ˆ™]\›œÈHÚÜÜÚÙ[ˆ[œİÙ\‹Üˆ[Ú[ˆHY\ÜØYÙH\È›İH]Y\İ[Û‚ˆ
-ˆX›İ]HÙ\™\‹ˆ[™ÙY[İÜÈ˜\™HÜXÈÛÜ™È
-›İÛ™\È‹œ›Û\ÈŠHœ›ÛBˆ
-ˆÛÛY[Û™HÚÈ[X™\˜][HY™\ÜÙYH›İ‚ˆ
-‹Â™^Ü[˜İ[Ûˆš[™Ù\™\‘˜Xİ
-ÛÛ[İZ[È[™ÙYH˜[ÙHHHßJHÂˆÛÛœİ^Hİš[™ÊÛÛ[	ÉÊKÓİÙ\Ø\ÙJ
-Kœ™\XÙJ×ÊËÙË	È	ÊKš[J
-NÂˆYˆ
-]^
-H™]\›ˆ[Â‚ˆËÈÛ›H]Y\İ[ÛœÈÙ]˜XİÎˆHY\ÜØYÙH]Y\™[HY[[ÛœÈHÚÜÚİ[ˆËÈİ^H›Ü›X[ÛÛ™\œØ][Û‹‚ˆÛÛœİ\ÚÙYH^š[˜ÛY\Ê	ÏÉÊH×ŠİßÚ]ÚßÚXÚÚ\™_Ú[ŸÈ[İ_Ù\ÊW‹Ë\İ
-^
-NÂˆYˆ
-X\ÚÙY	‰ˆ\[™ÙY
-H™]\›ˆ[Â‚ˆÛÛœİ›ÛHH›ÛSÛÚİ\
-^İZ[
-NÂˆYˆ
-›ÛJH™]\›ˆ›ÛNÂ‚ˆ›Üˆ
-ÛÛœİÚXÚÈÙˆÒPÒÔÊHÂˆYˆ
-XÚXÚË\İ\İ
-^
-JHÛÛ[YNÂˆ™]\›ˆÚXÚË˜[œİÙ\ŠİZ[˜XİÊİZ[
-KİZ[
-NÂˆB‚ˆÛÛœİİ\œ™[˜ŞHH^›X]Ú
-ÕT”‘SÖWÕÓÔ‘ÊOË–ÌNÂˆYˆ
-İ\œ™[˜ŞJHÂˆÛÛœİ[œİÙ\ˆHİ\œ™[˜ŞP[œİÙ\Šİ\œ™[˜ŞJNÂˆYˆ
-[œİÙ\ŠH™]\›ˆ[œİÙ\ÂˆB‚ˆYˆ
-[™ÙY
-HÂˆYˆ
-×›İÛ™\—‹Ë\İ
-^
-JH™]\›ˆİÛ™\[œİÙ\ŠİZ[˜XİÊİZ[
-JNÂˆYˆ
-×œ›Û\Ï×‹Ë\İ
-^
-JH™]\›ˆ›Û\Ğ[œİÙ\ŠİZ[˜XİÊİZ[
-JNÂˆYˆ
-×˜Ú[›™[Ï×‹Ë\İ
-^
-JH™]\›ˆÚ[›™[Ğ[œİÙ\ŠİZ[˜XİÊİZ[
-JNÂˆYˆ
-×˜›ÛÜİÏ×‹Ë\İ
-^
-JH™]\›ˆ›ÛÜİ[œİÙ\ŠİZ[˜XİÊİZ[
-JNÂˆB‚ˆ™]\›ˆ[ÂŸB
+  { test: /\b(who(?:'s| is) (?:the )?(?:server |discord )?owner|who owns (?:the|this)? ?(?:server|discord)|server owner)\b/, answer: ownerAnswer },
+  { test: /\b(how many (?:members|people|users)|member count|how big is (?:the|this) server|how many members)\b/, answer: membersAnswer },
+  { test: /\b(how many (?:channels|text channels|voice channels)|channel count)\b/, answer: channelsAnswer },
+  { test: /\b(how many roles|what roles|which roles|role list|list (?:the )?roles)\b/, answer: rolesAnswer },
+  { test: /\b(when was (?:the|this) server (?:made|created)|server (?:age|created)|how old is (?:the|this) server)\b/, answer: createdAnswer },
+  { test: /\b(boosts?|boost level|nitro level)\b/, answer: boostAnswer },
+  { test: /\bverification level\b/, answer: verificationAnswer },
+  { test: /\bstaff\b|\bmoderators?\b|\bwho are the (?:mods|admins)\b/, answer: staffAnswer },
+  { test: /\bgems?\b/, answer: gemsAnswer },
+  { test: /\b(titan )?shards?\b|\bcurrency\b|\bhow (?:do|can) i earn\b|\bhow to earn\b/, answer: shardsAnswer },
+  { test: /\b(xp|levels?|ranking|rank up)\b/, answer: rankAnswer },
+  { test: /\bshop\b|\bwhat can i buy\b/, answer: shopAnswer },
+  { test: /\binvites?\b|\bhow (?:do|can) i invite\b/, answer: invitesAnswer },
+  { test: /\brules?\b/, answer: rulesAnswer },
+  { test: /\btrades?\b|\btrading\b|\btax\b/, answer: tradeAnswer },
+];
+
+const CURRENCY_WORDS = /\b(keys?|gold|scrolls?|masks?|spins?|resonance)\b/;
+
+/**
+ * Returns a short spoken answer, or null when the message is not a question
+ * about the server. `pinged` allows bare topic words ("owner?", "roles") from
+ * someone who deliberately addressed the bot.
+ */
+export function findServerFact(content, guild, { pinged = false } = {}) {
+  const text = String(content || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  if (!text) return null;
+
+  // Only questions get facts: a message that merely mentions the shop should
+  // stay normal conversation.
+  const asked = text.includes('?') || /\b(how|what|who|which|where|when|do you|does)\b/.test(text);
+  if (!asked && !pinged) return null;
+
+  const role = roleLookup(text, guild);
+  if (role) return role;
+
+  for (const check of CHECKS) {
+    if (!check.test.test(text)) continue;
+    return check.answer(guildFacts(guild), guild);
+  }
+
+  const currency = text.match(CURRENCY_WORDS)?.[0];
+  if (currency) {
+    const answer = currencyAnswer(currency);
+    if (answer) return answer;
+  }
+
+  if (pinged) {
+    if (/\bowner\b/.test(text)) return ownerAnswer(guildFacts(guild));
+    if (/\broles?\b/.test(text)) return rolesAnswer(guildFacts(guild));
+    if (/\bchannels?\b/.test(text)) return channelsAnswer(guildFacts(guild));
+    if (/\bboosts?\b/.test(text)) return boostAnswer(guildFacts(guild));
+  }
+
+  return null;
+}
