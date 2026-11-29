@@ -27,6 +27,7 @@ import {
 } from './lib/command-help.js';
 import { findServerFact } from './lib/server-facts.js';
 import { aiChatReply, channelHistory } from './lib/ai-chat.js';
+import { spoilerGate } from './lib/aotr-knowledge.js';
 import { handleRpgComponent } from './lib/rpg-ui.js';
 import { handleGiveComponent } from './commands/give.js';
 import { handleMarketComponent } from './commands/market.js';
@@ -161,6 +162,14 @@ async function main() {
 
   /** AI chat first, then the canned replies when no key or the request fails. */
   const answerChat = async (message, text, owner) => {
+    // Major story spoilers need a yes/no first; the gate also handles the reply.
+    const gate = spoilerGate({ guildId: message.guild.id, userId: message.author.id, text });
+    if (gate) {
+      await message
+        .reply({ content: gate.message, allowedMentions: { parse: [], repliedUser: false } })
+        .catch((error) => log.error(`could not send the spoiler warning to ${message.author.tag}`, error));
+      return;
+    }
     if (!claimChatCooldown(message.guild.id, message.author.id, Date.now(), owner)) return;
     let history = [];
     try {

@@ -20,11 +20,12 @@ const MAX_RECENT_REPLIES = 10;
 const cooldowns = new Map();
 const recentReplies = new Map();
 
-const GREETINGS = ['yo', 'hey', 'sup', 'hello'];
+const GREETINGS = ['hey! what’s up?', 'hello! how can i help?', 'yo! you good?'];
 const HOW_ARE_YOU = ['good, u?', 'not bad, u?', 'alright, u?', 'tired tbh'];
-const THANKS = ['np', 'anytime', 'gotchu'];
-const GOODBYES = ['later', 'cya', 'night'];
-const LAUGHS = ['lol', 'lmao', '😂'];
+const THANKS = ['you’re welcome!', 'no problem!', 'anytime!'];
+const GOODBYES = ['bye, take care!', 'see you, take care!', 'later, take care!'];
+const GOODNIGHTS = ['goodnight! have a good rest.', 'night, sleep well!'];
+const LAUGHS = ['could you clarify what you mean?', 'not sure what you mean — what’s up?'];
 const IDENTITY = ['im a bot', 'yeah, im a bot', 'bot here', 'im path, a bot'];
 const NAMES = ['path', 'im path', 'path here'];
 const AGES = ['no idea', 'not sure'];
@@ -45,7 +46,8 @@ const NAME_QUESTION = /\b(who are you|what(?:'s| is) your name|your name)\b/i;
 const AGE_QUESTION = /\b(how old are you|what(?:'s| is) your age)\b/i;
 const HOW_ARE_YOU_QUESTION = /\b(how are you|how(?:'s| is) it going|hows it going|what(?:'s| is) up|wyd|what are you (?:doing|up to))\b/i;
 const THANKS_MESSAGE = /\b(thanks|thank you|thx|ty|appreciate (?:it|that))\b/i;
-const GOODBYE_MESSAGE = /^(bye|cya|see ya|see you( later)?|later|good ?night|gn|peace)[\s!.]*$/i;
+const GOODBYE_MESSAGE = /^(bye|bye bye|cya|see ya|see you( later)?|later|peace)[\s!.]*$/i;
+const GOODNIGHT_MESSAGE = /^(good ?night|gn|night)[\s!.]*$/i;
 const LAUGH_MESSAGE = /^(lol|lmao|lmfao|haha+|hehe+|😂+|🤣+)[\s!.]*$/i;
 const COMPLIMENT_MESSAGE = /\b(good bot|love you|i love you|you(?:'re| are) cool|nice bot|well done|good job)\b/i;
 const INSULT_MESSAGE = /\b(stupid|dumb|idiot|shut up|trash bot|useless)\b/i;
@@ -120,6 +122,7 @@ export function buildHumanReply({ guildId, channelId, content, random = Math.ran
   }
   if (HOW_ARE_YOU_QUESTION.test(lower)) return randomFrom(HOW_ARE_YOU, random, key);
   if (THANKS_MESSAGE.test(lower)) return randomFrom(THANKS, random, key);
+  if (GOODNIGHT_MESSAGE.test(lower)) return randomFrom(GOODNIGHTS, random, key);
   if (GOODBYE_MESSAGE.test(lower)) return randomFrom(GOODBYES, random, key);
   if (LAUGH_MESSAGE.test(lower)) return randomFrom(LAUGHS, random, key);
   if (COMPLIMENT_MESSAGE.test(lower)) return randomFrom(COMPLIMENTS, random, key);

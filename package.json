@@ -27,6 +27,7 @@
     "check:shop": "node scripts/check-shop-ui.js",
     "check:uwu": "node scripts/check-uwu.js",
     "check:help": "node scripts/check-help.js",
+    "check:persona": "node scripts/check-persona.js",
     "check:rank-cards": "node scripts/check-rank-cards.js",
     "generate:xp-icons": "node scripts/generate-xp-icons.js",
     "validate:xp-icons": "node scripts/validate-xp-icons.js"
