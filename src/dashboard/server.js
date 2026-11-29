@@ -94,6 +94,7 @@ import {
   statsPage,
 } from './views.js';
 import { COMMANDS_JS, commandsPage } from './views-commands.js';
+import { compressionMiddleware, memoizeTtl } from './perf.js';
 import {
   boostersPage,
   dataPage,
@@ -121,6 +122,12 @@ try {
 const FLASH_KEY = 'flash';
 const STATE_KEY = 'oauthState';
 
+// These read counts over the message and markov tables. They are only shown as
+// headline numbers, so a short cache removes the repeated table scans without
+// anyone noticing the delay.
+const cachedGlobalStats = memoizeTtl(() => globalStats(), 30_000);
+const cachedCorpusStats = memoizeTtl((guildId) => corpusStats(guildId), 30_000);
+
 function flash(req, type, message) {
   req.session[FLASH_KEY] = { type, message };
 }
@@ -141,18 +148,38 @@ function botGuilds(client) {
  * Re-check Manage Server against the live guild, not the OAuth snapshot stored
  * in the session at login time. Without this a removed admin keeps dashboard
  * access for the whole 7-day session.
+ *
+ * The guild member lookup is a Discord API round-trip and used to run on every
+ * single dashboard request, which made page navigation feel slow. Results are
+ * reused for a minute; a revoked admin loses access at most that much later.
  */
+const MANAGE_CACHE_TTL_MS = 60_000;
+const manageCache = new Map();
+
+async function checkManage(guild, userId) {
+  const member = guild.members.cache.get(userId) || (await guild.members.fetch(userId));
+  if (!member) return false;
+  return (
+    member.permissions.has(PermissionFlagsBits.Administrator) ||
+    member.permissions.has(PermissionFlagsBits.ManageGuild)
+  );
+}
+
 async function canStillManage(client, userId, guildId) {
   const guild = client?.guilds?.cache?.get(guildId);
   if (!guild || !userId) return true; // bot not in the guild yet: trust the snapshot
   if (guild.ownerId === userId) return true;
+  const key = `${userId}:${guildId}`;
+  const cached = manageCache.get(key);
+  if (cached && cached.until > Date.now()) return cached.ok;
   try {
-    const member = guild.members.cache.get(userId) || (await guild.members.fetch(userId));
-    if (!member) return false;
-    return (
-      member.permissions.has(PermissionFlagsBits.Administrator) ||
-      member.permissions.has(PermissionFlagsBits.ManageGuild)
-    );
+    const ok = await checkManage(guild, userId);
+    if (manageCache.size > 500) {
+      const now = Date.now();
+      for (const [entryKey, entry] of manageCache) if (entry.until <= now) manageCache.delete(entryKey);
+    }
+    manageCache.set(key, { ok, until: Date.now() + MANAGE_CACHE_TTL_MS });
+    return ok;
   } catch {
     return false; // member left the server or cannot be fetched
   }
@@ -295,6 +322,10 @@ export function createApp(client) {
     next();
   });
 
+  // Compress last on the way out: installed before the form wrapper below so
+  // the CSRF token is injected into the HTML first, then gzipped.
+  app.use(compressionMiddleware());
+
   // Inject the per-session CSRF token into every rendered POST form so views
   // never have to thread it through by hand.
   app.use((req, res, next) => {
@@ -377,6 +408,8 @@ export function createApp(client) {
   });
 
   app.get('/commands.js', (req, res) => {
+    // Static asset: let the browser reuse it instead of refetching on every page.
+    res.setHeader('Cache-Control', 'public, max-age=86400');
     res.type('application/javascript').send(COMMANDS_JS);
   });
 
@@ -392,7 +425,7 @@ export function createApp(client) {
   });
 
   app.get('/', (req, res) => {
-    render(res, landingPage({ ...viewBase(req), stats: globalStats(), privateMode: isPrivateMode() }));
+    render(res, landingPage({ ...viewBase(req), stats: cachedGlobalStats(), privateMode: isPrivateMode() }));
   });
 
   app.get('/auth/login', (req, res) => {
@@ -455,7 +488,7 @@ export function createApp(client) {
     const guildId = req.guildMeta.id;
     const settings = getGuildSettings(guildId);
     const premium = isPremiumGuild(guildId);
-    const stats = corpusStats(guildId);
+    const stats = cachedCorpusStats(guildId);
     const daily = guildStats(guildId, 14);
     const present = botGuilds(client).has(guildId);
     render(
@@ -1125,6 +1158,8 @@ export function createApp(client) {
     } else {
       flash(req, 'error', 'Unknown deletion type.');
     }
+    cachedGlobalStats.clear();
+    cachedCorpusStats.clear();
     res.redirect(back);
   });
 

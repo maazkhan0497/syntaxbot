@@ -3,6 +3,7 @@ import { slash, respond, respondError, safeExecute, canManageGuild } from './uti
 import { SHOP_CATEGORIES } from '../lib/rpg-catalog.js';
 import { shopPayload } from '../lib/rpg-ui.js';
 import { ensureRollStock, listRollStock } from '../lib/rpg-db.js';
+import { syncCardRoles } from '../lib/rpg-roles.js';
 import { formatShards } from '../lib/rpg-config.js';
 
 const builder = slash('shop', 'Browse and buy Titan Shards shop categories');
@@ -14,12 +15,44 @@ for (const category of SHOP_CATEGORIES) {
 builder.addSubcommand((sub) =>
   sub.setName('restock').setDescription('Administrator: refill the roll stock for this server'),
 );
+builder.addSubcommand((sub) =>
+  sub.setName('syncroles').setDescription('Administrator: create every collectible role shown in /shop roles'),
+);
 
 export const data = builder;
 
 export async function execute(interaction) {
   await safeExecute(interaction, async () => {
     const category = interaction.options.getSubcommand();
+    if (category === 'syncroles') {
+      if (!canManageGuild(interaction)) {
+        await respondError(interaction, 'You need **Manage Server** to create the shop roles.');
+        return;
+      }
+      if (!interaction.guild) {
+        await respondError(interaction, 'Shop roles can only be created inside a server.');
+        return;
+      }
+      // Creating a dozen roles takes several seconds; Discord only waits three.
+      await interaction.deferReply({ ephemeral: true });
+      const result = await syncCardRoles(interaction.guild);
+      if (!result.ok && result.reason) {
+        await respondError(interaction, result.reason);
+        return;
+      }
+      const lines = [
+        result.created.length ? `**Created:** ${result.created.join(', ')}` : null,
+        result.existing.length ? `**Already there:** ${result.existing.length} role(s)` : null,
+        result.failed.length ? `❌ **Failed:** ${result.failed.join('; ')}` : null,
+        'Members get the matching role the moment they buy the card in `/shop roles`.',
+      ].filter(Boolean);
+      const embed = new EmbedBuilder()
+        .setColor(result.failed.length ? 0xfee75c : 0x57f287)
+        .setTitle('🎭 Collectible roles ready')
+        .setDescription(lines.join('\n').slice(0, 4096));
+      await respond(interaction, { embeds: [embed], ephemeral: true });
+      return;
+    }
     if (category === 'restock') {
       if (!canManageGuild(interaction)) {
         await respondError(interaction, 'You need **Manage Server** to restock the roll pool.');

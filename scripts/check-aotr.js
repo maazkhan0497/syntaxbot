@@ -179,12 +179,15 @@ check('trade pricing only accepts confident matches', () => {
   assert.ok(priceTradeSide('2 helos').total > 0);
 });
 check('trade check prices both sides and flags the verdict', () => {
-  const trade = calculateTrade('Third Eye', 'Helos');
+  const trade = calculateTrade('Helos', 'Fritz');
   assert.ok(trade.offer.total > 0, 'offer not priced');
   assert.ok(trade.want.total > 0, 'want not priced');
   assert.ok(['WIN', 'FAIR', 'LOSS'].includes(trade.verdict));
-  assert.equal(calculateTrade('Third Eye', 'Third Eye').verdict, 'FAIR');
+  assert.equal(calculateTrade('Helos', 'Helos').verdict, 'FAIR');
   assert.match(tradeVerdict(trade), /Fair|Loss|Win/);
+  // The PDF lists Third Eye as "O/C" (offers only), so it has no fixed quote.
+  assert.equal(priceTradeSide('Third Eye').total, 0);
+  assert.match(findItem('Third Eye').quoted, /O\/C/);
 });
 check('search and the top list return priced items', () => {
   assert.ok(searchItems('third eye', 5).length > 0);
@@ -661,7 +664,7 @@ check('every command explains its purpose and usage inside embed limits', () => 
   }
   // Subcommands are addressable too, with their own syntax.
   assert.equal(commandUsage(index.find((entry) => entry.path.join(' ') === 'aotr value')), '/aotr value <item>');
-  assert.equal(commandUsage(index.find((entry) => entry.path.join(' ') === 'rank')), '/rank [user]');
+  assert.equal(commandUsage(index.find((entry) => entry.path.join(' ') === 'rank')), '/rank [user] [card]');
 });
 
 check('a general command question gives a short, valid list', () => {

@@ -28,6 +28,18 @@ import {
   WAVES_INFO,
 } from './aotr-data.js';
 import { formatKeys, rarityIcon, topItems } from './aotr.js';
+import { displayValue, findValueItem, valueToNumber } from './aotr-value-db.js';
+
+/** The one quoted value for a name: the PDF's own notation, or null. */
+function quotedValue(name) {
+  const item = findValueItem(name);
+  return item ? displayValue(item.value) : null;
+}
+
+function quotedDemand(name) {
+  const item = findValueItem(name);
+  return item ? displayValue(item.demand) : null;
+}
 
 export const AOTR_MENU_ID = 'aotr:topic';
 export const AOTR_COLOR = 0xb93a2f;
@@ -91,7 +103,7 @@ function valuesEmbed() {
   const top = topItems(15);
   const lines = top.map(
     (item, index) =>
-      `**${index + 1}.** ${rarityIcon(item.rarity)} ${item.name} — **${formatKeys(item.value)}**`,
+      `**${index + 1}.** ${rarityIcon(item.rarity)} ${item.name} — **${item.quoted}**`,
   );
   const embed = baseEmbed(
     '💰 AOTR values',
@@ -133,10 +145,15 @@ function tradeEmbed() {
 }
 
 function familiesEmbed() {
-  const sorted = [...FAMILIES].sort((a, b) => (b.value || 0) - (a.value || 0));
+  // Ordered and priced from the value database only.
+  const priced = FAMILIES.map((family) => ({
+    family,
+    value: valueToNumber(findValueItem(family.name)?.value) || 0,
+  }));
+  const sorted = priced.sort((a, b) => b.value - a.value).map((entry) => entry.family);
   const lines = sorted.map(
     (family) =>
-      `${rarityIcon(family.rarity)} **${family.name}** — ${family.rarity} · tier ${family.tier} · **${formatKeys(family.value)}** · demand ${family.demand}/10`,
+      `${rarityIcon(family.rarity)} **${family.name}** — ${family.rarity} · tier ${family.tier} · **${quotedValue(family.name) || 'Not listed'}** · demand ${quotedDemand(family.name) || 'Not listed'}`,
   );
   const embed = baseEmbed(
     '🧬 Families',
@@ -189,7 +206,7 @@ function artifactsEmbed() {
   for (const rarity of rarities) {
     const lines = ARTIFACTS.filter((artifact) => artifact.rarity === rarity).map(
       (artifact) =>
-        `**${artifact.name}** (${artifact.slot}) — ${artifact.effect}${artifact.value ? ` · **${formatKeys(artifact.value)}**` : ''}`,
+        `**${artifact.name}** (${artifact.slot}) — ${artifact.effect}${quotedValue(artifact.name) ? ` · **${quotedValue(artifact.name)}**` : ''}`,
     );
     for (const field of fieldsFromChunks(`${rarity} artifacts`, lines)) {
       embed.addFields(field);
@@ -206,7 +223,7 @@ function serumsEmbed() {
       '',
       ...SERUMS.map(
         (serum) =>
-          `**${serum.name}** — ${serum.value ? formatKeys(serum.value) : 'volatile / no quote'} · ${serum.drop}`,
+          `**${serum.name}** — ${quotedValue(serum.name) || 'volatile / no quote'} · ${serum.drop}`,
       ),
       '',
       `**Trading:** ${SERUM_RULES.trading}`,

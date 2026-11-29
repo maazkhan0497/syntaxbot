@@ -4,6 +4,8 @@
  * Catalogue prices are game design, not AOTR build data. Build statistics stay
  * in builds-data.js and are never sourced from here.
  */
+import { RANK_CARDS } from './rank-cards.js';
+
 export const RARITIES = {
   common: { key: 'common', label: 'Common', emoji: '⚪', color: 0x95a5a6, weight: 40 },
   uncommon: { key: 'uncommon', label: 'Uncommon', emoji: '🟢', color: 0x57f287, weight: 25 },
@@ -16,6 +18,7 @@ export const RARITIES = {
 export const RARITY_ORDER = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic'];
 
 export const SHOP_CATEGORIES = [
+  { key: 'rankcards', label: 'Rank cards', emoji: '🎴', blurb: 'Full community cards for /rank — equipped on purchase' },
   { key: 'roles', label: 'Collectible roles', emoji: '🎭', blurb: 'Role cards you can equip after purchase' },
   { key: 'equipment', label: 'RPG equipment', emoji: '⚔️', blurb: 'Swords, helmets, armor, boots and rings' },
   { key: 'cigarettes', label: 'Cigarettes & lighters', emoji: '🚬', blurb: 'Small collectible consumables' },
@@ -116,8 +119,23 @@ export const CARD_ITEMS = [
   item('platinum', 'cards', 'Platinum Rank Card', 26000, 'epic', 'A tradeable rank card.'),
 ];
 
+// Rank cards are the big community cards: buying one equips it for /rank.
+// The catalogue is generated from rank-cards.js so new art is one entry there.
+export const RANK_CARD_ITEMS = RANK_CARDS.map((card) => ({
+  key: `rankcard:${card.key}`,
+  cardKey: card.key,
+  category: 'rankcards',
+  type: 'rankcard',
+  name: card.name,
+  price: card.price,
+  rarity: card.rarity,
+  description: card.description,
+  effect: card.tagline,
+  unique: true,
+}));
+
 export const CATALOG = Object.fromEntries(
-  [...ROLE_ITEMS, ...OTHER_ITEMS, ...CARD_ITEMS, WARD_ITEM].map((entry) => [entry.key, entry]),
+  [...RANK_CARD_ITEMS, ...ROLE_ITEMS, ...OTHER_ITEMS, ...CARD_ITEMS, WARD_ITEM].map((entry) => [entry.key, entry]),
 );
 
 export const GEAR_KINDS = {

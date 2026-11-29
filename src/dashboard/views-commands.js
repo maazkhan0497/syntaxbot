@@ -73,9 +73,8 @@ function usage(payload) {
   return `/${payload.name}${options.length ? ` ${options.map(optionLabel).join(' ')}` : ''}`;
 }
 
-export function commandsPage({ user, loginUrl, commands, ownerOnly, flash }) {
-  const ownerSet = new Set(ownerOnly);
-  const cards = commands
+function renderCards(commands, ownerSet) {
+  return commands
     .map((payload) => {
       const subs = subcommands(payload);
       const search = [payload.name, payload.description, ...subs, ownerSet.has(payload.name) ? 'owner only' : '']
@@ -96,6 +95,21 @@ export function commandsPage({ user, loginUrl, commands, ownerOnly, flash }) {
       </article>`;
     })
     .join('');
+}
+
+// The command grid is identical for every visitor, so build it once per command
+// set instead of rebuilding ~100 cards on every request.
+let cardCache = { key: '', html: '' };
+
+function commandCards(commands, ownerSet) {
+  const key = `${commands.length}:${commands.map((payload) => payload.name).join(',')}:${[...ownerSet].join(',')}`;
+  if (cardCache.key !== key) cardCache = { key, html: renderCards(commands, ownerSet) };
+  return cardCache.html;
+}
+
+export function commandsPage({ user, loginUrl, commands, ownerOnly, flash }) {
+  const ownerSet = new Set(ownerOnly);
+  const cards = commandCards(commands, ownerSet);
 
   const body = `<main>
   ${flashBlock(flash)}

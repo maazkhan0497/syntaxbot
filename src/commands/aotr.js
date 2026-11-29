@@ -6,7 +6,6 @@ import { slash, respond, safeExecute } from './util.js';
 import { AOTR_TOPICS, AOTR_COLOR, topicEmbed } from '../lib/aotr-help.js';
 import {
   calculateTrade,
-  describeItem,
   findItem,
   formatKeys,
   rarityIcon,
@@ -14,6 +13,7 @@ import {
   topItems,
   tradeVerdict,
 } from '../lib/aotr.js';
+import { itemCardPayload } from '../lib/aotr-card.js';
 import { AOTR_META } from '../lib/aotr-data.js';
 
 /** "-# …and 3 more items" when the priced list was cut off. */
@@ -22,13 +22,15 @@ function moreLine(side) {
   return hidden > 0 ? `-# …and ${hidden} more item${hidden === 1 ? '' : 's'} counted in the total` : null;
 }
 
+// Category keys of the single value database (aotr-value-db.js).
 const VALUE_CHOICES = [
   { name: 'Everything', value: 'all' },
-  { name: 'Cosmetics & crates', value: 'cosmetic' },
-  { name: 'Families', value: 'family' },
-  { name: 'Perks', value: 'perk' },
-  { name: 'Artifacts', value: 'artifact' },
-  { name: 'Serums', value: 'serum' },
+  { name: 'Families', value: 'families' },
+  { name: 'Perks', value: 'perks' },
+  { name: 'Vessels', value: 'vessels' },
+  { name: 'Serums', value: 'serums' },
+  { name: 'Accessories', value: 'accessories' },
+  { name: 'Leaderboards', value: 'leaderboards' },
 ];
 
 function notFound(query) {
@@ -38,7 +40,7 @@ function notFound(query) {
   }
   return [
     `I could not find an exact match for **${query}**. Did you mean:`,
-    ...matches.map((item) => `• **${item.name}** — ${formatKeys(item.value)}`),
+    ...matches.map((item) => `• **${item.name}** — ${item.quoted}`),
   ].join('\n');
 }
 
@@ -108,12 +110,9 @@ export async function execute(interaction) {
         await respond(interaction, { content: notFound(query), ephemeral: true });
         return;
       }
-      const embed = new EmbedBuilder()
-        .setColor(AOTR_COLOR)
-        .setTitle(`💰 ${item.name}`)
-        .setDescription(describeItem(item))
-        .setFooter({ text: `${AOTR_META.game} · values snapshot ${AOTR_META.valuesUpdated}` });
-      await respond(interaction, { embeds: [embed], allowedMentions: { parse: [] } });
+      // One card per item, with its artwork, value, demand and buffs — the
+      // exact same card `/values` shows for the same record.
+      await respond(interaction, itemCardPayload(item));
       return;
     }
 
@@ -158,14 +157,7 @@ export async function execute(interaction) {
 
     if (subcommand === 'top') {
       const category = interaction.options.getString('category') || 'all';
-      const filters = {
-        cosmetic: ['Cosmetic', 'Crate'],
-        family: ['Family'],
-        perk: ['Perk'],
-        artifact: ['Artifact'],
-        serum: ['Serum'],
-      };
-      const items = topItems(20, filters[category] || null);
+      const items = topItems(20, category === 'all' ? null : [category]);
       const embed = new EmbedBuilder()
         .setColor(AOTR_COLOR)
         .setTitle('💰 Most valuable AOTR items')
@@ -173,7 +165,7 @@ export async function execute(interaction) {
           items
             .map(
               (item, index) =>
-                `**${index + 1}.** ${rarityIcon(item.rarity)} **${item.name}** — ${formatKeys(item.value)}${item.demand ? ` · demand ${item.demand}/10` : ''}`,
+                `**${index + 1}.** ${rarityIcon(item.rarity)} **${item.name}** — ${item.quoted}${item.demand ? ` · demand ${item.demand}/10` : ''}`,
             )
             .join('\n') || 'No priced items in that category yet.',
         )
@@ -196,7 +188,7 @@ export async function execute(interaction) {
           matches
             .map(
               (item) =>
-                `${rarityIcon(item.rarity)} **${item.name}** — ${item.category} · ${formatKeys(item.value)}`,
+                `${rarityIcon(item.rarity)} **${item.name}** — ${item.category} · ${item.quoted}`,
             )
             .join('\n'),
         )

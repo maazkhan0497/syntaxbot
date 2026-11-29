@@ -53,6 +53,11 @@ export function getXPBalance(guildId, userId) {
   return row?.total_xp || 0;
 }
 
+/** How many members have earned any XP in this guild. */
+export function countRankedMembers(guildId) {
+  return getDb().prepare('SELECT COUNT(*) AS c FROM xp_users WHERE guild_id=?').get(guildId).c;
+}
+
 /** 1-based position on the guild's lifetime XP board. */
 export function getXPRank(guildId, userId) {
   const db = getDb();

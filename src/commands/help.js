@@ -39,12 +39,12 @@ const COMMANDS = {
     ['/togglelinks', 'links in generated content'],
   ],
   roles: [
+    ['/br create · rename · color · icon', 'customise your personal booster role'],
+    ['/br delete', 'delete your personal role'],
+    ['/br help', 'custom role tutorial'],
     ['/booster setup', 'enable or disable personal roles for boosters'],
-    ['/booster create', 'create a personal name-and-color role'],
-    ['/booster rename', 'rename your personal role'],
-    ['/booster color', 'change your personal role color'],
     ['/booster share', 'share or revoke access to your personal role'],
-    ['/booster delete', 'delete your personal role'],
+    ['/boostmessage', 'edit the boost message'],
   ],
   privacy: [
     ['/wipe', 'delete stored messages or images'],
@@ -52,7 +52,7 @@ const COMMANDS = {
   ],
   moderation: [
     ['/verify', 'post a same-server verification role button'],
-    ['/welcome setup', 'send a welcome embed with member count, inviter, account age, join time and optional banner'],
+    ['/welcome setup', 'welcome embed with member count, inviter, account age and join time'],
     ['/welcome test [public]', 'preview the full saved welcome embed privately or publicly'],
     ['/welcome disable', 'turn off automatic welcome embeds'],
     ['/modstats view', 'moderation totals for 7 days, 14 days and all time'],
@@ -63,7 +63,7 @@ const COMMANDS = {
   leveling: [
     ['/rank [user]', 'show the XP rank card'],
     ['/level [user]', 'show current level and XP progress'],
-    ['/xp view [user]', 'show a member’s XP (Discord requires the view subcommand)'],
+    ['/xp view [user]', 'show a member’s XP'],
     ['/xpleaderboard', 'top XP earners in this server'],
     ['/levelrewards', 'role rewards for reaching levels'],
     ['/xpinfo', 'XP earning rules and current settings'],
@@ -104,7 +104,7 @@ const COMMANDS = {
   ],
   aotr: [
     ['/values', 'browse the PDF value database — Families, Perks and Leaderboards'],
-    ['/aotr value <item>', 'Attack on Titan: Revolution price check (families, perks, artifacts, serums, cosmetics)'],
+    ['/aotr value <item>', 'AOTR price check for families, perks, artifacts, serums and cosmetics'],
     ['/aotr trade <offer> <want>', 'trade calculator with a win / fair / loss verdict'],
     ['/aotr top / search', 'most valuable items or search the item database'],
     ['/aotr guide <topic>', 'families, perks, artifacts, serums, raids, waves, prestige and more'],
@@ -128,6 +128,7 @@ const COMMANDS = {
     ['/help', 'this list'],
     ['/newcommands', 'commands recently added to the bot'],
     ['/information', 'server statistics'],
+    ['/serverinfo', 'server info panel with rules and guidelines'],
     ['/botinfo', 'bot status and invite link'],
     ['/premium', 'premium features and activation'],
   ],

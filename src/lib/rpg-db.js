@@ -104,6 +104,19 @@ export function getBalance(guildId, userId) {
   return ensureUser(guildId, userId).balance;
 }
 
+/** True once anyone has touched the economy in this guild. */
+export function guildHasRpgUsers(guildId) {
+  return Boolean(getDb().prepare('SELECT 1 AS ok FROM rpg_users WHERE guild_id = ? LIMIT 1').get(String(guildId)));
+}
+
+/** Member count and total wallet balance, for the server information panel. */
+export function economySummary(guildId) {
+  const row = getDb()
+    .prepare('SELECT COUNT(*) AS members, COALESCE(SUM(balance), 0) AS shards FROM rpg_users WHERE guild_id = ?')
+    .get(String(guildId));
+  return { members: Number(row?.members || 0), shards: Number(row?.shards || 0) };
+}
+
 /** Internal/seeding helper; still logged and constrained like every credit. */
 export function creditBalance(guildId, userId, amount, { kind = 'credit', memo = null } = {}) {
   const value = Math.trunc(Number(amount));
@@ -325,6 +338,9 @@ export function purchaseCatalogItem({ guildId, userId, itemKey, now = nowSeconds
     if (item.type === 'role' && getCollectible(guildId, userId, item.key)) {
       throw new RpgError('already_owned', `You already own **${item.name}**.`);
     }
+    if (item.type === 'rankcard' && getOwnedRankCard(guildId, userId, item.cardKey)) {
+      throw new RpgError('already_owned', `You already own **${item.name}**. Equip it with \`/rank card\`.`);
+    }
     if (item.unique && item.type !== 'role' && item.type !== 'gear') {
       const owned = getDb()
         .prepare('SELECT quantity FROM rpg_inventory WHERE guild_id = ? AND user_id = ? AND item_key = ?')
@@ -365,6 +381,14 @@ export function purchaseCatalogItem({ guildId, userId, itemKey, now = nowSeconds
           'INSERT INTO rpg_collectibles (guild_id, user_id, item_key, equipped, created_at) VALUES (?, ?, ?, 0, ?)',
         )
         .run(String(guildId), String(userId), item.key, now);
+    } else if (item.type === 'rankcard') {
+      getDb()
+        .prepare(
+          'INSERT INTO rpg_rank_cards (guild_id, user_id, card_key, equipped, created_at) VALUES (?, ?, ?, 0, ?)',
+        )
+        .run(String(guildId), String(userId), item.cardKey, now);
+      // A bought rank card is worn straight away, like the owner's own card.
+      equipRankCard(guildId, userId, item.cardKey);
     } else {
       getDb()
         .prepare(
@@ -1182,6 +1206,41 @@ export function claimDrop({ guildId, userId, now = Date.now() }) {
 }
 
 /* ----------------------------------------------------------------- assets */
+
+/* ------------------------------------------------------------------ *
+ * Rank cards (themes rendered by /rank)
+ * ------------------------------------------------------------------ */
+
+export function getOwnedRankCard(guildId, userId, cardKey) {
+  return getDb()
+    .prepare('SELECT * FROM rpg_rank_cards WHERE guild_id = ? AND user_id = ? AND card_key = ?')
+    .get(String(guildId), String(userId), String(cardKey)) || null;
+}
+
+export function listOwnedRankCards(guildId, userId) {
+  return getDb()
+    .prepare('SELECT * FROM rpg_rank_cards WHERE guild_id = ? AND user_id = ? ORDER BY created_at ASC')
+    .all(String(guildId), String(userId));
+}
+
+export function getEquippedRankCard(guildId, userId) {
+  return getDb()
+    .prepare('SELECT * FROM rpg_rank_cards WHERE guild_id = ? AND user_id = ? AND equipped = 1 LIMIT 1')
+    .get(String(guildId), String(userId)) || null;
+}
+
+/** Only one card can be equipped; returns a RpgError when it is not owned. */
+export function equipRankCard(guildId, userId, cardKey) {
+  const owned = getOwnedRankCard(guildId, userId, cardKey);
+  if (!owned) throw new RpgError('not_owned', 'You do not own that rank card yet. Buy it in `/shop rankcards` first.');
+  const db = getDb();
+  inTransaction(() => {
+    db.prepare('UPDATE rpg_rank_cards SET equipped = 0 WHERE guild_id = ? AND user_id = ?').run(String(guildId), String(userId));
+    db.prepare('UPDATE rpg_rank_cards SET equipped = 1 WHERE guild_id = ? AND user_id = ? AND card_key = ?')
+      .run(String(guildId), String(userId), String(cardKey));
+  });
+  return getEquippedRankCard(guildId, userId);
+}
 
 export function netWorth(guildId, userId) {
   const user = ensureUser(guildId, userId);

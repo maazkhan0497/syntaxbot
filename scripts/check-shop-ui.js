@@ -17,6 +17,7 @@ db.openDatabase();
 const rpg = await import('../src/lib/rpg-db.js');
 const ui = await import('../src/lib/rpg-ui.js');
 const catalog = await import('../src/lib/rpg-catalog.js');
+const roleCards = await import('../src/lib/rpg-roles.js');
 
 const G = 'shop-test-guild';
 const USER = 'buyer';
@@ -32,17 +33,21 @@ async function check(name, fn) {
   }
 }
 
-function makeInteraction(customId, values, userId = USER) {
+function makeInteraction(customId, values, userId = USER, extra = {}) {
   const calls = { update: [], reply: [] };
   return {
     call: {
+      ...extra,
       customId,
       user: { id: userId },
       guildId: G,
       values,
       isButton: () => !values,
       isStringSelectMenu: () => Boolean(values),
+      deferred: false,
       update: async (payload) => calls.update.push(payload),
+      editReply: async (payload) => calls.update.push(payload),
+      deferUpdate: async function deferUpdate() { this.deferred = true; },
       reply: async (payload) => calls.reply.push(payload),
       followUp: async (payload) => calls.reply.push(payload),
     },
@@ -108,6 +113,66 @@ await check('browsing roles → item → buy → confirm debits once and grants 
   assert.equal(await ui.handleRpgComponent(replay.call), true);
   assert.match(embedJson(replay.calls.update[0].embeds[0]).title, /Purchase failed/);
   assert.equal(rpg.getRpgUser(G, USER).balance, 4200);
+});
+
+await check('buying a role card creates the Discord role and puts it on the buyer', async () => {
+  const roles = new Map();
+  const created = [];
+  const added = [];
+  let nextId = 900;
+  const guild = {
+    id: G,
+    roles: {
+      cache: roles,
+      fetch: async (id) => roles.get(id) || null,
+      create: async (options) => {
+        const role = { id: String(nextId++), name: options.name, color: options.color, managed: false, position: 1 };
+        roles.set(role.id, role);
+        created.push(role);
+        return role;
+      },
+    },
+    members: {
+      me: {
+        permissions: { has: () => true },
+        roles: { highest: { position: 10, comparePositionTo: (role) => 10 - (role?.position ?? 0) } },
+      },
+    },
+  };
+  const member = {
+    id: USER,
+    roles: { add: async (role) => { added.push(role); }, remove: async () => {} },
+  };
+
+  const shop = ui.shopPayload({ user: { id: USER } }, 'roles', 0);
+  const selectId = shop.components[0].toJSON().components[0].custom_id;
+  const pick = makeInteraction(selectId, ['role:guard']);
+  await ui.handleRpgComponent(pick.call);
+  const buyId = componentIds(pick.calls.update[0])[0];
+  const buy = makeInteraction(buyId);
+  await ui.handleRpgComponent(buy.call);
+  const confirmId = componentIds(buy.calls.update[0])[0];
+
+  const confirm = makeInteraction(confirmId, undefined, USER, { guild, member });
+  assert.equal(await ui.handleRpgComponent(confirm.call), true);
+  const success = embedJson(confirm.calls.update[0].embeds[0]);
+  assert.match(success.title, /Purchase complete/);
+  assert.match(success.description, /is now on your profile/);
+  assert.equal(created.length, 1);
+  assert.equal(created[0].name, 'Wall Guard');
+  assert.equal(added.length, 1);
+  assert.equal(added[0].id, created[0].id);
+  const owned = rpg.getCollectible(G, USER, 'role:guard');
+  assert.equal(owned.equipped, 1);
+  assert.equal(owned.role_id, created[0].id);
+
+  // Syncing fills in every other advertised role and never duplicates one.
+  const first = await roleCards.syncCardRoles(guild);
+  assert.equal(first.created.length, catalog.ROLE_ITEMS.length - 1);
+  const second = await roleCards.syncCardRoles(guild);
+  assert.equal(second.created.length, 0);
+  assert.equal(second.existing.length, catalog.ROLE_ITEMS.length);
+  assert.equal(roles.size, catalog.ROLE_ITEMS.length);
 });
 
 await check('pagination moves next and previous without leaving the category', async () => {

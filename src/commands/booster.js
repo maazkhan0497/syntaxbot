@@ -55,6 +55,13 @@ const color = new SlashCommandSubcommandBuilder()
   .setDescription('Change your personal booster role color')
   .addStringOption((option) => option.setName('color').setDescription('Hex color, for example #FF8844').setRequired(true).setMaxLength(7));
 
+const icon = new SlashCommandSubcommandBuilder()
+  .setName('icon')
+  .setDescription('Set the role icon with an emoji or image link (Level 2 boost servers)')
+  .addStringOption((option) =>
+    option.setName('icon').setDescription('Unicode emoji, image link, or "remove"').setRequired(true).setMaxLength(512),
+  );
+
 const remove = new SlashCommandSubcommandBuilder()
   .setName('delete')
   .setDescription('Delete your personal booster role');
@@ -76,12 +83,35 @@ export const data = slash('booster', 'Set up and manage personal booster roles')
   .addSubcommand(create)
   .addSubcommand(rename)
   .addSubcommand(color)
+  .addSubcommand(icon)
   .addSubcommand(share)
   .addSubcommand(remove);
 
 function normalizeColor(input) {
   const match = /^#?([0-9a-f]{6})$/i.exec(String(input || '').trim());
   return match ? `#${match[1].toUpperCase()}` : null;
+}
+
+const MAX_ICON_BYTES = 256 * 1024;
+const ICON_TYPES = /^image\/(png|jpe?g|gif|webp)$/;
+
+/**
+ * A role icon is either a unicode emoji or a data URI, so an image link is
+ * downloaded here and inlined. Discord rejects anything over 256 KB.
+ */
+async function iconValue(input) {
+  const value = String(input || '').trim();
+  if (!/^https?:\/\//i.test(value)) {
+    if (!value || value.length > 32) throw new Error('Use a single emoji or an image link.');
+    return value;
+  }
+  const response = await fetch(value);
+  if (!response.ok) throw new Error(`I could not download that image (HTTP ${response.status}).`);
+  const type = String(response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (!ICON_TYPES.test(type)) throw new Error('The link must point to a PNG, JPEG, GIF or WebP image.');
+  const buffer = Buffer.from(await response.arrayBuffer());
+  if (buffer.length > MAX_ICON_BYTES) throw new Error('That image is larger than 256 KB. Use a smaller one.');
+  return `data:${type};base64,${buffer.toString('base64')}`;
 }
 
 function safeRoleName(input) {
@@ -191,7 +221,7 @@ async function setupCommand(interaction, action) {
   });
 }
 
-async function createRole(interaction) {
+export async function createRole(interaction) {
   const settings = getBoosterSettings(interaction.guildId);
   if (!settings.enabled) {
     await respond(interaction, { content: 'Booster roles are not enabled here. Ask a server admin to run `/booster setup enable`.', ephemeral: true });
@@ -264,7 +294,7 @@ async function createRole(interaction) {
   await respond(interaction, { content: `Created and assigned ${role} with color \`${roleColor}\`.`, ephemeral: true });
 }
 
-async function editRole(interaction, kind) {
+export async function editRole(interaction, kind) {
   const settings = getBoosterSettings(interaction.guildId);
   if (!settings.enabled) {
     await respond(interaction, { content: 'Booster-role editing is disabled here. Ask a server admin to run `/booster setup enable`.', ephemeral: true });
@@ -297,6 +327,30 @@ async function editRole(interaction, kind) {
     return;
   }
 
+  if (kind === 'icon') {
+    if (!interaction.guild.features.includes('ROLE_ICONS')) {
+      await respond(interaction, {
+        content: 'Role icons unlock when the server reaches **Level 2** boosts (7 boosts). This server does not have them yet.',
+        ephemeral: true,
+      });
+      return;
+    }
+    const input = interaction.options.getString('icon', true).trim();
+    if (/^(remove|none|clear|reset)$/i.test(input)) {
+      await role.setIcon(null, `Role icon removed by ${interaction.user.tag}`);
+      await respond(interaction, { content: 'Your role icon has been removed.', ephemeral: true });
+      return;
+    }
+    try {
+      await role.setIcon(await iconValue(input), `Role icon set by ${interaction.user.tag}`);
+    } catch (error) {
+      await respond(interaction, { content: error.message || 'I could not set that role icon.', ephemeral: true });
+      return;
+    }
+    await respond(interaction, { content: 'Your role icon has been updated.', ephemeral: true });
+    return;
+  }
+
   const roleColor = normalizeColor(interaction.options.getString('color'));
   if (!roleColor) {
     await respond(interaction, { content: 'Use a six-digit hex color such as `#FF8844`.', ephemeral: true });
@@ -306,7 +360,7 @@ async function editRole(interaction, kind) {
   await respond(interaction, { content: `Your role color is now \`${roleColor}\`.`, ephemeral: true });
 }
 
-async function deleteRole(interaction) {
+export async function deleteRole(interaction) {
   const record = await roleRecord(interaction);
   if (!record) {
     await respond(interaction, { content: 'You do not have a personal booster role.', ephemeral: true });
@@ -403,7 +457,7 @@ export async function execute(interaction) {
     }
     const subcommand = interaction.options.getSubcommand();
     if (subcommand === 'create') return createRole(interaction);
-    if (subcommand === 'rename' || subcommand === 'color') return editRole(interaction, subcommand);
+    if (subcommand === 'rename' || subcommand === 'color' || subcommand === 'icon') return editRole(interaction, subcommand);
     if (subcommand === 'share') return shareRole(interaction);
     if (subcommand === 'delete') return deleteRole(interaction);
   });

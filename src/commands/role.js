@@ -1,7 +1,8 @@
-import { EmbedBuilder, PermissionsBitField } from 'discord.js';
+import { EmbedBuilder } from 'discord.js';
 import { slash, respond, safeExecute } from './util.js';
 import { RARITIES, ROLE_ITEMS, itemName } from '../lib/rpg-catalog.js';
-import { equipCollectible, getCardRole, getCollectible, hideCollectible, listCollectibles, saveCardRole, setCollectibleRoleId, transferCollectible } from '../lib/rpg-db.js';
+import { getCollectible, hideCollectible, listCollectibles, transferCollectible } from '../lib/rpg-db.js';
+import { grantCardRole } from '../lib/rpg-roles.js';
 
 const roleChoices = ROLE_ITEMS.map((entry) => ({
   name: entry.name.slice(0, 100),
@@ -48,40 +49,6 @@ function ownedEmbed(guildId, userId) {
         : 'You do not own any role cards. Browse `/shop roles` or try `/roll`.',
     )
     .setFooter({ text: 'Equip a card with /role manage role:<name> · hide it again at any time' });
-}
-
-async function resolveDiscordRole(guild, item) {
-  // Only a role recorded by this feature is ever assigned. Name matching alone
-  // could hand a member an unrelated staff/admin role with the same name.
-  const linked = getCardRole(guild.id, item.key);
-  if (linked) {
-    const existing = guild.roles.cache.get(linked.role_id)
-      || await guild.roles.fetch(linked.role_id).catch(() => null);
-    if (existing && !existing.managed && existing.id !== guild.id) {
-      const me = guild.members.me;
-      if (me?.roles?.highest && existing.position >= me.roles.highest.position) {
-        throw new Error('My bot role must be above that collectible role to assign it.');
-      }
-      return existing;
-    }
-  }
-
-  const me = guild.members.me;
-  if (!me?.permissions?.has(PermissionsBitField.Flags.ManageRoles)) {
-    throw new Error('I need the **Manage Roles** permission to create and assign collectible roles.');
-  }
-  const discordRole = await guild.roles.create({
-    name: item.name,
-    color: item.roleColor,
-    permissions: [],
-    mentionable: false,
-    reason: `Titan Shards collectible role: ${item.name}`,
-  });
-  saveCardRole(guild.id, item.key, discordRole.id);
-  if (me?.roles?.highest && discordRole.position >= me.roles.highest.position) {
-    throw new Error('My bot role must be above that collectible role to assign it.');
-  }
-  return discordRole;
 }
 
 export async function execute(interaction) {
@@ -144,20 +111,9 @@ export async function execute(interaction) {
     try {
       const item = ROLE_ITEMS.find((entry) => entry.key === itemKey);
       if (!item) throw new Error('That role card is not available.');
-      // Only one collectible role is worn at a time. Remove the previous
-      // Discord role as well as clearing the database flag, otherwise roles
-      // accumulate on the member every time they equip a different card.
-      const previous = listCollectibles(interaction.guildId, interaction.user.id)
-        .find((row) => row.equipped && row.item_key !== itemKey);
-      if (previous?.role_id) {
-        const previousRole = interaction.guild.roles.cache.get(previous.role_id)
-          || await interaction.guild.roles.fetch(previous.role_id).catch(() => null);
-        if (previousRole) await interaction.member.roles.remove(previousRole).catch(() => {});
-      }
-      const discordRole = await resolveDiscordRole(interaction.guild, item);
-      await interaction.member.roles.add(discordRole, `Equipped collectible role: ${item.name}`);
-      await equipCollectible(interaction.guildId, interaction.user.id, itemKey, discordRole.id);
-      await setCollectibleRoleId(interaction.guildId, interaction.user.id, itemKey, discordRole.id);
+      // Only one collectible role is worn at a time; the shared helper removes
+      // the previous Discord role as well as clearing the database flag.
+      const discordRole = await grantCardRole(interaction.guild, interaction.member, item);
       await respond(interaction, {
         embeds: [
           new EmbedBuilder()

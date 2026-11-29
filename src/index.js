@@ -39,6 +39,9 @@ import {
 import { requiresBotOwner, isBotOwner } from './lib/owners.js';
 import { cleanupBoosterRole } from './commands/booster.js';
 import { renderWelcomeEmbed } from './commands/welcome.js';
+import { getVerifySettings } from './lib/verify.js';
+import { sendBoostAnnouncement } from './lib/boost-message.js';
+import { noteVoiceState } from './lib/voice.js';
 import { identifyInviteJoin, noteInviteCreated, noteInviteDeleted, refreshInviteSnapshot } from './lib/invites.js';
 import { applyCommandRenames, canonicalCommandName } from './lib/command-names.js';
 import { allowedGuildIds, isGuildAllowed } from './lib/guild-access.js';
@@ -104,6 +107,7 @@ async function main() {
       GatewayIntentBits.MessageContent,
       GatewayIntentBits.GuildMembers,
       GatewayIntentBits.GuildInvites,
+      GatewayIntentBits.GuildVoiceStates,
     ],
     partials: [Partials.Channel, Partials.Message],
   });
@@ -302,11 +306,15 @@ async function main() {
 
   client.on(Events.InteractionCreate, async (interaction) => {
     if (interaction.isButton() && interaction.customId.startsWith('verify:')) {
-      const [, guildId, roleId] = interaction.customId.split(':');
+      const [, guildId, legacyRoleId] = interaction.customId.split(':');
       if (!interaction.inGuild() || interaction.guildId !== guildId || interaction.message.author.id !== interaction.client.user.id) {
         await interaction.reply({ content: 'This verification button is invalid for this server.', ephemeral: true }).catch(() => {});
         return;
       }
+      // The role lives in the guild settings, so changing it in /verify also
+      // updates messages that were posted before the change. Role ids kept in
+      // old button ids are still honoured as a fallback.
+      const roleId = getVerifySettings(guildId).role_id || legacyRoleId;
       try {
         const role = await interaction.guild.roles.fetch(roleId);
         const member = await interaction.guild.members.fetch(interaction.user.id);
@@ -414,6 +422,15 @@ async function main() {
   client.on(Events.InviteCreate, noteInviteCreated);
   client.on(Events.InviteDelete, noteInviteDeleted);
 
+  // VOICE minutes on the rank cards are real: bank each session as it ends.
+  client.on(Events.VoiceStateUpdate, (oldState, newState) => {
+    try {
+      noteVoiceState(oldState, newState);
+    } catch (error) {
+      log.warn('voice tracking failed', error.message);
+    }
+  });
+
   client.on(Events.GuildMemberRemove, async (member) => {
     if (member.user?.bot || !isGuildAllowed(member.guild.id)) return;
     await cleanupBoosterRole(member, 'Remove the member’s personal booster role after they leave')
@@ -424,6 +441,7 @@ async function main() {
   client.on(Events.GuildMemberUpdate, async (oldMember, newMember) => {
     if (!isGuildAllowed(newMember.guild.id)) return;
     if (!oldMember.premiumSince && newMember.premiumSince) {
+      await sendBoostAnnouncement(newMember).catch((error) => log.error('boost announcement failed', error));
       await triggerEvent(newMember.guild, 'boost').catch((error) => log.error('boost event failed', error));
     }
     if (oldMember.premiumSince && !newMember.premiumSince) {

@@ -486,6 +486,42 @@ await check('admin adds and removes a bot owner', async () => {
   assert.ok(!listBotOwners().some((owner) => owner.id === '4242424242'), 'owner was not removed');
 });
 
+await check('a non-owner admin keeps access while a plain member is refused', async () => {
+  // The mock guild belongs to user '1', so these two exercise the live Discord
+  // permission check instead of the owner short-circuit. A regression here
+  // once made every non-owner dashboard login fail.
+  fakeGuild.members.cache.set('2', { id: '2', permissions: { has: () => true }, roles: { cache: new Set() } });
+  fakeGuild.members.cache.set('3', { id: '3', permissions: { has: () => false }, roles: { cache: new Set() } });
+  const sessionFor = (sid, userId) => {
+    getDb()
+      .prepare(`INSERT INTO sessions (sid, sess, expire) VALUES (?, ?, ?)
+        ON CONFLICT(sid) DO UPDATE SET sess = excluded.sess, expire = excluded.expire`)
+      .run(
+        sid,
+        JSON.stringify({
+          cookie: { originalMaxAge: 604800000, expires: new Date(Date.now() + 604800000).toISOString() },
+          user: { id: userId, username: `Member ${userId}`, avatar: '' },
+          guilds: [{ id: GUILD_ID, name: 'Smoke Guild', icon: null }],
+          csrf: CSRF,
+        }),
+        Date.now() + 604800000,
+      );
+    return `syntaxbot.sid=${encodeURIComponent(`s:${sign(sid)}`)}`;
+  };
+
+  const admin = await fetch(`${base}/dashboard/${GUILD_ID}`, {
+    headers: { Cookie: sessionFor('dashboard-test-admin', '2') },
+    redirect: 'manual',
+  });
+  assert.equal(admin.status, 200, 'a Manage Server member was refused');
+
+  const plain = await fetch(`${base}/dashboard/${GUILD_ID}`, {
+    headers: { Cookie: sessionFor('dashboard-test-plain', '3') },
+    redirect: 'manual',
+  });
+  assert.equal(plain.status, 403, 'a member without Manage Server reached the dashboard');
+});
+
 /* -------------------------------------------------------------------- csrf */
 
 await check('module POSTs reject a missing CSRF token', async () => {

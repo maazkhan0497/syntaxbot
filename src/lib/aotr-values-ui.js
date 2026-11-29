@@ -28,15 +28,12 @@ import {
   categoryByKey,
   categoryColor,
   displayDemand,
-  displayExtra,
-  displayTax,
-  displayTrend,
   displayValue,
   itemsOf,
-  rarityColor,
   sortedItems,
   valueDbCounts,
 } from './aotr-value-db.js';
+import { itemCard } from './aotr-card.js';
 
 export const VALUE_MENU_TTL_MS = 15 * 60 * 1000;
 export const VALUE_PAGE_SIZE = 10;
@@ -178,38 +175,9 @@ export function categoryEmbed(categoryKey, page = 0) {
   return embed;
 }
 
+/** The one-item card, shared with `/aotr value` so both quote the same values. */
 export function itemEmbed(item) {
-  if (!item) return null;
-  const category = categoryByKey(item.categoryKey);
-  const file = itemArtwork(item);
-  const fields = [
-    { name: 'Trend', value: displayTrend(item.trend), inline: true },
-    { name: 'Tax', value: displayTax(item.tax), inline: true },
-  ];
-  if (item.extra) fields.push({ name: 'Level / generation', value: displayExtra(item.extra), inline: true });
-  fields.push({
-    name: 'Image',
-    value: file ? (item.categoryKey === 'families' ? 'Family artwork attached' : 'Category artwork attached') : 'Not available',
-    inline: true,
-  });
-
-  const embed = new EmbedBuilder()
-    .setColor(rarityColor(item.rarity))
-    .setTitle(`${category?.emoji || '📦'} ${clip(item.name, 250)}`)
-    .setDescription(
-      [
-        `**${item.category}** · ${rarityIcon(item.rarity)} **${item.rarity || 'Not listed'}**`,
-        '',
-        `**Value:** ${displayValue(item.value)}`,
-        `**Demand:** ${displayDemand(item.demand)}`,
-      ].join('\n'),
-    )
-    .addFields(...fields)
-    .setFooter({
-      text: `${item.category} ${item.entry}/${itemsOf(item.categoryKey).length} · AOTR Value Database · ${VALUE_SOURCE.snapshot}`,
-    });
-  if (file) embed.setThumbnail(`attachment://${file.name}`);
-  return embed;
+  return item ? itemCard(item).embed : null;
 }
 
 /** Payload for a category page, including its artwork file. */
@@ -222,11 +190,11 @@ function categoryPayload(userId, issuedAt, categoryKey, page) {
   };
 }
 
-/** Payload for one item card, including the family/category artwork file. */
+/** Payload for one item card, including its artwork file. */
 function itemPayload(userId, issuedAt, item, categoryKey, page) {
-  const file = itemArtwork(item);
+  const { embed, file } = itemCard(item);
   return {
-    embeds: [itemEmbed(item)],
+    embeds: [embed],
     components: [itemRow(userId, issuedAt, categoryKey, page)],
     ...(file ? { files: [file] } : {}),
   };

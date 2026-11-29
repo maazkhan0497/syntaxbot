@@ -495,3 +495,58 @@ CREATE TABLE IF NOT EXISTS auto_reactions (
   UNIQUE (guild_id, trigger_norm)
 );
 CREATE INDEX IF NOT EXISTS idx_auto_reactions_guild ON auto_reactions (guild_id, created_at);
+
+-- Server verification message. One row per guild holds the wording of the
+-- embed and the role the button grants, so re-running /verify edits the same
+-- posted message instead of hard-coding the text in the command.
+CREATE TABLE IF NOT EXISTS verify_settings (
+  guild_id     TEXT PRIMARY KEY,
+  role_id      TEXT,
+  channel_id   TEXT,
+  message_id   TEXT,
+  title        TEXT,
+  description  TEXT,
+  button_label TEXT,
+  color        TEXT,
+  updated_at   INTEGER NOT NULL DEFAULT 0
+);
+
+-- Boost announcement wording. One row per guild; the description is a
+-- template with {user}, {name}, {server} and {count} placeholders.
+CREATE TABLE IF NOT EXISTS boost_messages (
+  guild_id    TEXT PRIMARY KEY,
+  enabled     INTEGER NOT NULL DEFAULT 1,
+  channel_id  TEXT,
+  title       TEXT,
+  description TEXT,
+  color       TEXT,
+  thumbnail   TEXT,
+  updated_at  INTEGER NOT NULL DEFAULT 0
+);
+
+-- Purchasable rank cards (themes for /rank). One row per member per owned
+-- card; equipped = 1 marks the card /rank renders.
+CREATE TABLE IF NOT EXISTS rpg_rank_cards (
+  guild_id   TEXT NOT NULL,
+  user_id    TEXT NOT NULL,
+  card_key   TEXT NOT NULL,
+  equipped   INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (guild_id, user_id, card_key)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_rpg_rank_cards_owner ON rpg_rank_cards (guild_id, user_id);
+
+-- Voice activity: an open session per member plus their accumulated seconds,
+-- so the VOICE panel on a rank card is a real number.
+CREATE TABLE IF NOT EXISTS voice_sessions (
+  guild_id  TEXT NOT NULL,
+  user_id   TEXT NOT NULL,
+  joined_at INTEGER NOT NULL,
+  PRIMARY KEY (guild_id, user_id)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS voice_time (
+  guild_id TEXT NOT NULL,
+  user_id  TEXT NOT NULL,
+  seconds  INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (guild_id, user_id)
+) WITHOUT ROWID;

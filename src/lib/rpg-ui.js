@@ -6,6 +6,7 @@
  */
 import {
   ActionRowBuilder,
+  AttachmentBuilder,
   ButtonBuilder,
   ButtonStyle,
   EmbedBuilder,
@@ -24,9 +25,16 @@ import {
   bracketQuote,
   buyMarketListing,
   cancelMarketListing,
+  netWorth,
   purchaseCatalogItem,
   sellToBot,
 } from './rpg-db.js';
+import { grantCardRole } from './rpg-roles.js';
+import { rankCardByKey } from './rank-cards.js';
+import { renderRankThemeCard } from './xp-card.js';
+import { getXPBalance, getXPRank, xpProgress } from './xp.js';
+import { voiceMinutes } from './voice.js';
+import { countVouches } from './vouches.js';
 
 export const RPG_MENU_TTL_MS = 15 * 60 * 1000;
 export const SHOP_PAGE_SIZE = 8;
@@ -152,6 +160,32 @@ export function shopPayload(interaction, category, page = 0) {
   };
 }
 
+/**
+ * Renders the rank card with the buyer's own stats so the shop shows exactly
+ * what the card will look like before any shards are spent.
+ */
+async function rankCardPreview(interaction, item) {
+  const theme = rankCardByKey(item.cardKey);
+  if (!theme || !interaction.guildId) return null;
+  const userId = interaction.user.id;
+  const worth = netWorth(interaction.guildId, userId);
+  const progress = xpProgress(getXPBalance(interaction.guildId, userId));
+  const png = await renderRankThemeCard({
+    theme,
+    guildName: interaction.guild?.name || 'Server',
+    username: interaction.user.username || 'member',
+    cash: worth.balance,
+    shards: worth.total,
+    rank: getXPRank(interaction.guildId, userId),
+    totalMembers: interaction.guild?.memberCount ?? null,
+    level: progress.level,
+    voiceMinutes: voiceMinutes(interaction.guildId, userId),
+    reputation: countVouches(interaction.guildId, userId),
+    aura: worth.level,
+  });
+  return new AttachmentBuilder(png, { name: `preview-${theme.key}.png` });
+}
+
 function itemDetailEmbed(item) {
   return new EmbedBuilder()
     .setColor(RARITIES[item.rarity]?.color || 0x5865f2)
@@ -164,16 +198,22 @@ function itemDetailEmbed(item) {
         name: 'Type',
         value: item.type === 'gear'
           ? `${item.kind} · Class ${item.class}`
-          : item.type === 'role'
+          :             item.type === 'role'
             ? 'Collectible role'
-            : item.type === 'ward'
-              ? 'Wallet protection'
-              : 'Collectible',
+            : item.type === 'rankcard'
+              ? 'Rank card'
+              : item.type === 'ward'
+                ? 'Wallet protection'
+                : 'Collectible',
         inline: true,
       },
       ...(item.effect ? [{ name: 'Effect', value: item.effect }] : []),
     )
-    .setFooter({ text: 'Select Buy to see the confirmation step.' });
+    .setFooter({
+      text: item.type === 'rankcard'
+        ? 'The preview below uses your current stats · buying equips it immediately'
+        : 'Select Buy to see the confirmation step.',
+    });
 }
 
 function itemComponents(userId, issuedAt, category, page, itemKey) {
@@ -200,18 +240,20 @@ function confirmPurchaseEmbed(item) {
         `Buy **${item.name}** for ${formatShards(item.price)}?`,
         '',
         item.type === 'role'
-          ? 'After buying, equip it with `/role manage`.'
+          ? 'The collectible role is created and added to you right away.'
           : item.type === 'gear'
             ? 'The best class of this gear type is equipped automatically.'
-            : item.type === 'ward'
-              ? 'Protection starts immediately and lasts 24 hours.'
-              : 'It is added to your inventory.',
+            : item.type === 'rankcard'
+              ? 'It is equipped and used by `/rank` the moment you buy it.'
+              : item.type === 'ward'
+                ? 'Protection starts immediately and lasts 24 hours.'
+                : 'It is added to your inventory.',
       ].join('\n'),
     )
     .setFooter({ text: `Confirm to spend ${RPG.currency.emoji} Titan Shards · Cancel changes nothing` });
 }
 
-function purchaseSuccessEmbed(result) {
+function purchaseSuccessEmbed(result, roleOutcome = null) {
   const item = result.item;
   return new EmbedBuilder()
     .setColor(0x57f287)
@@ -221,7 +263,12 @@ function purchaseSuccessEmbed(result) {
         `You bought **${item.name}**.`,
         '',
         `**Balance:** ${formatShards(result.balance)}`,
-        item.type === 'role' ? '**Next:** equip it with `/role manage`.' : null,
+        roleOutcome?.ok ? `**Role:** <@&${roleOutcome.roleId}> is now on your profile.` : null,
+        roleOutcome && !roleOutcome.ok
+          ? `**Role:** I could not add it yet — ${roleOutcome.message}\nEquip it with \`/role manage\` once I have **Manage Roles** and a role above it.`
+          : null,
+        item.type === 'role' && !roleOutcome ? '**Next:** equip it with `/role manage`.' : null,
+        item.type === 'rankcard' ? '**Equipped:** run `/rank` to see your new card.' : null,
         item.type === 'ward' && result.protectionUntil
           ? `**Protection until:** <t:${result.protectionUntil}:R>`
           : null,
@@ -289,6 +336,12 @@ async function replyEphemeral(interaction, content) {
 
 async function update(interaction, payload) {
   try {
+    // A deferred component (see the role purchase below) must be finished with
+    // editReply; calling update() again would fail with "already acknowledged".
+    if (interaction.deferred && !interaction.replied) {
+      await interaction.editReply(payload);
+      return;
+    }
     await interaction.update(payload);
   } catch (error) {
     if ([10062, 40060, 10008].includes(error?.code)) {
@@ -323,10 +376,17 @@ export async function handleRpgComponent(interaction) {
         await replyEphemeral(interaction, 'That item is no longer available.');
         return true;
       }
-      await update(interaction, {
-        embeds: [itemDetailEmbed(item)],
-        components: itemComponents(userId, issuedAt, category, page, item.key),
-      });
+      const embed = itemDetailEmbed(item);
+      const components = itemComponents(userId, issuedAt, category, page, item.key);
+      if (item.type === 'rankcard') {
+        const preview = await rankCardPreview(interaction, item).catch(() => null);
+        if (preview) {
+          embed.setImage(`attachment://${preview.name}`);
+          await update(interaction, { embeds: [embed], components, files: [preview], attachments: [] });
+          return true;
+        }
+      }
+      await update(interaction, { embeds: [embed], components, attachments: [] });
       return true;
     }
 
@@ -336,7 +396,8 @@ export async function handleRpgComponent(interaction) {
         await replyEphemeral(interaction, 'That shop category is no longer available.');
         return true;
       }
-      await update(interaction, { embeds: [embed], components: shopComponents(userId, issuedAt, category, page) });
+      // attachments: [] drops a rank card preview when leaving the detail view.
+      await update(interaction, { embeds: [embed], components: shopComponents(userId, issuedAt, category, page), attachments: [] });
       return true;
     }
 
@@ -346,7 +407,7 @@ export async function handleRpgComponent(interaction) {
         await replyEphemeral(interaction, 'That shop category is no longer available.');
         return true;
       }
-      await update(interaction, { embeds: [embed], components: shopComponents(userId, issuedAt, category, page) });
+      await update(interaction, { embeds: [embed], components: shopComponents(userId, issuedAt, category, page), attachments: [] });
       return true;
     }
 
@@ -376,10 +437,32 @@ export async function handleRpgComponent(interaction) {
 
     if (action === 'confirm' && interaction.isButton()) {
       const itemKey = decodeKey(parts[6]);
+      // Creating the Discord role for a role card can take longer than the
+      // three seconds a component interaction is allowed to answer in, so
+      // acknowledge the click first and finish with editReply.
+      if (
+        resolveItem(itemKey)?.type === 'role'
+        && typeof interaction.deferUpdate === 'function'
+        && !interaction.deferred
+        && !interaction.replied
+      ) {
+        await interaction.deferUpdate().catch(() => {});
+      }
       try {
         const result = purchaseCatalogItem({ guildId: interaction.guildId, userId, itemKey });
+        // Role cards are useless without their Discord role, so a purchase
+        // creates the role and puts it on the buyer straight away.
+        let roleOutcome = null;
+        if (result.item.type === 'role' && interaction.guild && interaction.member) {
+          try {
+            const role = await grantCardRole(interaction.guild, interaction.member, result.item);
+            roleOutcome = { ok: true, roleId: role.id };
+          } catch (error) {
+            roleOutcome = { ok: false, message: error.message || 'the role could not be added.' };
+          }
+        }
         await update(interaction, {
-          embeds: [purchaseSuccessEmbed(result)],
+          embeds: [purchaseSuccessEmbed(result, roleOutcome)],
           components: [
             new ActionRowBuilder().addComponents(
               new ButtonBuilder()

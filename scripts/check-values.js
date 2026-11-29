@@ -223,13 +223,18 @@ await check('every one of the 291 item cards fits Discord limits and attaches ar
     assert.ok(embed, `${item.name} did not build`);
     const json = embedLimits(embed, item.name);
     const names = (json.fields || []).map((field) => field.name);
-    for (const expected of ['Trend', 'Tax', 'Image']) {
+    for (const expected of ['Trend', 'Tax', 'Buffs']) {
       assert.ok(names.includes(expected), `${item.name} missing ${expected} field`);
     }
-    if (item.extra) assert.ok(names.includes('Level / generation'), `${item.name} missing extra field`);
+    if (item.extra) {
+      const extraNames = ['Level / generation', 'Perk level', 'Generation'];
+      assert.ok(names.some((name) => extraNames.includes(name)), `${item.name} missing extra field`);
+    }
     assert.match(json.description, /Value:/);
     assert.match(json.description, /Demand:/);
-    assert.match(json.thumbnail?.url || '', /^attachment:\/\//, `${item.name} has no attached image`);
+    // One item per page, with the artwork as the card's main image.
+    assert.match(json.image?.url || '', /^attachment:\/\//, `${item.name} has no attached image`);
+    assert.equal(json.thumbnail, undefined, `${item.name} should not use a thumbnail`);
   }
 });
 
@@ -400,9 +405,36 @@ await check('two members can browse at the same time without crossing ids', asyn
 await check('leaderboard cards expose generation text and artwork', () => {
   const matrix = VALUE_ITEMS.leaderboards.find((item) => item.name === 'Matrix');
   const json = itemEmbed(matrix).toJSON();
-  const extra = (json.fields || []).find((field) => field.name === 'Level / generation');
+  const extra = (json.fields || []).find((field) => field.name === 'Generation');
   assert.equal(extra?.value, '2nd Generation');
-  assert.equal(json.thumbnail?.url, 'attachment://leaderboards.webp');
+  assert.equal(json.image?.url, 'attachment://leaderboards.webp');
+});
+
+await check('one value system: /aotr prices are the same PDF records as /values', async () => {
+  const { ITEM_INDEX, findItem, calculateTrade } = await import('../src/lib/aotr.js');
+  const { itemCardPayload } = await import('../src/lib/aotr-card.js');
+  assert.equal(ITEM_INDEX.length, VALUE_ITEM_INDEX.length, 'every priced item comes from the PDF database');
+  for (const item of ITEM_INDEX) {
+    const source = VALUE_ITEM_INDEX.find((entry) => entry.id === item.id);
+    assert.ok(source, `${item.name} is not a PDF record`);
+    assert.equal(item.quoted, displayValue(source.value), `${item.name} quote drifted from the PDF`);
+    assert.equal(item.image, source.image, `${item.name} lost its artwork`);
+  }
+  const helos = findItem('helos');
+  assert.equal(helos.quoted, '2.4K');
+  assert.equal(helos.value, 2400);
+  assert.equal(findItem('harugon').quoted, '473K');
+
+  const card = itemCardPayload(helos).embeds[0].toJSON();
+  assert.match(card.description, /2\.4K/);
+  assert.equal(card.image?.url, 'attachment://helos.webp');
+  const buffs = (card.fields || []).find((field) => field.name === 'Buffs');
+  assert.match(buffs.value, /ODM/, 'family cards must show their buffs');
+
+  // Trade maths uses the same numbers: 2 Helos = 4.8K.
+  const trade = calculateTrade('2 Helos', 'Fritz');
+  assert.equal(trade.offer.total, 4800);
+  assert.equal(trade.want.total, 2000);
 });
 
 /* -------------------------------------------------------------- AI answers */

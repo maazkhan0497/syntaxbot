@@ -1,37 +1,42 @@
 /**
  * AOTR lookup engine: item search, value formatting and trade maths.
- * Shared by the `/aotr` command and the ping help desk so both give the same
- * answers.
+ *
+ * There is exactly ONE value system: every price here comes from
+ * `aotr-value-db.js`, the transcription of the supplied PDF. `aotr-data.js`
+ * only contributes descriptive text (buffs, slots, drops), never numbers.
+ * Shared by the `/aotr` command, `/values` and the ping help desk so all three
+ * quote the same value for the same item.
  */
-import {
-  FAMILIES,
-  PERKS,
-  ARTIFACTS,
-  SERUMS,
-  COSMETICS,
-  RARITY_EMOJI,
-} from './aotr-data.js';
+import { RARITY_EMOJI } from './aotr-data.js';
+import { VALUE_ITEM_INDEX, categoryByKey, displayValue, valueToNumber } from './aotr-value-db.js';
+import { buffText } from './aotr-buffs.js';
 
 const CATEGORY_LABELS = {
-  Family: 'Family',
-  Perk: 'Perk',
-  Artifact: 'Artifact',
-  Serum: 'Serum',
-  Cosmetic: 'Cosmetic',
-  Crate: 'Crate',
-  Market: 'Market item',
-  Gamepass: 'Gamepass',
+  families: 'Families',
+  perks: 'Perks',
+  vessels: 'Vessels',
+  fragments: 'Fragments',
+  shards: 'Shards',
+  serums: 'Serums',
+  potions: 'Potions',
+  accessories: 'Accessories',
+  gamepasses: 'Gamepasses',
+  other: 'Other',
+  leaderboards: 'Leaderboards',
 };
 
 const CATEGORY_ICONS = {
-  Family: '🧬',
-  Perk: '✨',
-  Artifact: '🏺',
-  Serum: '💉',
-  Cosmetic: '👕',
-  Crate: '📦',
-  Market: '🛒',
-  Gamepass: '🎮',
+  families: '🧬',
+  perks: '✨',
+  vessels: '🗡️',
+  fragments: '🧩',
+  shards: '💠',
+  serums: '🧪',
+  potions: '⚗️',
+  accessories: '🎩',
+  gamepasses: '🎮',
+  other: '📦',
+  leaderboards: '🏆',
 };
 
 export function normalize(value) {
@@ -42,21 +47,33 @@ export function normalize(value) {
     .trim();
 }
 
-/** Every tradable / referenceable entry in one list. */
-export const ITEM_INDEX = [
-  ...FAMILIES.map((item) => ({ ...item, category: 'Family' })),
-  ...PERKS.map((item) => ({ ...item, category: 'Perk' })),
-  ...ARTIFACTS.map((item) => ({ ...item, category: 'Artifact' })),
-  ...SERUMS.map((item) => ({ ...item, category: 'Serum' })),
-  ...COSMETICS.map((item) => ({ ...item })),
-];
-
-export function categoryLabel(category) {
-  return CATEGORY_LABELS[category] || category;
+/** "5/10" -> 5 so demand can be compared; anything else stays unlisted. */
+function demandNumber(demand) {
+  const match = /^(\d+)\s*\/\s*10$/.exec(String(demand ?? '').trim());
+  return match ? Number(match[1]) : null;
 }
 
-export function categoryIcon(category) {
-  return CATEGORY_ICONS[category] || '•';
+/**
+ * Every priced entry in one list, built from the value database. `value` is the
+ * numeric form used for trade maths; `quoted` is the PDF's own notation so the
+ * bot never reformats a value it was given.
+ */
+export const ITEM_INDEX = VALUE_ITEM_INDEX.map((item) => ({
+  ...item,
+  category: categoryByKey(item.categoryKey)?.label || item.category,
+  value: valueToNumber(item.value),
+  quoted: displayValue(item.value),
+  demand: demandNumber(item.demand),
+  demandQuote: displayValue(item.demand),
+  effect: buffText(item.name),
+}));
+
+export function categoryLabel(categoryKey) {
+  return CATEGORY_LABELS[categoryKey] || categoryKey;
+}
+
+export function categoryIcon(categoryKey) {
+  return CATEGORY_ICONS[categoryKey] || '•';
 }
 
 export function rarityIcon(rarity) {
@@ -84,16 +101,21 @@ export function demandBar(demand) {
  * noise ("a", "x", "the") match nothing instead of the first item with that
  * substring — a trade must never be priced from a typo.
  */
+const STOP_WORDS = new Set(['the', 'and', 'of', 'a', 'an', 'for', 'to', 'in', 'on', 'with', 'is', 'it']);
+
 function score(item, needle) {
   const name = normalize(item.name);
   if (name === needle) return 100;
+  // A filler word alone must never select an item just because it appears in a
+  // longer name ("the" is not "Mask of the Devil").
+  if (STOP_WORDS.has(needle)) return 0;
   if (needle.length >= 3) {
     if (name.startsWith(needle)) return 80;
     if (name.includes(` ${needle}`)) return 60;
     // Mid-word hits only count for longer needles, and only as a weak match.
     if (needle.length >= 5 && name.includes(needle)) return 30;
   }
-  const words = needle.split(' ').filter((word) => word.length >= 2);
+  const words = needle.split(' ').filter((word) => word.length >= 2 && !STOP_WORDS.has(word));
   if (!words.length) return 0;
   const nameWords = name.split(' ');
   const hits = words.filter((word) => nameWords.some((part) => part === word || part.startsWith(word))).length;
@@ -135,36 +157,29 @@ export function findItemStrict(query) {
 }
 
 export function itemTitle(item) {
-  return `${categoryIcon(item.category)} ${item.name}`;
+  return `${categoryIcon(item.categoryKey)} ${item.name}`;
 }
 
 export function itemValueLine(item) {
   const parts = [rarityIcon(item.rarity) + ' ' + item.rarity];
-  if (item.slot) parts.push(item.slot);
-  const value = formatKeys(item.value);
   if (item.demand) parts.push(`demand ${item.demand}/10`);
-  if (item.tier) parts.push(`tier ${item.tier}`);
-  return `**${item.name}** — ${parts.join(' · ')} · **${value}**`;
+  return `**${item.name}** — ${parts.join(' · ')} · **${item.quoted}**`;
 }
 
+/** Plain-text version of the item card, for chat replies. */
 export function describeItem(item) {
   const lines = [];
   lines.push(`**${item.name}**`);
-  lines.push(
-    `${categoryIcon(item.category)} ${categoryLabel(item.category)} · ${rarityIcon(item.rarity)} ${item.rarity}` +
-      (item.slot ? ` · ${item.slot}` : '') +
-      (item.tier ? ` · tier ${item.tier}` : ''),
-  );
-  lines.push(`**Value:** ${formatKeys(item.value)}${item.demand ? ` · demand ${item.demand}/10` : ''}`);
-  if (item.effect) lines.push(`**Effect:** ${item.effect}`);
-  if (item.drop) lines.push(`**Drops from:** ${item.drop}`);
-  if (item.category === 'Serum') lines.push('**Trade tax:** 5,000 gems · receiver must be Prestige 3');
+  lines.push(`${categoryIcon(item.categoryKey)} ${categoryLabel(item.categoryKey)} · ${rarityIcon(item.rarity)} ${item.rarity}`);
+  lines.push(`**Value:** ${item.quoted}${item.demand ? ` · demand ${item.demand}/10` : ''}`);
+  if (item.effect) lines.push(`**Buffs:** ${item.effect}`);
   return lines.join('\n');
 }
 
-export function topItems(limit = 15, categories = null) {
+/** Most valuable items; `categoryKeys` limits it to those value-db categories. */
+export function topItems(limit = 15, categoryKeys = null) {
   return ITEM_INDEX
-    .filter((item) => item.value && (!categories || categories.includes(item.category)))
+    .filter((item) => item.value && (!categoryKeys || categoryKeys.includes(item.categoryKey)))
     .sort((a, b) => b.value - a.value)
     .slice(0, limit);
 }

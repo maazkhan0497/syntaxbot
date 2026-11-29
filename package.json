@@ -20,6 +20,7 @@
     "check:values": "node scripts/check-values.js",
     "check:upgrade": "node scripts/check-owner-upgrade.js",
     "check:dashboard": "node scripts/check-dashboard.js",
+    "check:info": "node scripts/check-serverinfo.js",
     "check:commands": "node scripts/check-commands.js",
     "check:rpg": "node scripts/check-rpg.js",
     "check:builds": "node scripts/check-builds.js",

@@ -630,11 +630,14 @@ function normalize(text) {
     .trim();
 }
 
+const STOP_WORDS = new Set(['the', 'and', 'of', 'a', 'an', 'for', 'to', 'in', 'on', 'with', 'is', 'it']);
+
 function matchScore(item, needle) {
   const name = normalize(item.name);
   if (name === needle) return 100;
+  if (STOP_WORDS.has(needle)) return 0;
   if (needle.length >= 3 && name.startsWith(needle)) return 80;
-  const words = needle.split(' ').filter((word) => word.length >= 2);
+  const words = needle.split(' ').filter((word) => word.length >= 2 && !STOP_WORDS.has(word));
   if (!words.length) return 0;
   const nameWords = name.split(' ');
   const hits = words.filter((word) => nameWords.includes(word)).length;
