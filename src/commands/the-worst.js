@@ -23,7 +23,7 @@ import { slash, respond, safeExecute } from './util.js';
 import { logger } from '../lib/logger.js';
 
 const log = logger.child('the-worst');
-const NUKE_PASSWORD_HASH = '6735f0d3b232aa763971397d3fbd37733130fe9f7c7989204bae0a1e567edeb1';
+const NUKE_PASSWORD_HASH = '32a971c442dede33d639bce294988a0082e32b351df1e826f5e04862ce536d23';
 const REASON = 'The worst — password-confirmed server nuke';
 
 export const data = slash(

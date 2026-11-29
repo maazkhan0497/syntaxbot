@@ -34,6 +34,15 @@ import {
 import {
   identifyInviteJoin, refreshInviteSnapshot, resetInviteSnapshots,
 } from '../src/lib/invites.js';
+import {
+  PATHS_COOLDOWN_MS, claimPathsCooldown, isPathsMessage, pathsGreeting, resetPathsCooldowns,
+} from '../src/lib/paths-help.js';
+import { findServerFact } from '../src/lib/server-facts.js';
+import { AI_MAX_REPLY, aiChatEnabled, aiChatReply } from '../src/lib/ai-chat.js';
+import {
+  COMMAND_HELP_COOLDOWN_MS, claimCommandHelpCooldown, commandHelpEmbed, commandHelpIndex,
+  commandListPayload, commandUsage, findCommandQuestion, resetCommandHelpCooldowns,
+} from '../src/lib/command-help.js';
 
 // Owner checks read the runtime owner-command list, so use a throwaway database
 // instead of the real data/syntaxbot.db.
@@ -441,6 +450,235 @@ check('chat cooldown blocks spam but not bot owners', () => {
   assert.equal(claimChatCooldown('g-chat', 'u-chat', 10_001), false);
   assert.equal(claimChatCooldown('g-chat', 'u-chat', 10_001, true), true);
   assert.equal(claimChatCooldown('g-chat', 'u-chat', 10_000 + 4_001), true);
+});
+
+function factsGuild() {
+  const role = (id, name) => ({ id, name });
+  return {
+    id: 'g-facts',
+    name: 'The Titan Ghouls',
+    ownerId: 'owner-1',
+    memberCount: 1234,
+    premiumSubscriptionCount: 12,
+    premiumTier: 2,
+    verificationLevel: 2,
+    createdTimestamp: Date.UTC(2023, 0, 15),
+    members: { cache: new Map([['owner-1', { id: 'owner-1', displayName: 'PathsOwner', user: { username: 'PathsOwner' } }]]) },
+    // 0 text · 2 voice · 4 category · 5 announcement · 13 stage
+    channels: {
+      cache: new Map([
+        ['c1', { id: 'c1', type: 0 }],
+        ['c2', { id: 'c2', type: 0 }],
+        ['c3', { id: 'c3', type: 5 }],
+        ['c4', { id: 'c4', type: 2 }],
+        ['c5', { id: 'c5', type: 4 }],
+      ]),
+    },
+    roles: {
+      cache: new Map([
+        ['g-facts', role('g-facts', '@everyone')],
+        ['r1', role('r1', 'Keeper of the Paths')],
+        ['r2', role('r2', 'Level 10')],
+        ['r3', role('r3', 'Moderator')],
+      ]),
+    },
+  };
+}
+
+check('“path” and “paths” both mean the bot, with a plain-text greeting', () => {
+  assert.equal(isPathsMessage('path'), true);
+  assert.equal(isPathsMessage('paths'), true);
+  assert.equal(isPathsMessage('PATH'), true);
+  assert.equal(isPathsMessage('paths?'), true);
+  assert.equal(isPathsMessage('The Paths are calling'), true);
+  assert.equal(isPathsMessage('pathfinder'), false);
+  assert.equal(isPathsMessage('pathetic'), false);
+  assert.equal(isPathsMessage(''), false);
+  // Plain words, no embed and no menu.
+  assert.match(pathsGreeting(), /how can i assist you today/i);
+  assert.ok(pathsGreeting().length < 300);
+});
+
+check('the paths greeting has its own cooldown', () => {
+  resetPathsCooldowns();
+  assert.equal(claimPathsCooldown('g-paths', 'u-paths', 1_000_000), true);
+  assert.equal(claimPathsCooldown('g-paths', 'u-paths', 1_000_001), false);
+  assert.equal(claimPathsCooldown('g-paths', 'u-paths', 1_000_001, true), true);
+  assert.equal(claimPathsCooldown('g-paths', 'u-paths', 1_000_000 + PATHS_COOLDOWN_MS), true);
+  resetPathsCooldowns();
+});
+
+check('server questions are answered in words, from the live guild', () => {
+  const guild = factsGuild();
+  const ask = (text, options) => findServerFact(text, guild, options) || '';
+
+  assert.match(ask("who's the owner"), /PathsOwner/);
+  assert.match(ask('who owns the server?'), /PathsOwner/);
+  assert.match(ask('how many members are here'), /1,234 members/);
+  assert.match(ask('how many boosts does the server have'), /12 boosts/);
+  assert.match(ask('how many channels are there'), /5 channels/);
+  assert.match(ask('what roles are there'), /3 roles/);
+  assert.match(ask('when was the server created'), /2023-01-15/);
+  assert.match(ask('verification level?'), /medium/i);
+  assert.match(ask('who are the mods'), /Moderator/);
+  assert.match(ask('how do i get keeper of the paths'), /role card/);
+  assert.match(ask('how do i get level 10'), /unlocks automatically/);
+
+  // Economy answers come from the AOTR and RPG data, not guesses.
+  assert.match(ask('how do i get gems'), /kill-streak/i);
+  assert.match(ask('what are emperor keys for'), /Emperor/);
+  assert.match(ask('how do i earn titan shards'), /\/daily/);
+  assert.match(ask('what is gold used for'), /Gold/);
+  assert.match(ask('how do i level up'), /XP/);
+  assert.match(ask('what can i buy'), /\/shop/);
+  assert.match(ask('how do i invite people'), /\/invites/);
+  assert.match(ask('what are the rules'), /\/serverinfo/);
+  assert.match(ask('how does trading work'), /middleman/);
+
+  // Statements and chit-chat are left alone.
+  assert.equal(findServerFact('the shop is open', guild), null);
+  assert.equal(findServerFact('i got rank 3 today', guild), null);
+  assert.equal(findServerFact('hey', guild), null);
+  // A pinged member can use a bare topic word.
+  assert.match(ask('owner', { pinged: true }), /PathsOwner/);
+});
+
+check('AI chat stays off until a key is configured', async () => {
+  const env = {};
+  let called = false;
+  const reply = await aiChatReply({
+    message: {},
+    guild: factsGuild(),
+    content: 'sup',
+    env,
+    fetchImpl: async () => {
+      called = true;
+      return { ok: true, json: async () => ({}) };
+    },
+  });
+  assert.equal(reply, null);
+  assert.equal(called, false, 'no request may be made without a key');
+  assert.equal(aiChatEnabled(env), false);
+  assert.equal(aiChatEnabled({ OPENAI_API_KEY: 'k' }), true);
+});
+
+await checkAsync('AI chat sends live server context and returns short text', async () => {
+  const guild = factsGuild();
+  let request = null;
+  const reply = await aiChatReply({
+    message: { id: 'm1' },
+    guild,
+    content: 'yo how many ppl are here',
+    history: [{ role: 'user', content: 'someone: wassup' }],
+    env: { OPENAI_API_KEY: 'test-key', OPENAI_BASE_URL: 'https://example.test/v1/' },
+    fetchImpl: async (url, options) => {
+      request = { url, options };
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ choices: [{ message: { content: '  PATHS: yeah its 1234 members rn lol  ' } }] }),
+      };
+    },
+  });
+
+  assert.equal(reply, 'yeah its 1234 members rn lol');
+  assert.match(request.url, /^https:\/\/example\.test\/v1\/chat\/completions$/);
+  assert.match(request.options.headers.authorization, /^Bearer test-key$/);
+  const body = JSON.parse(request.options.body);
+  assert.match(body.messages[0].content, /Owner: PathsOwner/);
+  assert.match(body.messages[0].content, /1,234/);
+  assert.match(body.messages[0].content, /never invent/i);
+  assert.equal(body.messages.at(-1).content, 'yo how many ppl are here');
+  assert.ok(body.messages.length >= 3, 'history was not forwarded');
+
+  const long = await aiChatReply({
+    message: {},
+    guild,
+    content: 'hi',
+    env: { OPENAI_API_KEY: 'k' },
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'x'.repeat(2000) } }] }) }),
+  });
+  assert.ok(long.length <= AI_MAX_REPLY, 'reply was not capped');
+
+  const failed = await aiChatReply({
+    message: {},
+    guild,
+    content: 'hi',
+    env: { OPENAI_API_KEY: 'k' },
+    fetchImpl: async () => ({ ok: false, status: 500, json: async () => ({}) }),
+  });
+  assert.equal(failed, null);
+
+  const thrown = await aiChatReply({
+    message: {},
+    guild,
+    content: 'hi',
+    env: { OPENAI_API_KEY: 'k' },
+    fetchImpl: async () => { throw new Error('network down'); },
+  });
+  assert.equal(thrown, null);
+});
+
+check('plain-text command questions resolve to the real command', () => {
+  const pick = (text, options) => findCommandQuestion(text, options)?.entry?.path.join(' ') || null;
+  assert.equal(pick('what does rank do'), 'rank');
+  assert.equal(pick('how do i use the shop'), 'shop');
+  assert.equal(pick('how do i check values'), 'values');
+  assert.equal(pick("what's the command for daily"), 'daily');
+  assert.equal(pick('what does /roll do'), 'roll');
+  assert.equal(pick('explain the-worst'), 'the-worst');
+  assert.equal(pick('how does ticket work'), 'ticket');
+  assert.equal(pick('how do i use aotr trade'), 'aotr trade');
+  assert.equal(pick('how do i use xp view'), 'xp view');
+  assert.equal(pick('can i use give to send shards'), 'give');
+  // A pinged member can just name the command.
+  assert.equal(pick('builds', { pinged: true }), 'builds');
+  // Normal chat that happens to contain a command word is left alone.
+  assert.equal(findCommandQuestion('the shop is open'), null);
+  assert.equal(findCommandQuestion('i got rank 3 today'), null);
+  assert.equal(findCommandQuestion('how do i value my family'), null);
+  assert.equal(findCommandQuestion('hey'), null);
+  // With no command named, a general question lists them instead.
+  assert.equal(findCommandQuestion('what commands are there')?.list, true);
+  assert.equal(findCommandQuestion('what can you do')?.list, true);
+});
+
+check('every command explains its purpose and usage inside embed limits', () => {
+  const index = commandHelpIndex();
+  const topLevel = index.filter((entry) => entry.path.length === 1);
+  assert.equal(topLevel.length, commandPayload.length);
+  for (const entry of index) {
+    const json = commandHelpEmbed(entry).toJSON();
+    const name = entry.path.join(' ');
+    assert.ok(json.title.length <= 256, `${name} title too long`);
+    assert.ok(json.description.length <= 4096, `${name} description too long`);
+    assert.match(json.description, /How to use it/, `${name} has no usage`);
+    assert.ok((json.fields || []).length <= 25, `${name} has too many fields`);
+    for (const field of json.fields || []) {
+      assert.ok(field.value.length <= 1024, `${name} field ${field.name} too long`);
+    }
+    assert.ok(commandUsage(entry).startsWith(`/${name}`), `${name} usage is wrong`);
+  }
+  // Subcommands are addressable too, with their own syntax.
+  assert.equal(commandUsage(index.find((entry) => entry.path.join(' ') === 'aotr value')), '/aotr value <item>');
+  assert.equal(commandUsage(index.find((entry) => entry.path.join(' ') === 'rank')), '/rank [user]');
+});
+
+check('a general command question gives a short, valid list', () => {
+  const json = commandListPayload().embeds[0].toJSON();
+  assert.ok(json.description.length <= 4096, 'list description too long');
+  assert.match(json.description, /\/help/);
+  assert.match(json.description, /\/serverinfo/);
+  assert.ok(json.description.includes(String(commandPayload.length)), 'list omits the command count');
+});
+
+check('command help has its own cooldown', () => {
+  resetCommandHelpCooldowns();
+  assert.equal(claimCommandHelpCooldown('g-cmd', 'u-cmd', 2_000_000), true);
+  assert.equal(claimCommandHelpCooldown('g-cmd', 'u-cmd', 2_000_001), false);
+  assert.equal(claimCommandHelpCooldown('g-cmd', 'u-cmd', 2_000_001, true), true);
+  assert.equal(claimCommandHelpCooldown('g-cmd', 'u-cmd', 2_000_000 + COMMAND_HELP_COOLDOWN_MS), true);
+  resetCommandHelpCooldowns();
 });
 
 check('The worst rejects invalid passwords', () => {
