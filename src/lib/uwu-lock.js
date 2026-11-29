@@ -8,6 +8,7 @@
  */
 import { AttachmentBuilder, PermissionsBitField } from 'discord.js';
 import { getDb } from './db.js';
+import { isBotOwner, isPrimaryOwner } from './owners.js';
 
 /** A lock can last at most a year, so a typo cannot lock someone forever. */
 export const MAX_LOCK_SECONDS = 365 * 24 * 60 * 60;
@@ -154,6 +155,23 @@ export function humanDuration(totalSeconds) {
   if (minutes) parts.push(`${minutes}m`);
   if (seconds) parts.push(`${seconds}s`);
   return parts.length ? parts.join(' ') : '0s';
+}
+
+/**
+ * Who may lock or unlock whom.
+ *
+ * - A bot owner may always lock and unlock themselves.
+ * - Only the main owner (BOT_OWNER_IDS) may lock or unlock another bot owner,
+ *   so added owners cannot turn the lock on each other.
+ *
+ * Returns an error message, or null when the action is allowed.
+ */
+export function lockTargetError(actorId, targetId, { isOwner = isBotOwner, isPrimary = isPrimaryOwner } = {}) {
+  if (String(actorId) === String(targetId)) return null;
+  if (isOwner(targetId) && !isPrimary(actorId)) {
+    return 'Only the main bot owner can lock or unlock another bot owner.';
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------- rewriting

@@ -3,7 +3,7 @@
  * in the server when no member is given.
  */
 import { isBotOwner } from '../lib/owners.js';
-import { getLock, humanDuration, unlockAll, unlockMember } from '../lib/uwu-lock.js';
+import { getLock, humanDuration, lockTargetError, unlockAll, unlockMember } from '../lib/uwu-lock.js';
 import { respond, safeExecute, slash } from './util.js';
 
 export const data = slash('unlock', 'Remove a UwU lock from a member, or from everyone (bot owner only)')
@@ -29,6 +29,13 @@ export async function execute(interaction) {
           : 'Nobody is locked into UwU right now.',
         ephemeral: true,
       });
+      return;
+    }
+
+    // Owners can free themselves; only the main owner can free another owner.
+    const blocked = lockTargetError(interaction.user.id, target.id);
+    if (blocked) {
+      await respond(interaction, { content: blocked, ephemeral: true });
       return;
     }
 

@@ -14,6 +14,7 @@ import {
   isLocked,
   listLocks,
   lockMember,
+  lockTargetError,
   unlockAll,
   unlockMember,
   uwuify,
@@ -95,6 +96,16 @@ const uwulock = commands.get('uwulock').data.toJSON();
 const optionNames = uwulock.options.map((option) => option.name);
 assert.deepEqual(optionNames.slice(1).sort(), ['days', 'hours', 'minutes', 'seconds'], 'the lock takes days/hours/minutes/seconds');
 assert.equal(uwulock.options[0].name, 'member');
+
+/* ------------------------------------------------- owner-vs-owner rules */
+
+const perms = { isOwner: (id) => ['main', 'second', 'other-owner'].includes(id), isPrimary: (id) => id === 'main' };
+assert.equal(lockTargetError('main', 'main', perms), null, 'the main owner can lock himself');
+assert.equal(lockTargetError('second', 'second', perms), null, 'an added owner can lock himself');
+assert.equal(lockTargetError('main', 'second', perms), null, 'the main owner can lock another bot owner');
+assert.match(lockTargetError('second', 'main', perms) || '', /main bot owner/, 'an added owner cannot lock the main owner');
+assert.match(lockTargetError('second', 'other-owner', perms) || '', /main bot owner/, 'an added owner cannot lock another owner');
+assert.equal(lockTargetError('second', 'member', perms), null, 'an added owner can lock an ordinary member');
 
 assert.equal(requiresBotOwner('uwulock'), true, '/uwulock is owner-only by default');
 assert.equal(requiresBotOwner('unlock'), true, '/unlock is owner-only by default');

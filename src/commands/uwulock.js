@@ -5,7 +5,7 @@
  */
 import { PermissionFlagsBits } from 'discord.js';
 import { isBotOwner } from '../lib/owners.js';
-import { humanDuration, listLocks, lockMember, MAX_LOCK_SECONDS } from '../lib/uwu-lock.js';
+import { humanDuration, listLocks, lockMember, lockTargetError, MAX_LOCK_SECONDS } from '../lib/uwu-lock.js';
 import { respond, safeExecute, slash } from './util.js';
 
 export const data = slash('uwulock', 'Lock a member into UwU speech for a set time (bot owner only)')
@@ -60,12 +60,10 @@ export async function execute(interaction) {
       await respond(interaction, { content: 'Bots cannot be locked into UwU.', ephemeral: true });
       return;
     }
-    if (target.id === interaction.user.id) {
-      await respond(interaction, { content: 'You are the one handing out the lock — pick another member.', ephemeral: true });
-      return;
-    }
-    if (isBotOwner(target.id)) {
-      await respond(interaction, { content: 'That member is a bot owner, so the lock would not apply.', ephemeral: true });
+    // Owners may lock themselves; only the main owner may lock another owner.
+    const blocked = lockTargetError(interaction.user.id, target.id);
+    if (blocked) {
+      await respond(interaction, { content: blocked, ephemeral: true });
       return;
     }
 
