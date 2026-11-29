@@ -14,7 +14,7 @@ export const AOTR_GAME_FACTS = [
   'There are no fixed classes: players roll a Family/Clan (Common to Mythic, some Secret) with its own buffs and up to three family skills.',
   'Perks are passive bonuses in Core, Offense, Defense and Support slots; Core perks mostly cut cooldowns and improve core stats.',
   'Skill trees are Offense, Defense, Support, Family and Titan-specific; points come from levels and quests.',
-  'Titans: Pure (common), Abnormal (unpredictable), plus Crawler and Jumper variants in high-difficulty modes; hit limbs or the nape.',
+  'Titans: Pure (common), Abnormal (unpredictable), plus Crawler and Jumper variants in high-difficulty modes; killing one usually means slashing the shoulders or head, so aiming matters.',
   'Currencies and items: Gold, Gems, Spins (gacha rolls), Emperor Keys, Memory Scrolls, seasonal tokens, Prestige Scrolls (reset to level 1 for bonus perk points).',
   'PC controls: WASD move, left click slash, Q/E grapple, Space jump and gas boost, R reload blades, number keys use skills; all rebindable.',
   'The game has no official player-to-player item trading; Regiments are the social clans.',
@@ -57,6 +57,8 @@ export const SPOILER_WARNING =
 export const SPOILER_DECLINED = 'No problem — staying spoiler-free. Ask me anything about the setting or the game instead.';
 
 const PENDING_TTL_MS = 10 * 60 * 1000;
+// key -> { at, question }: the answer to "yes" needs the question that caused
+// the warning, because "yes" on its own says nothing to the model.
 const pending = new Map();
 
 export function isSpoilerQuestion(text) {
@@ -71,32 +73,32 @@ export function isSpoilerQuestion(text) {
  * Decide whether a message needs the spoiler warning.
  *
  * Returns { message } when the bot should say something instead of answering,
- * or null when the message can go to the model as usual. `yes` after a warning
- * releases the question, `no` cancels it.
+ * `{ release: <the original question> }` when a "yes" releases it (the caller
+ * answers that question, not the bare "yes"), or null to carry on normally.
  */
 export function spoilerGate({ guildId, userId, text, now = Date.now() }) {
   const key = `${guildId || 'dm'}:${userId || 'unknown'}`;
-  const warnedAt = pending.get(key) || 0;
-  const waiting = warnedAt > 0 && now - warnedAt < PENDING_TTL_MS;
+  const waiting = pending.get(key);
+  const active = waiting && now - waiting.at < PENDING_TTL_MS;
   const value = String(text || '').trim();
 
-  if (waiting && AFFIRMATIVE.test(value)) {
+  if (active && AFFIRMATIVE.test(value)) {
     pending.delete(key);
-    return null;
+    return { release: waiting.question };
   }
-  if (waiting && NEGATIVE.test(value)) {
+  if (active && NEGATIVE.test(value)) {
     pending.delete(key);
     return { message: SPOILER_DECLINED };
   }
   if (!isSpoilerQuestion(value)) return null;
 
-  pending.set(key, now);
+  pending.set(key, { at: now, question: value });
   if (pending.size > 5000) {
-    for (const [entry, timestamp] of pending) {
-      if (now - timestamp > PENDING_TTL_MS) pending.delete(entry);
+    for (const [entry, item] of pending) {
+      if (now - item.at > PENDING_TTL_MS) pending.delete(entry);
     }
   }
-  return { message: SPOILER_WARNING };
+  return { message: SPOILER_WARNING, question: value };
 }
 
 export function resetSpoilerState() {

@@ -161,14 +161,22 @@ async function main() {
   });
 
   /** AI chat first, then the canned replies when no key or the request fails. */
-  const answerChat = async (message, text, owner) => {
+  const answerChat = async (message, text, owner, { spoilerApproved = false } = {}) => {
     // Major story spoilers need a yes/no first; the gate also handles the reply.
-    const gate = spoilerGate({ guildId: message.guild.id, userId: message.author.id, text });
-    if (gate) {
-      await message
-        .reply({ content: gate.message, allowedMentions: { parse: [], repliedUser: false } })
-        .catch((error) => log.error(`could not send the spoiler warning to ${message.author.tag}`, error));
-      return;
+    // After "yes" the original question is answered, not the bare "yes" — and
+    // that re-entry must not warn a second time.
+    if (!spoilerApproved) {
+      const gate = spoilerGate({ guildId: message.guild.id, userId: message.author.id, text });
+      if (gate) {
+        if (gate.release) {
+          await answerChat(message, gate.release, owner, { spoilerApproved: true });
+          return;
+        }
+        await message
+          .reply({ content: gate.message, allowedMentions: { parse: [], repliedUser: false } })
+          .catch((error) => log.error(`could not send the spoiler warning to ${message.author.tag}`, error));
+        return;
+      }
     }
     if (!claimChatCooldown(message.guild.id, message.author.id, Date.now(), owner)) return;
     let history = [];

@@ -26,6 +26,7 @@ const THANKS = ['you’re welcome!', 'no problem!', 'anytime!'];
 const GOODBYES = ['bye, take care!', 'see you, take care!', 'later, take care!'];
 const GOODNIGHTS = ['goodnight! have a good rest.', 'night, sleep well!'];
 const LAUGHS = ['could you clarify what you mean?', 'not sure what you mean — what’s up?'];
+const CHUCKLES = ['lol', '😂', 'haha'];
 const IDENTITY = ['im a bot', 'yeah, im a bot', 'bot here', 'im path, a bot'];
 const NAMES = ['path', 'im path', 'path here'];
 const AGES = ['no idea', 'not sure'];
@@ -48,7 +49,8 @@ const HOW_ARE_YOU_QUESTION = /\b(how are you|how(?:'s| is) it going|hows it goin
 const THANKS_MESSAGE = /\b(thanks|thank you|thx|ty|appreciate (?:it|that))\b/i;
 const GOODBYE_MESSAGE = /^(bye|bye bye|cya|see ya|see you( later)?|later|peace)[\s!.]*$/i;
 const GOODNIGHT_MESSAGE = /^(good ?night|gn|night)[\s!.]*$/i;
-const LAUGH_MESSAGE = /^(lol|lmao|lmfao|haha+|hehe+|😂+|🤣+)[\s!.]*$/i;
+const LAUGH_MESSAGE = /^(lol|lmao|lmfao)[\s!.]*$/i;
+const CHUCKLE_MESSAGE = /^(haha+|hehe+|😂+|🤣+)[\s!.]*$/i;
 const COMPLIMENT_MESSAGE = /\b(good bot|love you|i love you|you(?:'re| are) cool|nice bot|well done|good job)\b/i;
 const INSULT_MESSAGE = /\b(stupid|dumb|idiot|shut up|trash bot|useless)\b/i;
 const AGREEMENT_MESSAGE = /^(yeah|yes|yep|yup|fr|true|fax|no|nah|nope|ok|okay|k|bet|word)[\s!.]*$/i;
@@ -125,6 +127,7 @@ export function buildHumanReply({ guildId, channelId, content, random = Math.ran
   if (GOODNIGHT_MESSAGE.test(lower)) return randomFrom(GOODNIGHTS, random, key);
   if (GOODBYE_MESSAGE.test(lower)) return randomFrom(GOODBYES, random, key);
   if (LAUGH_MESSAGE.test(lower)) return randomFrom(LAUGHS, random, key);
+  if (CHUCKLE_MESSAGE.test(lower)) return randomFrom(CHUCKLES, random, key);
   if (COMPLIMENT_MESSAGE.test(lower)) return randomFrom(COMPLIMENTS, random, key);
   if (INSULT_MESSAGE.test(lower)) return randomFrom(INSULTS, random, key);
   if (AGREEMENT_MESSAGE.test(lower)) return randomFrom(AGREEMENTS, random, key);
