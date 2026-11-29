@@ -4,6 +4,7 @@
  */
 import { EmbedBuilder } from 'discord.js';
 import { respond } from '../commands/util.js';
+import { getGuildSettings } from './store.js';
 import {
   CATALOG,
   GEAR_KINDS,
@@ -70,9 +71,15 @@ export async function runEarning(interaction, key, random = Math.random) {
     ignoreCooldown: owner,
   });
 
+  const upcoming = nextEarning(guildId, userId, key);
+  const upcomingLabel = upcoming ? nextEarningLabel(guildId, upcoming.key) : null;
+
   if (!result.ok) {
     await respond(interaction, {
-      content: `⏳ **${meta.label}** is still on cooldown. Ready ${cooldownLine(result.remaining + Math.floor(Date.now() / 1000))}.`,
+      content: [
+        `⏳ **${meta.label}** is still on cooldown. Ready ${cooldownLine(result.remaining + Math.floor(Date.now() / 1000))}.`,
+        upcomingLabel ? `Try \`${upcomingLabel}\` meanwhile.` : null,
+      ].filter(Boolean).join('\n'),
       ephemeral: true,
     });
     return;
@@ -98,6 +105,9 @@ export async function runEarning(interaction, key, random = Math.random) {
       { name: 'Balance', value: formatShards(result.balance), inline: true },
       { name: 'Level', value: `**${result.level}** · ${result.xp} XP`, inline: true },
       { name: 'Next claim', value: owner ? 'No cooldown — bot owner bypass' : cooldownLine(result.readyAt), inline: true },
+      ...(upcomingLabel
+        ? [{ name: 'Next available', value: `\`${upcomingLabel}\`${upcoming.ready ? '' : ` · ${cooldownLine(upcoming.readyAt)}`}`, inline: true }]
+        : []),
     )
     .setFooter({
       text: owner
@@ -270,6 +280,43 @@ export function cooldownEmbed(interaction, entryLabel = null) {
     .setTitle('⏱️ Your cooldowns')
     .setDescription(lines.join('\n'))
     .setFooter({ text: 'RPG cooldowns are stored in the database, so restarting the bot does not reset them.' });
+}
+
+/**
+ * The next earning command to suggest after `usedKey`.
+ *
+ * It walks the earning rotation from the command just used and prefers one
+ * that is ready right now; when everything is on cooldown it names the one
+ * that comes back soonest, so the line is never empty.
+ */
+export function nextEarning(guildId, userId, usedKey, now = Math.floor(Date.now() / 1000)) {
+  const ready = new Map(listCooldowns(guildId, userId).map((row) => [row.command, row.ready_at]));
+  const start = EARNING_ORDER.indexOf(usedKey);
+  const rotation = start >= 0
+    ? [...EARNING_ORDER.slice(start + 1), ...EARNING_ORDER.slice(0, start)]
+    : [...EARNING_ORDER];
+  if (!rotation.length) return null;
+
+  const readyNow = rotation.find((key) => (ready.get(key) || 0) <= now);
+  if (readyNow) return { key: readyNow, readyAt: now, ready: true };
+
+  const soonest = rotation.reduce(
+    (best, key) => ((ready.get(key) || 0) < (ready.get(best) || 0) ? key : best),
+    rotation[0],
+  );
+  return { key: soonest, readyAt: ready.get(soonest) || now, ready: false };
+}
+
+/** The command as members actually type it (legacy prefix when this server has one). */
+export function nextEarningLabel(guildId, key) {
+  const prefix = (() => {
+    try {
+      return getGuildSettings(guildId)?.prefix || null;
+    } catch {
+      return null;
+    }
+  })();
+  return prefix ? `${prefix}${key}` : `/${key}`;
 }
 
 /* ---------------------------------------------------------------- earning */

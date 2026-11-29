@@ -29,6 +29,7 @@
     "check:help": "node scripts/check-help.js",
     "check:persona": "node scripts/check-persona.js",
     "check:knowledge": "node scripts/check-knowledge.js",
+    "check:earning": "node scripts/check-earning.js",
     "check:rank-cards": "node scripts/check-rank-cards.js",
     "generate:xp-icons": "node scripts/generate-xp-icons.js",
     "validate:xp-icons": "node scripts/validate-xp-icons.js"
