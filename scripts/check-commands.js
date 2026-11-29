@@ -337,4 +337,11 @@ if (failures.length) {
   console.error(`\n${failures.length} command(s) failed to respond.`);
   process.exit(1);
 }
+// Discord refuses to register more than 100 guild commands, and a failed
+// registration silently leaves the server on the previous command list.
+assert.ok(
+  commands.size <= 100,
+  `${commands.size} slash commands exceed Discord's 100-command limit; merge or drop one before shipping`,
+);
+
 console.log(`\nAll ${commands.size} commands responded.`);

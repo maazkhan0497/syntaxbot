@@ -90,7 +90,12 @@ async function registerCommands(client) {
       log.info(`registered ${commandPayload.length} global commands`);
     }
   } catch (error) {
-    log.error('automatic command registration failed — check that the bot was invited with the applications.commands scope, then run `npm run deploy-commands`', error);
+    // 30032 is Discord's 100-command cap, which says nothing about scopes and
+    // is the easiest way to break every command at once.
+    const hint = error?.code === 30032
+      ? `Discord allows at most 100 guild commands and this build has ${commandPayload.length}; merge or drop commands before deploying`
+      : 'check that the bot was invited with the applications.commands scope, then run `npm run deploy-commands`';
+    log.error(`automatic command registration failed — ${hint}`, error);
   }
 }
 
