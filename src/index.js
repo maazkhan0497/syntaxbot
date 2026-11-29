@@ -27,7 +27,7 @@ import {
 } from './lib/command-help.js';
 import { findServerFact } from './lib/server-facts.js';
 import { aiChatReply, channelHistory } from './lib/ai-chat.js';
-import { spoilerGate } from './lib/aotr-knowledge.js';
+import { answerKnowledge, spoilerGate } from './lib/aotr-knowledge.js';
 import { handleRpgComponent } from './lib/rpg-ui.js';
 import { handleGiveComponent } from './commands/give.js';
 import { handleMarketComponent } from './commands/market.js';
@@ -189,6 +189,15 @@ async function main() {
     if (ai) {
       await message.reply({ content: ai, allowedMentions: { parse: [] } }).catch((error) => {
         log.error(`could not send the AI reply to ${message.author.tag}`, error);
+      });
+      return;
+    }
+    // No model configured, or the request failed: answer the common AOTR and
+    // Attack on Titan questions from the built-in knowledge instead of "dunno".
+    const known = answerKnowledge(text);
+    if (known) {
+      await message.reply({ content: known, allowedMentions: { parse: [] } }).catch((error) => {
+        log.error(`could not send the knowledge reply to ${message.author.tag}`, error);
       });
       return;
     }

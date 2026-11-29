@@ -104,3 +104,136 @@ export function spoilerGate({ guildId, userId, text, now = Date.now() }) {
 export function resetSpoilerState() {
   pending.clear();
 }
+
+/* ----------------------------------------------------------------- answers */
+
+/**
+ * Direct answers for when no model is configured (or the request fails).
+ *
+ * The bot must never answer "tell me about aotr" with "dunno" or a Markov
+ * sentence, so the common questions are answered from the same facts the model
+ * gets. Each entry is one or two sentences and stays well under a message.
+ * Order matters: specific topics come before general ones.
+ */
+export const KNOWLEDGE_TOPICS = [
+  {
+    keys: [/\bwhat can (?:you|u) (?:do|help)|what do you do\b|what are you (?:good at|for)\b|how can you help|what can i ask/i],
+    answer:
+      'I can answer AOTR and Attack on Titan questions, check item prices with `/aotr value`, show verified builds with `/builds`, and help with `/shop`, `/rank` or `/help`. Ask me anything about the game or the anime.',
+  },
+  {
+    keys: [/\b(?:titan )?serum\b/i, /\bbecome (?:a )?titan\b/i, /\btitan shift(?:ing|er)?\b/i, /\bshift(?:ing)? into (?:a )?titan\b/i],
+    answer:
+      'Titan Shifting needs a Titan-capable family plus a Titan Serum, which raids can drop. While shifted you use the Titan skill tree and an Awakening meter instead of ODM gear.',
+  },
+  {
+    keys: [/\b(?:families|family|clans?)\b/i, /\breroll\b/i, /\bclasses\b/i],
+    answer:
+      'There are no fixed classes in AOTR — you roll a Family (Clan) with its own buffs and up to three family skills, and rarity runs from Common up to Mythic, with a few Secret families.',
+  },
+  {
+    keys: [/\bperks?\b/i],
+    answer:
+      'Perks are passive bonuses in Core, Offense, Defense and Support slots. Core perks mostly cut cooldowns and improve core stats; the rest boost damage, crits, defence and regen.',
+  },
+  {
+    keys: [/\bskill ?trees?\b/i, /\bskill points?\b/i],
+    answer:
+      'Skill points come from levels and quests and go into the Offense, Defense, Support and Family trees, plus a separate tree while you are shifted as a Titan.',
+  },
+  {
+    keys: [/\braids?\b/i, /\bshifter boss\b/i],
+    answer:
+      'Raids take up to 10 players and end with a Shifter boss, which is the main source of Titan Serum and high-tier rewards.',
+  },
+  {
+    keys: [/\b(?:gold|gems?|spins?|emperor keys?|memory scrolls?|prestige scrolls?)\b/i, /\bcurrenc(?:y|ies)\b/i],
+    answer:
+      'Gold buys upgrades, Gems are the premium currency, Spins are gacha rolls, and Emperor Keys, Memory Scrolls and Prestige Scrolls come from harder content — a Prestige resets you to level 1 for bonus perk points.',
+  },
+  {
+    keys: [/\bprestige\b/i],
+    answer:
+      'At max level a Prestige Scroll lets you reset to level 1 in exchange for bonus perk points and a better Gold-to-Gem conversion.',
+  },
+  {
+    keys: [/\bcontrols?\b/i, /\bkey ?binds?\b/i, /\bhow do i (?:move|fly|grapple|slash)\b/i],
+    answer:
+      'On PC: WASD to move, left click to slash, Q and E to grapple, Space to jump and boost gas, R to reload blades, number keys for skills. All of it is rebindable in settings.',
+  },
+  {
+    keys: [/\baberrant\b/i, /\bhardest (?:mission|mode)\b/i],
+    answer:
+      'Aberrant Mode is the A-grade difficulty mission: tougher Titan variants like crawlers and jumpers, but the best XP, Gold and rare drops.',
+  },
+  {
+    keys: [/\btrad(?:e|ing)\b/i, /\bsell (?:items?|stuff) to (?:players?|people)\b/i],
+    answer:
+      'AOTR has no official player-to-player item trading — Regiments are just the social clans. For bot trades use `/market` or `/bracket`.',
+  },
+  {
+    keys: [/\bhow do i (?:get|earn) (?:more )?(?:gold|gems?|money|shards?)\b/i],
+    answer:
+      'Missions, dailies and raids are the main Gold source, Gems come rarely or from purchases, and in this server `/daily`, `/work` and `/hunt` earn Titan Shards.',
+  },
+  {
+    keys: [/\b(?:better|more|increase|raise) (?:my )?damage\b/i, /\bcan.?t do (?:any )?damage\b/i, /\bno damage\b/i],
+    answer:
+      'Usually that is gear or aim: are you asking how to raise your damage stat (ODM blades, perks, family), or how to actually hit Titans? Tell me which and I’ll go deeper.',
+  },
+  {
+    keys: [/\beren\b/i],
+    answer:
+      'In Attack on Titan, Eren Yeager is the hot-headed recruit who discovers he can turn into the Attack Titan; he and Mikasa and Armin join the Survey Corps after Wall Maria falls.',
+  },
+  {
+    keys: [/\bmikasa\b/i],
+    answer:
+      'Mikasa Ackerman is Eren’s adoptive sister and one of humanity’s strongest soldiers, famous for her scarf and her combat skill.',
+  },
+  {
+    keys: [/\barmin\b/i],
+    answer:
+      'Armin Arlert is Eren and Mikasa’s best friend — the tactical thinker of the group rather than the strongest fighter.',
+  },
+  {
+    keys: [/\blevi\b/i],
+    answer:
+      'Levi Ackerman is the Survey Corps captain and humanity’s strongest soldier, known for his speed with the blades.',
+  },
+  {
+    keys: [/\bsurvey corps\b/i],
+    answer:
+      'The Survey Corps is the branch that fights Titans outside the walls; the Garrison guards the Walls and the Military Police protect the nobility.',
+  },
+  {
+    keys: [/\b(?:nine|9) titans\b/i],
+    answer:
+      'There are Nine Titans, each with its own ability — Attack, Colossal, Armored, Female, Beast, Jaw, War Hammer, Cart and Founding.',
+  },
+  {
+    keys: [/\bwalls?\b/i, /\bwall maria\b/i],
+    answer:
+      'Humanity lives behind three concentric Walls — Maria, Rose and Sina — built to keep the man-eating Titans out.',
+  },
+  {
+    keys: [/\btell me (?:something )?about (?:aotr|the game|attack on titan revolution)\b/i, /\bwhat is (?:aotr|attack on titan revolution)\b/i, /\bwhat(?:'s| is) aotr\b/i, /^aotr\??$/i, /\babout (?:aotr|the game)\b/i],
+    answer:
+      'Attack on Titan Revolution is a Roblox action-RPG by AoTR [PI]: you join the Survey Corps and fight Titans with ODM gear and blades, rolling a family, equipping perks, running missions and raids, and shifting into a Titan with a serum.',
+  },
+  {
+    keys: [/\b(?:aot|attack on titan|shingeki no kyojin)\b.*\b(?:anime|manga|story|lore|plot)\b/i, /\b(?:anime|manga)\b.*\b(?:aot|attack on titan)\b/i, /\btell me (?:something )?about (?:aot|attack on titan)\b/i, /\bwhat is attack on titan\b/i],
+    answer:
+      'Attack on Titan is Hajime Isayama’s manga (2009–2021), adapted into an anime (2013–2023): humanity hides behind three Walls and fights man-eating Titans, following Eren, Mikasa and Armin in the Survey Corps.',
+  },
+];
+
+/** A direct answer for a knowledge question, or null when nothing matches. */
+export function answerKnowledge(text) {
+  const value = String(text || '').trim();
+  if (value.length < 2) return null;
+  for (const topic of KNOWLEDGE_TOPICS) {
+    if (topic.keys.some((pattern) => pattern.test(value))) return topic.answer;
+  }
+  return null;
+}

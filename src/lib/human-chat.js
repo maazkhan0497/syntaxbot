@@ -33,7 +33,11 @@ const AGES = ['no idea', 'not sure'];
 const COMPLIMENTS = ['thanks', 'ty', 'appreciate it'];
 const INSULTS = ['ok', 'fair', 'lol'];
 const AGREEMENTS = ['fair', 'true', 'yeah', 'lol'];
-const QUESTION_REPLIES = ['idk tbh', 'not sure', 'no idea', 'dunno'];
+const QUESTION_REPLIES = [
+  'not sure on that one — ask me about aotr, the anime, builds or values',
+  'i don’t know that; try /help to see what i can do',
+];
+const CONFUSION_REPLIES = ['i mean i’m not sure — ask me about aotr or the anime and i’ll answer properly'];
 const POSITIVE_REPLIES = ['nice', 'lets go', 'gg', 'clean'];
 const NEGATIVE_REPLIES = ['damn', 'oof', 'that sucks', 'rough'];
 const GENERIC_REPLIES = ['ok', 'fair enough', 'gotcha', 'lol'];
@@ -55,6 +59,7 @@ const COMPLIMENT_MESSAGE = /\b(good bot|love you|i love you|you(?:'re| are) cool
 const INSULT_MESSAGE = /\b(stupid|dumb|idiot|shut up|trash bot|useless)\b/i;
 const AGREEMENT_MESSAGE = /^(yeah|yes|yep|yup|fr|true|fax|no|nah|nope|ok|okay|k|bet|word)[\s!.]*$/i;
 const QUESTION_START = /^(what|why|how|when|where|who|which|do|does|did|can|could|would|should|is|are|am|was|were|will|have|has|had)\b/i;
+const CONFUSION_MESSAGE = /\b(wdym|wym|what do you mean|whatchu mean)\b/i;
 const POSITIVE_MESSAGE = /\b(fixed|works?|working|won|win|nice|good|great|finally|love|happy|done|finished|upgraded|improved|passed)\b/i;
 const NEGATIVE_MESSAGE = /\b(broken|broke|down again|is down|went down|server down|lag(?:ging|gy)?|died|dead|sad|bad|hate|error|bugs?|crash(?:ed)?|lost|failed|failing|rough)\b/i;
 
@@ -131,10 +136,12 @@ export function buildHumanReply({ guildId, channelId, content, random = Math.ran
   if (COMPLIMENT_MESSAGE.test(lower)) return randomFrom(COMPLIMENTS, random, key);
   if (INSULT_MESSAGE.test(lower)) return randomFrom(INSULTS, random, key);
   if (AGREEMENT_MESSAGE.test(lower)) return randomFrom(AGREEMENTS, random, key);
+  if (CONFUSION_MESSAGE.test(lower)) return randomFrom(CONFUSION_REPLIES, random, key);
 
-  // Do not answer an unknown question with a random Markov sentence. A short
-  // honest "idk" is more accurate than inventing an answer.
-  if (isQuestion(lower)) return randomFrom(QUESTION_REPLIES, random, key);
+  // Do not answer a question with a random Markov sentence: a short honest
+  // "not sure" is more accurate than inventing an answer. Any question mark
+  // counts, not just a message that starts with a question word.
+  if (isQuestion(lower) || lower.includes('?')) return randomFrom(QUESTION_REPLIES, random, key);
   if (POSITIVE_MESSAGE.test(lower)) return randomFrom(POSITIVE_REPLIES, random, key);
   if (NEGATIVE_MESSAGE.test(lower)) return randomFrom(NEGATIVE_REPLIES, random, key);
 
