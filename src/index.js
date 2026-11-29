@@ -17,6 +17,7 @@ import { getCommand, commandPayload, refreshCommandPayload } from './commands/in
 import { handleLegacyCommand } from './commands/legacy.js';
 import { matchPrefix } from './lib/prefix.js';
 import { helpPayload, handleAotrComponent } from './lib/aotr-help.js';
+import { handleHelpComponent } from './lib/help-menu.js';
 import { handleValueComponent } from './lib/aotr-values-ui.js';
 import { handleBuildComponent } from './lib/builds-ui.js';
 import { handleServerInfoComponent } from './lib/server-info.js';
@@ -344,6 +345,7 @@ async function main() {
       }
       return;
     }
+    if (await handleHelpComponent(interaction)) return;
     if (interaction.isStringSelectMenu() && (await handleAotrComponent(interaction))) return;
     if (await handleBuildComponent(interaction)) return;
     if (await handleServerInfoComponent(interaction)) return;
