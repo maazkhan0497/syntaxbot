@@ -42,6 +42,7 @@ import { renderWelcomeEmbed } from './commands/welcome.js';
 import { getVerifySettings } from './lib/verify.js';
 import { sendBoostAnnouncement } from './lib/boost-message.js';
 import { noteVoiceState } from './lib/voice.js';
+import { applyUwuRewrite } from './lib/uwu-lock.js';
 import { identifyInviteJoin, noteInviteCreated, noteInviteDeleted, refreshInviteSnapshot } from './lib/invites.js';
 import { applyCommandRenames, canonicalCommandName } from './lib/command-names.js';
 import { allowedGuildIds, isGuildAllowed } from './lib/guild-access.js';
@@ -177,6 +178,9 @@ async function main() {
     if (!message.guild || message.author.bot || message.system) return;
     if (!isGuildAllowed(message.guild.id)) return;
     try {
+      // A member under /uwulock has their message rewritten before anything
+      // else sees it, so bot replies never answer the pre-UwU text.
+      if (await applyUwuRewrite(message)) return;
       recordMessageCount(message.guild.id, message.author.id, message.createdTimestamp);
       if (/^g\.m(?:\s|$)/i.test(message.content.trim())) {
         const target = message.mentions.users.first() || message.author;

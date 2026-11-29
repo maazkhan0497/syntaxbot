@@ -209,9 +209,9 @@ check('/deploy exists and the owner gate has the right exceptions', () => {
 });
 
 check('owners can change which commands are owner-only', () => {
-  assert.deepEqual(listOwnerOnlyCommands(), ['botjoin', 'botowner', 'deploy', 'grant', 'premium', 'renamecommand', 'wipe']);
+  assert.deepEqual(listOwnerOnlyCommands(), ['botjoin', 'botowner', 'deploy', 'grant', 'premium', 'renamecommand', 'unlock', 'uwulock', 'wipe']);
   setOwnerOnlyCommands(['advanced-test', 'botowner', 'premium']);
-  assert.deepEqual(listOwnerOnlyCommands(), ['advanced-test', 'botjoin', 'botowner', 'grant', 'premium', 'renamecommand']);
+  assert.deepEqual(listOwnerOnlyCommands(), ['advanced-test', 'botjoin', 'botowner', 'grant', 'premium', 'renamecommand', 'unlock', 'uwulock']);
   assert.equal(requiresBotOwner('advanced-test'), true);
   assert.equal(requiresBotOwner('deploy'), false);
   // /botowner stays guarded even when the form leaves it out.
@@ -219,7 +219,7 @@ check('owners can change which commands are owner-only', () => {
   assert.ok(listOwnerOnlyCommands().includes('botowner'), '/botowner must always stay owner-only');
   // Junk names are dropped rather than stored.
   setOwnerOnlyCommands(['<script>', 'UPPER', 'ok-name']);
-  assert.deepEqual(listOwnerOnlyCommands(), ['botjoin', 'botowner', 'grant', 'ok-name', 'renamecommand']);
+  assert.deepEqual(listOwnerOnlyCommands(), ['botjoin', 'botowner', 'grant', 'ok-name', 'renamecommand', 'unlock', 'uwulock']);
   setOwnerOnlyCommands(['botowner', 'deploy', 'premium', 'wipe']);
   assert.equal(requiresBotOwner('advanced-test'), false);
 });

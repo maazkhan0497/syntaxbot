@@ -550,3 +550,15 @@ CREATE TABLE IF NOT EXISTS voice_time (
   seconds  INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (guild_id, user_id)
 ) WITHOUT ROWID;
+
+-- UwU lock: one active (or expired, cleaned lazily) lock per member. Messages
+-- from a locked member are rewritten until expires_at passes.
+CREATE TABLE IF NOT EXISTS uwu_locks (
+  guild_id   TEXT NOT NULL,
+  user_id    TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  locked_by  TEXT,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (guild_id, user_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_uwu_locks_expiry ON uwu_locks (guild_id, expires_at);
