@@ -19,10 +19,18 @@ import { matchPrefix } from './lib/prefix.js';
 import { helpPayload, handleAotrComponent } from './lib/aotr-help.js';
 import { handleValueComponent } from './lib/aotr-values-ui.js';
 import { handleBuildComponent } from './lib/builds-ui.js';
+import { handleServerInfoComponent } from './lib/server-info.js';
+import { isPathsMessage, claimPathsCooldown, pathsGreeting } from './lib/paths-help.js';
+import {
+  claimCommandHelpCooldown, commandHelpEmbed, commandListPayload, findCommandQuestion,
+} from './lib/command-help.js';
+import { findServerFact } from './lib/server-facts.js';
+import { aiChatReply, channelHistory } from './lib/ai-chat.js';
 import { handleRpgComponent } from './lib/rpg-ui.js';
 import { handleGiveComponent } from './commands/give.js';
 import { handleMarketComponent } from './commands/market.js';
 import { startRpgScheduler, stopRpgScheduler } from './lib/rpg-scheduler.js';
+import { syncGuildCardRoles } from './lib/rpg-roles.js';
 import { tradingAnswer } from './lib/aotr-answers.js';
 import { botWasPinged, claimAotrHelpCooldown } from './lib/ping.js';
 import {
@@ -115,6 +123,9 @@ async function main() {
         continue;
       }
       await refreshInviteSnapshot(guild);
+      // The roles `/shop roles` advertises should exist in the server, not only
+      // after the first member buys one.
+      syncGuildCardRoles(guild).catch((error) => log.warn(`shop role sync failed in ${guild.name}`, error.message));
     }
     startScheduler(ready);
     startLeaderboardScheduler(ready);
@@ -137,6 +148,27 @@ async function main() {
     log.info(`ready in ${Date.now() - startedAt} ms`);
   });
 
+  /** AI chat first, then the canned replies when no key or the request fails. */
+  const answerChat = async (message, text, owner) => {
+    if (!claimChatCooldown(message.guild.id, message.author.id, Date.now(), owner)) return;
+    let history = [];
+    try {
+      history = await channelHistory(message);
+    } catch {
+      history = [];
+    }
+    const ai = await aiChatReply({ message, guild: message.guild, content: text, history }).catch(() => null);
+    if (ai) {
+      await message.reply({ content: ai, allowedMentions: { parse: [] } }).catch((error) => {
+        log.error(`could not send the AI reply to ${message.author.tag}`, error);
+      });
+      return;
+    }
+    await sendHumanReply(message, text).catch((error) => {
+      log.error(`could not chat with ${message.author.tag}`, error);
+    });
+  };
+
   client.on(Events.MessageCreate, async (message) => {
     if (!message.guild || message.author.bot || message.system) return;
     if (!isGuildAllowed(message.guild.id)) return;
@@ -154,12 +186,39 @@ async function main() {
         const handled = await handleLegacyCommand(message, prefix);
         if (handled) return;
       }
-      if (botWasPinged(message, client)) {
-        const address = stripBotAddress(message.content, client.user.id);
-        const owner = isBotOwner(message.author.id);
+      const pinged = botWasPinged(message, client);
+      const address = stripBotAddress(message.content, client.user.id);
+      const owner = isBotOwner(message.author.id);
+      const saidPaths = isPathsMessage(address);
+
+      // "what does rank do" / "how do i use the shop" — the real usage.
+      const commandQuestion = findCommandQuestion(address, { pinged });
+      if (commandQuestion) {
+        if (claimCommandHelpCooldown(message.guild.id, message.author.id, Date.now(), owner)) {
+          const payload = commandQuestion.entry
+            ? { embeds: [commandHelpEmbed(commandQuestion.entry)], allowedMentions: { parse: [] } }
+            : commandListPayload();
+          await message.reply(payload).catch((error) => {
+            log.error(`could not explain a command to ${message.author.tag}`, error);
+          });
+          return;
+        }
+      }
+      // Server and economy questions are answered in words, never an embed.
+      const fact = findServerFact(address, message.guild, { pinged });
+      if (fact) {
+        if (claimAotrHelpCooldown(message.guild.id, message.author.id, Date.now(), owner)) {
+          await message.reply({ content: fact, allowedMentions: { parse: [] } }).catch((error) => {
+            log.error(`could not answer ${message.author.tag}'s server question`, error);
+          });
+          return;
+        }
+      }
+
+      if (pinged) {
         // A value question gets one short, casual answer; a bare ping or an
-        // explicit help request opens the help desk. Everything else is chat.
-        const answer = tradingAnswer(message.content);
+        // explicit help request opens the help desk embed. Everything else is chat.
+        const answer = tradingAnswer(address);
         if (answer) {
           if (!claimAotrHelpCooldown(message.guild.id, message.author.id, Date.now(), owner)) return;
           await message.reply({ content: answer, allowedMentions: { parse: [] } }).catch((error) => {
@@ -175,10 +234,27 @@ async function main() {
           });
           return;
         }
-        if (!claimChatCooldown(message.guild.id, message.author.id, Date.now(), owner)) return;
-        await sendHumanReply(message, address).catch((error) => {
-          log.error(`could not chat with ${message.author.tag}`, error);
-        });
+        await answerChat(message, address, owner);
+        return;
+      }
+
+      // "path" / "paths" on its own asks what they need, in plain text.
+      if (saidPaths) {
+        const rest = address.replace(/\bpaths?\b/gi, ' ').replace(/\s+/g, ' ').trim();
+        if (rest.length < 2) {
+          if (!claimPathsCooldown(message.guild.id, message.author.id, Date.now(), owner)) return;
+          await message.reply({ content: pathsGreeting(), allowedMentions: { parse: [] } }).catch((error) => {
+            log.error(`could not greet ${message.author.tag}`, error);
+          });
+          return;
+        }
+        await answerChat(message, address, owner);
+        return;
+      }
+
+      // Replying to one of the bot's messages keeps the conversation going.
+      if (message.mentions?.repliedUser?.id === client.user.id) {
+        await answerChat(message, address, owner);
         return;
       }
 
@@ -253,6 +329,7 @@ async function main() {
     }
     if (interaction.isStringSelectMenu() && (await handleAotrComponent(interaction))) return;
     if (await handleBuildComponent(interaction)) return;
+    if (await handleServerInfoComponent(interaction)) return;
     if (await handleRpgComponent(interaction)) return;
     if (await handleMarketComponent(interaction)) return;
     if (await handleGiveComponent(interaction)) return;
