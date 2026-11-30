@@ -3,104 +3,134 @@
 import { escapeHtml as e } from './html.js';
 
 const CSS = `
-:root{--bg:#0b0d12;--panel:#151922;--panel2:#1b2029;--line:#262c38;--text:#e8ecf3;--muted:#96a0b5;
---brand:#5865f2;--brand2:#7c8cff;--ok:#3ba55d;--warn:#faa61a;--danger:#ed4245;--radius:14px}
+:root{--bg:#0a0c11;--panel:#141822;--panel2:#1a1f2a;--line:#252b38;--text:#e9edf5;--muted:#98a2b8;
+--brand:#5865f2;--brand2:#8b96ff;--ok:#3ba55d;--warn:#faa61a;--danger:#ed4245;--radius:16px;
+--shadow:0 18px 40px -28px rgba(0,0,0,.9)}
 *{box-sizing:border-box}
-body{margin:0;background:radial-gradient(1200px 700px at 80% -10%,#1b2340 0%,var(--bg) 55%);
-color:var(--text);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+html{scroll-behavior:smooth}
+body{margin:0;background:
+radial-gradient(900px 520px at 12% -12%,rgba(88,101,242,.22) 0%,transparent 60%),
+radial-gradient(900px 620px at 92% -8%,rgba(168,85,247,.18) 0%,transparent 55%),
+var(--bg);
+color:var(--text);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+-webkit-font-smoothing:antialiased}
 a{color:var(--brand2);text-decoration:none}a:hover{text-decoration:underline}
-header.top{display:flex;align-items:center;gap:16px;padding:16px 24px;border-bottom:1px solid var(--line);
-background:rgba(11,13,18,.82);position:sticky;top:0;z-index:20;backdrop-filter:blur(10px)}
-.brand{font-weight:800;letter-spacing:.3px;font-size:17px;display:flex;align-items:center;gap:10px}
-.logo{width:28px;height:28px;border-radius:9px;background:linear-gradient(135deg,var(--brand),#a855f7);display:grid;place-items:center;font-size:15px}
-.top nav{display:flex;gap:16px;margin-left:auto;align-items:center;font-size:14px}
-.user{display:flex;align-items:center;gap:8px;color:var(--muted)}
-.user img{width:28px;height:28px;border-radius:50%;border:1px solid var(--line)}
-main{max-width:1120px;margin:0 auto;padding:28px 20px 70px}
-h1{font-size:26px;margin:0 0 6px}h2{font-size:17px;margin:0 0 14px}h3{font-size:14px;margin:0 0 10px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
-p.lead{color:var(--muted);margin:0 0 24px}
+:focus-visible{outline:2px solid var(--brand2);outline-offset:2px}
+header.top{display:flex;align-items:center;gap:14px;padding:14px 22px;border-bottom:1px solid var(--line);
+background:rgba(10,12,17,.78);position:sticky;top:0;z-index:30;backdrop-filter:blur(14px)}
+.brand{font-weight:800;letter-spacing:.2px;font-size:16.5px;display:flex;align-items:center;gap:10px;color:var(--text)}
+.logo{width:30px;height:30px;border-radius:10px;background:linear-gradient(135deg,var(--brand),#a855f7);display:grid;place-items:center;
+font-size:16px;color:#fff;box-shadow:0 6px 16px -8px rgba(88,101,242,.9)}
+.top nav{display:flex;gap:6px;margin-left:auto;align-items:center;font-size:14px}
+.top nav>a:not(.btn){padding:8px 12px;border-radius:10px;color:var(--muted)}
+.top nav>a:not(.btn):hover{background:#151a24;color:var(--text);text-decoration:none}
+.user{display:flex;align-items:center;gap:8px;color:var(--text);padding:5px 10px 5px 5px;border:1px solid var(--line);border-radius:999px;background:#11151d}
+.user img{width:26px;height:26px;border-radius:50%;border:1px solid var(--line)}
+main{max-width:1140px;margin:0 auto;padding:32px 20px 80px}
+h1{font-size:28px;letter-spacing:-.5px;margin:0 0 6px;line-height:1.2}
+h2{font-size:17px;margin:0 0 14px;letter-spacing:-.2px}
+h3{font-size:12.5px;margin:0 0 10px;color:var(--muted);text-transform:uppercase;letter-spacing:.12em}
+p.lead{color:var(--muted);margin:0 0 24px;max-width:74ch}
 .grid{display:grid;gap:16px}
 .cols-2{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
-.cols-3{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
-.card{background:linear-gradient(180deg,var(--panel),var(--panel2));border:1px solid var(--line);border-radius:var(--radius);padding:20px}
-.stat{font-size:30px;font-weight:800;letter-spacing:-.5px}
+.cols-3{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
+.card{background:linear-gradient(180deg,var(--panel),var(--panel2));border:1px solid var(--line);border-radius:var(--radius);
+padding:20px;box-shadow:var(--shadow)}
+.stat{font-size:32px;font-weight:800;letter-spacing:-1px;background:linear-gradient(135deg,#fff,#b7c0ff);-webkit-background-clip:text;background-clip:text;color:transparent}
 .stat-label{color:var(--muted);font-size:13px}
-.badge{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600;
-background:#232a3a;color:#c7d0e2;border:1px solid var(--line)}
-.badge.ok{background:rgba(59,165,93,.15);color:#6fe08f;border-color:rgba(59,165,93,.35)}
-.badge.warn{background:rgba(250,166,26,.13);color:#ffc861;border-color:rgba(250,166,26,.32)}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:700;
+background:#222937;color:#c7d0e2;border:1px solid var(--line);letter-spacing:.02em}
+.badge.ok{background:rgba(59,165,93,.14);color:#6fe08f;border-color:rgba(59,165,93,.35)}
+.badge.warn{background:rgba(250,166,26,.12);color:#ffc861;border-color:rgba(250,166,26,.32)}
+.badge.off{background:#1b2130;color:#8d97ad;border-color:#2b3344}
 .badge.premium{background:linear-gradient(135deg,rgba(250,166,26,.2),rgba(168,85,247,.2));color:#ffd479;border-color:rgba(250,166,26,.35)}
-label{display:block;font-size:13px;color:var(--muted);margin:0 0 6px}
-input[type=text],input[type=number],select,textarea{width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--line);
-background:#0f131a;color:var(--text);font-size:14px;font-family:inherit}
+label{display:block;font-size:12.5px;color:var(--muted);margin:0 0 6px;font-weight:600}
+input[type=text],input[type=number],input[type=search],select,textarea{width:100%;padding:11px 13px;border-radius:12px;border:1px solid var(--line);
+background:#0e121a;color:var(--text);font-size:14px;font-family:inherit;transition:border-color .15s,box-shadow .15s}
 textarea{resize:vertical;line-height:1.5}
-input[type=text]:focus,input[type=number]:focus,select:focus,textarea:focus{outline:2px solid rgba(88,101,242,.5);border-color:var(--brand)}
-.preview{border:1px dashed var(--line);border-radius:12px;padding:16px;background:#0f131a}
+input:hover,select:hover,textarea:hover{border-color:#323b4d}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px rgba(88,101,242,.25)}
+.preview{border:1px dashed var(--line);border-radius:12px;padding:16px;background:#0e121a}
 .preview b{font-size:16px}
 .field{margin-bottom:14px}
 .row{display:flex;gap:12px;flex-wrap:wrap}.row>*{flex:1;min-width:150px}
-.check{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#11151d;margin-bottom:8px}
+.check{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#10141c;margin-bottom:8px}
+.check:hover{border-color:#323b4d}
 .check input{accent-color:var(--brand);width:17px;height:17px}
 .check span{font-size:14px;color:var(--text)}
-button,.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:11px 18px;border-radius:10px;border:0;
-background:var(--brand);color:#fff;font-weight:700;font-size:14px;cursor:pointer;text-decoration:none}
-button:hover,.btn:hover{background:#4752e0;text-decoration:none}
-.btn.secondary{background:#222a38;color:var(--text);border:1px solid var(--line)}
-.btn.danger{background:#b3352f}
-.btn.small{padding:6px 11px;font-size:13px}
+button,.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:11px 18px;border-radius:12px;border:0;
+background:linear-gradient(135deg,var(--brand),#6f7bff);color:#fff;font-weight:700;font-size:14px;cursor:pointer;text-decoration:none;
+transition:transform .12s,filter .12s,box-shadow .12s;box-shadow:0 10px 20px -14px rgba(88,101,242,1)}
+button:hover,.btn:hover{filter:brightness(1.08);text-decoration:none;transform:translateY(-1px)}
+button:active,.btn:active{transform:translateY(0)}
+.btn.secondary{background:#212836;color:var(--text);border:1px solid var(--line);box-shadow:none}
+.btn.secondary:hover{background:#28303f;filter:none}
+.btn.danger{background:linear-gradient(135deg,#c0392f,#ed4245);box-shadow:none}
+.btn.small{padding:7px 12px;font-size:13px;border-radius:10px}
+button[disabled]{opacity:.55;cursor:not-allowed;transform:none}
 table{width:100%;border-collapse:collapse;font-size:14px}
-th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
-th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+th,td{text-align:left;padding:11px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+th{color:var(--muted);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:.08em}
+tbody tr:hover{background:rgba(255,255,255,.018)}
 tr:last-child td{border-bottom:0}
 .muted{color:var(--muted)}small.muted{font-size:12.5px}
-.flash{padding:12px 16px;border-radius:10px;margin-bottom:18px;font-size:14px;border:1px solid}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;background:#0e121a;border:1px solid var(--line);
+padding:2px 6px;border-radius:7px;color:#cdd4ff}
+.flash{padding:12px 16px;border-radius:12px;margin-bottom:18px;font-size:14px;border:1px solid;display:flex;gap:10px;align-items:flex-start}
 .flash.ok{background:rgba(59,165,93,.12);border-color:rgba(59,165,93,.4);color:#8bf0a7}
 .flash.error{background:rgba(237,66,69,.12);border-color:rgba(237,66,69,.4);color:#ff9a9c}
-nav.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 22px}
-nav.tabs a{padding:8px 14px;border-radius:999px;font-size:13.5px;color:var(--muted);border:1px solid transparent}
-nav.tabs a:hover{background:#171c25;text-decoration:none;color:var(--text)}
-nav.tabs a.active{background:rgba(88,101,242,.16);border-color:rgba(88,101,242,.45);color:#c3caff}
+nav.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 22px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+nav.tabs a{padding:8px 13px;border-radius:999px;font-size:13.5px;color:var(--muted);border:1px solid transparent}
+nav.tabs a:hover{background:#151a24;text-decoration:none;color:var(--text)}
+nav.tabs a.active{background:rgba(88,101,242,.16);border-color:rgba(88,101,242,.5);color:#cfd5ff;font-weight:600}
 .guilds{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
-.command-tools{display:flex;gap:12px;align-items:center;margin:0 0 18px}
-.command-tools input{max-width:460px}
-.command-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
-.command{background:linear-gradient(180deg,var(--panel),var(--panel2));border:1px solid var(--line);border-radius:var(--radius);padding:16px;display:flex;flex-direction:column;gap:10px}
-.command-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.command-head code{font-size:14px;color:#c3caff;background:#11151d;border:1px solid var(--line);padding:4px 8px;border-radius:8px}
-.command p{margin:0;color:var(--muted);font-size:13.5px;flex:1}
-.command-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.command-actions .chip{font-size:12.5px;padding:5px 9px;border-radius:8px;background:#11151d;border:1px solid var(--line);color:var(--text);cursor:pointer}
-.command-actions .chip:hover{border-color:rgba(88,101,242,.55)}
-.copy-status{font-size:12px;color:#6fe08f;min-height:16px}
-.no-results{display:none;padding:24px;text-align:center;color:var(--muted)}
 .guild{display:flex;align-items:center;gap:14px;padding:16px;border:1px solid var(--line);border-radius:var(--radius);
-background:var(--panel);transition:.15s}
-.guild:hover{border-color:rgba(88,101,242,.55);transform:translateY(-1px);text-decoration:none}
+background:linear-gradient(180deg,var(--panel),var(--panel2));transition:transform .15s,border-color .15s;box-shadow:var(--shadow)}
+.guild:hover{border-color:rgba(88,101,242,.55);transform:translateY(-2px);text-decoration:none}
 .avatar{width:44px;height:44px;border-radius:12px;background:#2a3243;display:grid;place-items:center;font-weight:800;overflow:hidden;flex:none}
 .avatar img{width:100%;height:100%;object-fit:cover}
-.hero{padding:54px 24px;text-align:center}
-.hero h1{font-size:40px;letter-spacing:-1px;margin-bottom:14px}
-.hero p{color:var(--muted);max-width:620px;margin:0 auto 26px;font-size:17px}
+.hero{padding:56px 24px 34px;text-align:center}
+.hero h1{font-size:clamp(28px,4.2vw,44px);letter-spacing:-1.4px;margin-bottom:16px;line-height:1.1}
+.hero p{color:var(--muted);max-width:640px;margin:0 auto 26px;font-size:16.5px}
 .feature{padding:18px;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel)}
 .feature b{display:block;margin-bottom:4px}
 .price{font-size:13px;color:var(--muted)}
 .chart{width:100%;height:170px}
-footer.foot{color:#5f6a7f;font-size:12.5px;text-align:center;padding:26px}
+footer.foot{color:#5f6a7f;font-size:12.5px;text-align:center;padding:26px;border-top:1px solid var(--line)}
 .checklist{max-height:440px;overflow:auto;padding-right:6px}
 .checklist .check{align-items:flex-start}
 .checklist .check span{display:block}
 .checklist .check code{font-size:12.5px}
 .toast{display:none}
-@media(max-width:640px){.hero h1{font-size:30px}main{padding:20px 14px 60px}table{font-size:13px}}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:0 0 18px}
+.toolbar input[type=search]{max-width:380px}
+.catfilters{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 20px}
+.catfilters button{background:#151a24;border:1px solid var(--line);color:var(--muted);font-weight:600;font-size:12.5px;padding:7px 12px;border-radius:999px;box-shadow:none}
+.catfilters button:hover{filter:none;background:#1c2330;color:var(--text);transform:none}
+.catfilters button.active{background:rgba(88,101,242,.2);border-color:rgba(88,101,242,.55);color:#cfd5ff}
+.setup-steps{counter-reset:step;list-style:none;padding:0;margin:0 0 18px}
+.setup-steps li{position:relative;padding:0 0 16px 42px;color:var(--muted)}
+.setup-steps li:before{counter-increment:step;content:counter(step);position:absolute;left:0;top:-2px;width:26px;height:26px;border-radius:50%;
+display:grid;place-items:center;background:rgba(88,101,242,.2);border:1px solid rgba(88,101,242,.5);color:#cfd5ff;font-weight:700;font-size:12.5px}
+.setup-steps b{color:var(--text)}
+.copyrow{display:flex;gap:8px;flex-wrap:wrap}
+.copyrow input{flex:1;min-width:240px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px}
+@media(max-width:760px){
+header.top{flex-wrap:wrap;padding:12px 14px}.top nav{width:100%;margin-left:0;justify-content:flex-start;flex-wrap:wrap}
+main{padding:22px 14px 70px}table{font-size:13px}
+nav.tabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:10px}
+nav.tabs a{white-space:nowrap}
+}
 `;
 
 function nav({ user, loginUrl, active }) {
+  const link = (href, label, key) => `<a href="${href}"${active === key ? ' style="color:var(--text);background:#151a24"' : ''}>${label}</a>`;
   return `<header class="top">
     <a class="brand" href="/"><span class="logo">∿</span> SyntaxBot</a>
     <nav>
-      <a href="/commands">Commands</a>
-      ${user ? `<a href="/dashboard">Servers</a>` : ''}
-      ${user?.owner ? `<a href="/admin">Owner panel</a>` : ''}
+      ${link('/commands', 'Commands', 'commands')}
+      ${user ? link('/dashboard', 'Servers', 'dashboard') : ''}
+      ${user?.owner ? link('/admin', 'Owner panel', 'admin') : ''}
       ${
         user
           ? `<span class="user"><img src="${e(user.avatar)}" alt=""> ${e(user.username)}</span>
@@ -134,9 +164,10 @@ export function flashBlock(flash) {
   return `<div class="flash ${flash.type === 'error' ? 'error' : 'ok'}">${e(flash.message)}</div>`;
 }
 
-export function landingPage({ user, loginUrl, stats, flash }) {
+export function landingPage({ user, loginUrl, stats, flash, loginStatus }) {
   const body = `<main>
   ${flashBlock(flash)}
+  ${loginNotice(loginStatus)}
   <section class="hero">
     <h1>Your server already has a voice.<br>Let it speak for itself.</h1>
     <p>SyntaxBot learns the way your members actually type, then generates sentences, memes, quote cards and comics from those patterns — on demand or automatically.</p>
@@ -156,6 +187,72 @@ export function landingPage({ user, loginUrl, stats, flash }) {
   </section>
 </main>`;
   return layout({ title: 'Learns how your server talks', user, loginUrl, body });
+}
+
+/**
+ * Shown when Discord will not accept the OAuth2 callback (usually a redirect URL
+ * that was never registered). Explains the exact fix instead of letting people
+ * land on Discord's generic "Invalid OAuth2 redirect_uri" page.
+ */
+export function loginNotice(status) {
+  if (!status || status.ok) return '';
+  if (!status.checked) return '';
+  return `<div class="flash error" style="display:block">
+    <b>Dashboard sign-in is not ready yet.</b>
+    <div style="margin:6px 0 8px">${e(status.problem || 'Discord rejected the login redirect.')}</div>
+    <div class="muted" style="font-size:13px">One-time fix: open <a href="https://discord.com/developers/applications/${e(status.clientId || '')}/oauth2" target="_blank" rel="noreferrer">Developer Portal → OAuth2 → Redirects</a> and add <code>${e(status.redirectUri)}</code>, then reload this page.</div>
+  </div>`;
+}
+
+export function loginSetupPage({ user, loginUrl, loginStatus, flash }) {
+  const status = loginStatus || {};
+  const body = `<main>
+  ${flashBlock(flash)}
+  <h1>Connect sign-in</h1>
+  <p class="lead">Discord will only return people to a redirect URL that is registered on the bot's application. It cannot be set through the API, so this is a one-time step in the Developer Portal.</p>
+  ${loginNotice(status)}
+  <div class="grid cols-2">
+    <div class="card">
+      <h2>One-time setup</h2>
+      <ol class="setup-steps">
+        <li><b>Open the application.</b> Developer Portal → your app → <b>OAuth2</b>.</li>
+        <li><b>Add the redirect.</b> Paste the URL below into <b>Redirects</b> and save.</li>
+        <li><b>Reload this page.</b> Sign in with Discord becomes available immediately.</li>
+      </ol>
+      <label>Redirect URL to register</label>
+      <div class="copyrow">
+        <input id="redirect-uri" type="text" readonly value="${e(status.redirectUri || '')}">
+        <button type="button" class="btn secondary" data-copy-redirect>Copy</button>
+      </div>
+      <p style="margin:16px 0 0">
+        <a class="btn" href="https://discord.com/developers/applications/${e(status.clientId || '')}/oauth2" target="_blank" rel="noreferrer">Open OAuth2 settings</a>
+      </p>
+    </div>
+    <div class="card">
+      <h2>What the dashboard checked</h2>
+      <table>
+        <tr><td>Public URL</td><td><code>${e(status.publicUrl || '')}</code></td></tr>
+        <tr><td>Callback</td><td><code>${e(status.redirectUri || '')}</code></td></tr>
+        <tr><td>Registered URLs</td><td>${status.registered?.length ? status.registered.map((uri) => `<code>${e(uri)}</code>`).join('<br>') : '<span class="badge warn">none</span>'}</td></tr>
+        <tr><td>Status</td><td>${status.ok ? '<span class="badge ok">ready</span>' : '<span class="badge warn">waiting for the redirect URL</span>'}</td></tr>
+      </table>
+      <p class="muted" style="margin:14px 0 0;font-size:12.5px">The bot keeps running while this is incomplete — only the web sign-in waits.</p>
+    </div>
+  </div>
+</main>
+<script>
+(() => {
+  const button = document.querySelector('[data-copy-redirect]');
+  const input = document.querySelector('#redirect-uri');
+  if (!button || !input) return;
+  button.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(input.value); } catch { input.select(); document.execCommand('copy'); }
+    button.textContent = 'Copied';
+    setTimeout(() => { button.textContent = 'Copy'; }, 1600);
+  });
+})();
+</script>`;
+  return layout({ title: 'Connect sign-in', user, loginUrl, body });
 }
 
 export function guildPicker({ user, loginUrl, guilds, botGuilds, flash }) {
@@ -182,6 +279,7 @@ export function guildPicker({ user, loginUrl, guilds, botGuilds, flash }) {
 export function tabs(guildId, active) {
   const items = [
     ['overview', 'Overview', `/dashboard/${guildId}`],
+    ['commands', 'Commands', `/dashboard/${guildId}/commands`],
     ['settings', 'Settings', `/dashboard/${guildId}/settings`],
     ['channels', 'Channels', `/dashboard/${guildId}/channels`],
     ['automation', 'Automation', `/dashboard/${guildId}/automation`],

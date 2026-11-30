@@ -32,6 +32,7 @@
     "check:earning": "node scripts/check-earning.js",
     "check:staffroles": "node scripts/check-setupstaffroles.js",
     "check:templates": "node scripts/check-templates.js",
+    "check:dashboard": "node scripts/check-dashboard.js",
     "check:rank-cards": "node scripts/check-rank-cards.js",
     "generate:xp-icons": "node scripts/generate-xp-icons.js",
     "validate:xp-icons": "node scripts/validate-xp-icons.js"

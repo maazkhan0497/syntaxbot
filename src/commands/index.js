@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { logger } from '../lib/logger.js';
 import { canonicalCommandName, getCommandRenames } from '../lib/command-names.js';
+import { applyOverrideToPayload } from '../lib/command-overrides.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const EXCLUDED = new Set(['index.js', 'deploy.js', 'util.js', 'guards.js', 'legacy.js', 'bruh.js', 'bugurt.js']);
@@ -39,17 +40,24 @@ for (const file of files) {
 export const canonicalCommandNames = new Set(commands.keys());
 
 /**
- * Rebuild the registration payload with the owner's renames. Call this after
- * `openDatabase()`; at import time no database is assumed, so the payload
- * starts with canonical names.
+ * Rebuild the registration payload with the owner's renames and the
+ * dashboard's description/enabled overrides. Call this after `openDatabase()`;
+ * at import time no database is assumed, so the payload starts with canonical
+ * names and names only.
  */
 export function refreshCommandPayload() {
   const renames = getCommandRenames();
   commandPayload.length = 0;
   for (const json of basePayload) {
-    commandPayload.push(renames[json.name] ? { ...json, name: renames[json.name] } : json);
+    const next = applyOverrideToPayload(json, renames);
+    if (next) commandPayload.push(next);
   }
   return commandPayload;
+}
+
+/** Payloads exactly as coded, before renames and overrides (for the dashboard). */
+export function canonicalPayloads() {
+  return basePayload.map((json) => ({ ...json }));
 }
 
 /** Look up a command by its registered or canonical name. */

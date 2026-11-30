@@ -15,12 +15,15 @@ export async function execute(interaction) {
   await safeExecute(
     interaction,
     async () => {
-      const settings = getGuildSettings(interaction.guildId);
+      // `/help` is public: it works in DMs (no guild) and outside the private
+      // bot's own server, and the menu is posted visibly so anyone in the
+      // channel can read it and browse the categories.
+      const settings = interaction.guildId ? getGuildSettings(interaction.guildId) : { prefix: null };
       const prefix = settings.prefix ? ` · legacy prefix \`${settings.prefix}\`` : '';
       const payload = helpMenuPayload();
       // Keep the dashboard hint without crowding the category list.
       payload.embeds[0].setFooter({ text: `Dashboard: ${config.publicUrl}${prefix}`.slice(0, 2048) });
-      await respond(interaction, { ...payload, ephemeral: true });
+      await respond(interaction, payload);
     },
     lang,
   );

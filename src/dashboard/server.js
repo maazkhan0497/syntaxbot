@@ -79,7 +79,17 @@ import { listBoosterRoles, listModerationActions, listPromotions, recentGuildVou
 import { limitsFor, PREMIUM_LIMITS } from '../lib/premium.js';
 import { GENERATION_TYPES } from '../lib/generator.js';
 import { SqliteSessionStore } from './session-store.js';
-import { buildAuthUrl, createState, exchangeCode, fetchGuilds, fetchIdentity, guildIconUrl, normalizeUser } from './auth.js';
+import {
+  buildAuthUrl,
+  createState,
+  exchangeCode,
+  fetchGuilds,
+  fetchIdentity,
+  guildIconUrl,
+  loginReadiness,
+  normalizeUser,
+  refreshLoginReadiness,
+} from './auth.js';
 import {
   adminPage,
   automationPage,
@@ -88,12 +98,22 @@ import {
   filtersPage,
   guildPicker,
   landingPage,
+  loginSetupPage,
   overviewPage,
   premiumPage,
   settingsPage,
   statsPage,
 } from './views.js';
-import { COMMANDS_JS, commandsPage } from './views-commands.js';
+import { COMMANDS_JS, commandsPage, guildCommandsPage } from './views-commands.js';
+import { buildCatalog, categoryCounts } from './commands-data.js';
+import {
+  clearCommandOverrides,
+  getCommandOverrides,
+  setCommandDescription,
+  setCommandEnabled,
+} from '../lib/command-overrides.js';
+import { clearCommandRename, getCommandRenames, setCommandRename } from '../lib/command-names.js';
+import { HELP_CATEGORIES } from '../lib/help-menu.js';
 import { compressionMiddleware, memoizeTtl } from './perf.js';
 import {
   boostersPage,
@@ -112,11 +132,47 @@ const log = logger.child('dashboard');
 // the image renderers, so a broken native canvas build must never stop the
 // dashboard from starting: fall back to an empty list instead.
 let registeredCommands = [];
+let commandRegistry = null;
+let canonicalPayloadList = [];
 try {
-  const registry = await import('../commands/index.js');
-  registeredCommands = registry.commandPayload;
+  commandRegistry = await import('../commands/index.js');
+  registeredCommands = commandRegistry.commandPayload;
+  canonicalPayloadList = commandRegistry.canonicalPayloads();
 } catch (error) {
   log.warn(`could not load the command registry for the owner panel: ${error.message}`);
+}
+
+/** The dashboard catalogue: every command with its overrides applied. */
+function commandCatalog() {
+  return buildCatalog({
+    payloads: canonicalPayloadList,
+    renames: getCommandRenames(),
+    overrides: getCommandOverrides(),
+    ownerOnly: new Set(listOwnerOnlyCommands()),
+    categories: HELP_CATEGORIES,
+  });
+}
+
+/**
+ * Rebuild the registration payload and push it to every served guild, so a
+ * rename, description change or on/off toggle takes effect immediately instead
+ * of on the next restart.
+ */
+async function syncCommandRegistration(bot) {
+  if (!commandRegistry) return { ok: false, reason: 'The command registry did not load, so Discord was not updated.' };
+  commandRegistry.refreshCommandPayload();
+  if (!bot?.isReady?.()) return { ok: true, reason: '' };
+  let updated = 0;
+  for (const guild of bot.guilds.cache.values()) {
+    if (!isGuildAllowed(guild.id)) continue;
+    try {
+      await guild.commands.set(commandRegistry.commandPayload);
+      updated += 1;
+    } catch (error) {
+      log.warn(`could not register commands in ${guild.name} (${guild.id}): ${error.message}`);
+    }
+  }
+  return { ok: updated > 0, reason: updated ? '' : 'The bot is not in a served server yet, so Discord was not updated.' };
 }
 
 const FLASH_KEY = 'flash';
@@ -414,30 +470,54 @@ export function createApp(client) {
   });
 
   app.get('/commands', (req, res) => {
+    const catalog = commandCatalog();
     render(
       res,
       commandsPage({
         ...viewBase(req),
-        commands: registeredCommands,
-        ownerOnly: listOwnerOnlyCommands(),
+        catalog,
+        categories: categoryCounts(catalog, HELP_CATEGORIES),
       }),
     );
   });
 
   app.get('/', (req, res) => {
-    render(res, landingPage({ ...viewBase(req), stats: cachedGlobalStats(), privateMode: isPrivateMode() }));
+    render(
+      res,
+      landingPage({
+        ...viewBase(req),
+        stats: cachedGlobalStats(),
+        privateMode: isPrivateMode(),
+        loginStatus: loginReadiness(),
+      }),
+    );
   });
 
-  app.get('/auth/login', (req, res) => {
+  app.get('/auth/login', async (req, res) => {
+    const status = await refreshLoginReadiness();
+    if (!status.ok && status.confirmedMissing) {
+      // Discord would reject the callback before the bot saw it, so explain the
+      // one-time redirect registration instead of bouncing to Discord.
+      return render(res, loginSetupPage({ ...viewBase(req), loginStatus: status }));
+    }
     const state = createState();
     req.session[STATE_KEY] = state;
     req.session.save(() => res.redirect(buildAuthUrl(state)));
   });
 
   app.get('/auth/callback', async (req, res) => {
-    const { code, state, error } = req.query;
+    const { code, state, error, error_description: errorDescription } = req.query;
     if (error) {
-      flash(req, 'error', 'Discord denied the login request.');
+      // Discord's own reason (invalid_scope, access_denied, …) is far more
+      // useful than a generic "denied" message.
+      const detail = String(errorDescription || '').trim();
+      flash(
+        req,
+        'error',
+        detail
+          ? `Discord did not complete the sign-in: ${String(error)} — ${detail}`
+          : `Discord did not complete the sign-in (${String(error)}).`,
+      );
       return res.redirect('/');
     }
     if (!code || !state || state !== req.session[STATE_KEY]) {
@@ -462,7 +542,8 @@ export function createApp(client) {
       });
     } catch (loginError) {
       log.warn('login failed', loginError.message);
-      flash(req, 'error', loginError.message.includes('CLIENT_SECRET') ? loginError.message : 'Login failed. Please try again.');
+      const known = /CLIENT_SECRET|redirect|Discord rejected|rejected the login/i.test(loginError.message);
+      flash(req, 'error', known ? loginError.message : 'Login failed. Please try again.');
       res.redirect('/');
     }
   });
@@ -506,6 +587,71 @@ export function createApp(client) {
         botPresent: present,
       }),
     );
+  });
+
+  app.get('/dashboard/:guildId/commands', requireAuth, requireGuild, (req, res) => {
+    const catalog = commandCatalog();
+    render(
+      res,
+      guildCommandsPage({
+        ...viewBase(req),
+        guild: req.guild,
+        catalog,
+        categories: categoryCounts(catalog, HELP_CATEGORIES),
+        loginStatus: loginReadiness(),
+      }),
+    );
+  });
+
+  app.post('/dashboard/:guildId/commands/:command', requireAuth, requireGuild, async (req, res) => {
+    const guildId = req.guildMeta.id;
+    const canonical = String(req.params.command || '').toLowerCase();
+    const action = String(req.body.action || '');
+    const knownNames = commandRegistry
+      ? commandRegistry.canonicalCommandNames
+      : new Set(canonicalPayloadList.map((payload) => payload.name));
+    if (!knownNames.has(canonical)) {
+      flash(req, 'error', 'That command does not exist.');
+      return res.redirect(`/dashboard/${guildId}/commands`);
+    }
+    try {
+      if (action === 'rename') {
+        const name = String(req.body.name || '').trim().toLowerCase();
+        if (name === canonical) {
+          const cleared = clearCommandRename(canonical);
+          flash(req, 'ok', cleared ? `/${canonical} is back to its original name.` : `/${canonical} already uses its original name.`);
+        } else {
+          setCommandRename(canonical, name, knownNames);
+          flash(req, 'ok', `Renamed to /${getCommandRenames()[canonical] || name}.`);
+        }
+      } else if (action === 'description') {
+        const text = String(req.body.description || '').trim();
+        setCommandDescription(canonical, text);
+        flash(req, 'ok', text ? `Description saved for /${canonical}.` : `Description for /${canonical} reset to the one written in code.`);
+      } else if (action === 'disable') {
+        if (canonical === 'help') {
+          flash(req, 'error', '/help cannot be turned off: it is the public command that explains the bot.');
+          return res.redirect(`/dashboard/${guildId}/commands`);
+        }
+        setCommandEnabled(canonical, false);
+        flash(req, 'ok', `/${canonical} is turned off and removed from Discord. It can be turned back on here at any time.`);
+      } else if (action === 'enable') {
+        setCommandEnabled(canonical, true);
+        flash(req, 'ok', `/${canonical} is turned on again.`);
+      } else if (action === 'reset') {
+        clearCommandOverrides(canonical);
+        flash(req, 'ok', `/${canonical} is back to its shipped name and description.`);
+      } else {
+        flash(req, 'error', 'Unknown command action.');
+        return res.redirect(`/dashboard/${guildId}/commands`);
+      }
+    } catch (error) {
+      flash(req, 'error', error.message);
+      return res.redirect(`/dashboard/${guildId}/commands`);
+    }
+    const sync = await syncCommandRegistration(client);
+    if (!sync.ok && sync.reason) flash(req, 'error', sync.reason);
+    res.redirect(`/dashboard/${guildId}/commands`);
   });
 
   app.get('/dashboard/:guildId/settings', requireAuth, requireGuild, (req, res) => {
@@ -1275,6 +1421,9 @@ let server = null;
 
 export async function startDashboard(client) {
   if (server) return server;
+  // Check the OAuth2 application once at boot so the landing page can explain a
+  // missing redirect URL instead of people hitting Discord's error page.
+  await refreshLoginReadiness().catch(() => {});
   const app = createApp(client);
   await new Promise((resolve, reject) => {
     server = app.listen(config.dashboard.port, config.dashboard.host, (error) => {

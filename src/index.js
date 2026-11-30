@@ -50,6 +50,7 @@ import { noteVoiceState } from './lib/voice.js';
 import { applyUwuRewrite } from './lib/uwu-lock.js';
 import { identifyInviteJoin, noteInviteCreated, noteInviteDeleted, refreshInviteSnapshot } from './lib/invites.js';
 import { applyCommandRenames, canonicalCommandName } from './lib/command-names.js';
+import { applyCommandOverrides, isCommandEnabled } from './lib/command-overrides.js';
 import { allowedGuildIds, isGuildAllowed } from './lib/guild-access.js';
 import { awardMessageXP, getXPSettings, rewardsBetweenLevels } from './lib/xp.js';
 import { langOf, respond } from './commands/util.js';
@@ -109,6 +110,7 @@ async function main() {
   openDatabase();
   // Owner renames live in the database, so the payload is rebuilt once it is open.
   applyCommandRenames();
+  applyCommandOverrides();
   refreshCommandPayload();
 
   const client = new Client({
@@ -396,7 +398,10 @@ async function main() {
     if (await handleSetupPermissionsComponent(interaction)) return;
     if (await handleValueComponent(interaction)) return;
     if (!interaction.isChatInputCommand()) return;
-    if (!isGuildAllowed(interaction.guildId)) {
+    // `/help` is public: it works in DMs and in any server, even when the bot is
+    // running in private mode, so people can always look up how to use it.
+    const publicCommand = canonicalCommandName(interaction.commandName) === 'help';
+    if (!publicCommand && !isGuildAllowed(interaction.guildId)) {
       await respond(interaction, {
         content: 'This bot is private and only works inside its own server.',
         ephemeral: true,
@@ -407,6 +412,13 @@ async function main() {
     const commandName = canonicalCommandName(interaction.commandName);
     const command = getCommand(interaction.commandName);
     if (!command) return;
+    if (!isCommandEnabled(commandName)) {
+      await respond(interaction, {
+        content: 'That command is turned off. A server manager can switch it back on from the dashboard.',
+        ephemeral: true,
+      }).catch(() => {});
+      return;
+    }
     const subcommand = commandName === 'premium'
       ? interaction.options.getSubcommand(false)
       : null;
