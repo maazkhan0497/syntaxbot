@@ -10,19 +10,19 @@ import {
 } from '../src/lib/staff-roles.js';
 
 const EXPECTED_NAMES = [
-  '👑 Owner',
-  '⚜️ Co Owner',
-  '⚜️ Assistant Co Owner',
-  '🤖 Bots only',
-  '🛠️ Community Manager',
-  '🛠️ Staff Manager',
+  '୧・👑 𝐎𝐖𝐍𝐄𝐑 ˎˊ˗',
+  '୧・⚜️ 𝐂𝐎 𝐎𝐖𝐍𝐄𝐑 ˎˊ˗',
+  '୧・⚜️ 𝐀𝐬𝐬𝐢𝐬𝐭𝐚𝐧𝐭 𝐂𝐎 𝐎𝐖𝐍𝐄𝐑 ˎˊ˗',
+  'Bots only',
+  '🛠 𝐂𝐨𝐦𝐦𝐮𝐧𝐢𝐭𝐲 𝐌𝐚𝐧𝐚𝐠𝐞𝐫',
+  '🛠 𝐒𝐭𝐚𝐟𝐟 𝐌𝐚𝐧𝐚𝐠𝐞𝐫',
   'Management',
-  '🪽 ADMINS',
-  '🛡️ Senior Moderator',
-  '🛡️ MOD',
-  '⏳ Trial Moderator',
-  '🛡️ HELPERS',
-  '⭐ STAFF',
+  '🪽 𝐀𝐃𝐌𝐈𝐍𝐒',
+  '° [⛊] 𝐒𝐞𝐧𝐢𝐨𝐫 𝐌𝐨𝐝𝐞𝐫𝐚𝐭𝐨𝐫 ´._=°',
+  '° [⛉] 𝐌𝐎𝐃 ´._=°',
+  '° [⌛︎] 𝐓𝐫𝐢𝐚𝐥 𝐌𝐨𝐝𝐞𝐫𝐚𝐭𝐨𝐫 ´._=°',
+  '୧・[⛨] 𝐇𝐄𝐋𝐏𝐄𝐑𝐒 ˎˊ˗',
+  '୧・[★] 𝐒𝐓𝐀𝐅𝐅 ˎˊ˗',
 ];
 
 /* ------------------------------------------------------------------- ladder */
@@ -52,10 +52,15 @@ assert.ok(
 
 assert.equal(normalizeRoleName('👑 Owner'), normalizeRoleName('Owner'), 'emoji is ignored when matching');
 assert.equal(normalizeRoleName('🛡️ MOD'), 'mod', 'symbols are stripped');
+assert.equal(
+  normalizeRoleName('୧・⚜️ 𝐀𝐬𝐬𝐢𝐬𝐭𝐚𝐧𝐭 𝐂𝐎 𝐎𝐖𝐍𝐄𝐑 ˎˊ˗ copy'),
+  normalizeRoleName('୧・⚜️ 𝐀𝐬𝐬𝐢𝐬𝐭𝐚𝐧𝐭 𝐂𝐎 𝐎𝐖𝐍𝐄𝐑 ˎˊ˗'),
+  'a duplicated role with a " copy" suffix is recognised as the same rung',
+);
 
 const existing = [
-  { id: '1', name: 'Owner', position: 20, managed: false },
-  { id: '2', name: '🛡️ MOD', position: 12, managed: false },
+  { id: '1', name: '୧・👑 𝐎𝐖𝐍𝐄𝐑 ˎˊ˗', position: 20, managed: false },
+  { id: '2', name: '° [⛉] 𝐌𝐎𝐃 ´._=°', position: 12, managed: false },
   { id: '3', name: 'Something else', position: 5, managed: false },
 ];
 
@@ -66,11 +71,11 @@ assert.equal(tooLow.ok, false, 'a bot role with no room below fails');
 assert.match(tooLow.error, /Setup Failed! Move the bot's highest role above all the staff roles/, 'the guard uses the exact wording');
 assert.deepEqual(tooLow.actions, [], 'a failed guard plans no changes');
 
-const blocked = planStaffRoles({ roles: [{ id: '1', name: '👑 Owner', position: 40, managed: false }], botHighestPosition: 30 });
+const blocked = planStaffRoles({ roles: [{ id: '1', name: '୧・👑 𝐎𝐖𝐍𝐄𝐑 ˎˊ˗', position: 40, managed: false }], botHighestPosition: 30 });
 assert.equal(blocked.ok, false, 'a staff role above the bot blocks the setup');
 assert.match(blocked.error, /Setup Failed/, 'the block uses the failure wording');
 
-const managed = planStaffRoles({ roles: [{ id: '1', name: '⭐ STAFF', position: 5, managed: true }], botHighestPosition: 30 });
+const managed = planStaffRoles({ roles: [{ id: '1', name: '୧・[★] 𝐒𝐓𝐀𝐅𝐅 ˎˊ˗', position: 5, managed: true }], botHighestPosition: 30 });
 assert.equal(managed.ok, false, 'managed roles cannot be edited');
 assert.match(managed.error, /managed by an integration/, 'managed roles are explained');
 
@@ -103,7 +108,7 @@ function roleMock({ name, position, managed = false }) {
   };
 }
 
-const existingOwner = roleMock({ name: '👑 Owner', position: 20 });
+const existingOwner = roleMock({ name: '୧・👑 𝐎𝐖𝐍𝐄𝐑 ˎˊ˗', position: 20 });
 const guild = {
   roles: {
     created: [],
@@ -138,11 +143,11 @@ const summary = setupEmbedFields(results);
 assert.equal(summary.created, 12, 'the embed counts creations');
 assert.equal(summary.updated, 1, 'the embed counts updates');
 assert.equal(summary.failed, 0, 'the embed counts failures');
-assert.match(summary.list, /👑 Owner/, 'the embed lists the roles');
+assert.match(summary.list, /𝐎𝐖𝐍𝐄𝐑/, 'the embed lists the roles');
 
 /* ------------------------------------------------------------- a failed edit */
 
-const broken = roleMock({ name: '⭐ STAFF', position: 5 });
+const broken = roleMock({ name: '୧・[★] 𝐒𝐓𝐀𝐅𝐅 ˎˊ˗', position: 5 });
 broken.edit = async () => { throw new Error('Missing Permissions'); };
 const brokenGuild = {
   roles: {
@@ -154,7 +159,7 @@ const brokenResults = await applyStaffRolePlan(brokenGuild, planStaffRoles({ rol
 assert.equal(brokenResults.filter((result) => result.status === 'failed').length, 1, 'a rejected edit is reported, not hidden');
 const brokenSummary = setupEmbedFields(brokenResults);
 assert.equal(brokenSummary.failed, 1, 'the failed role is counted');
-assert.match(brokenSummary.list, /⚠️ \*\*⭐ STAFF\*\*/, 'the failed role is listed with a warning');
+assert.match(brokenSummary.list, /⚠️ \*\*୧・\[★\] 𝐒𝐓𝐀𝐅𝐅 ˎˊ˗\*\*/, 'the failed role is listed with a warning');
 
 assert.match(SETUP_FAILED_MESSAGE, /^❌ Setup Failed!/, 'the failure message starts with the required emoji');
 

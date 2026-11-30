@@ -23,8 +23,8 @@ export const SETUP_FAILED_MESSAGE =
 export const STAFF_ROLE_SPECS = [
   {
     key: 'owner',
-    name: '👑 Owner',
-    color: 0xf1c40f,
+    name: '୧・👑 𝐎𝐖𝐍𝐄𝐑 ˎˊ˗',
+    color: 0xe26a01,
     permissions: [
       ...MANAGER, 'ManageGuild', 'ManageRoles', 'ManageChannels', 'ManageWebhooks', 'ManageEvents',
       'ManageEmojisAndStickers', 'BanMembers', 'MentionEveryone', 'MuteMembers', 'DeafenMembers',
@@ -35,8 +35,8 @@ export const STAFF_ROLE_SPECS = [
   },
   {
     key: 'co-owner',
-    name: '⚜️ Co Owner',
-    color: 0xe67e22,
+    name: '୧・⚜️ 𝐂𝐎 𝐎𝐖𝐍𝐄𝐑 ˎˊ˗',
+    color: 0xf5a6ff,
     permissions: [
       ...MANAGER, 'ManageGuild', 'ManageRoles', 'ManageChannels', 'ManageWebhooks', 'ManageEvents',
       'BanMembers', 'MentionEveryone', 'MuteMembers', 'DeafenMembers', 'MoveMembers',
@@ -47,8 +47,8 @@ export const STAFF_ROLE_SPECS = [
   },
   {
     key: 'assistant-co-owner',
-    name: '⚜️ Assistant Co Owner',
-    color: 0xd35400,
+    name: '୧・⚜️ 𝐀𝐬𝐬𝐢𝐬𝐭𝐚𝐧𝐭 𝐂𝐎 𝐎𝐖𝐍𝐄𝐑 ˎˊ˗',
+    color: 0xaa76b1,
     permissions: [
       ...MANAGER, 'ManageRoles', 'ManageChannels', 'ManageWebhooks', 'ManageEvents', 'BanMembers',
       'MentionEveryone', 'CreatePrivateThreads', 'SendMessagesInThreads',
@@ -58,24 +58,24 @@ export const STAFF_ROLE_SPECS = [
   },
   {
     key: 'bots-only',
-    name: '🤖 Bots only',
-    color: 0x95a5a6,
+    name: 'Bots only',
+    color: 0xa9c9ff,
     permissions: [...BASE, 'Connect', 'Speak'],
     hoist: false,
     mentionable: false,
   },
   {
     key: 'community-manager',
-    name: '🛠️ Community Manager',
-    color: 0x9b59b6,
+    name: '🛠 𝐂𝐨𝐦𝐦𝐮𝐧𝐢𝐭𝐲 𝐌𝐚𝐧𝐚𝐠𝐞𝐫',
+    color: 0x00ffc0,
     permissions: [...MANAGER, 'ManageEvents', 'MentionEveryone'],
     hoist: true,
     mentionable: false,
   },
   {
     key: 'staff-manager',
-    name: '🛠️ Staff Manager',
-    color: 0x8e44ad,
+    name: '🛠 𝐒𝐭𝐚𝐟𝐟 𝐌𝐚𝐧𝐚𝐠𝐞𝐫',
+    color: 0xffffff,
     permissions: [...MANAGER, 'ManageRoles'],
     hoist: true,
     mentionable: false,
@@ -83,15 +83,15 @@ export const STAFF_ROLE_SPECS = [
   {
     key: 'management',
     name: 'Management',
-    color: 0x3498db,
+    color: 0x99aab5,
     permissions: [...MANAGER, 'ManageEvents', 'MentionEveryone'],
     hoist: true,
     mentionable: false,
   },
   {
     key: 'admins',
-    name: '🪽 ADMINS',
-    color: 0xe74c3c,
+    name: '🪽 𝐀𝐃𝐌𝐈𝐍𝐒',
+    color: 0x5d9ae4,
     permissions: [
       ...MANAGER, 'ManageChannels', 'ManageWebhooks', 'ManageEmojisAndStickers', 'BanMembers',
       'MentionEveryone', 'MuteMembers', 'DeafenMembers', 'MoveMembers',
@@ -101,40 +101,40 @@ export const STAFF_ROLE_SPECS = [
   },
   {
     key: 'senior-moderator',
-    name: '🛡️ Senior Moderator',
-    color: 0x1abc9c,
+    name: '° [⛊] 𝐒𝐞𝐧𝐢𝐨𝐫 𝐌𝐨𝐝𝐞𝐫𝐚𝐭𝐨𝐫 ´._=°',
+    color: 0xff9000,
     permissions: [...MOD_BASE, 'ManageNicknames', 'KickMembers', 'ModerateMembers'],
     hoist: true,
     mentionable: false,
   },
   {
     key: 'moderator',
-    name: '🛡️ MOD',
-    color: 0x2ecc71,
+    name: '° [⛉] 𝐌𝐎𝐃 ´._=°',
+    color: 0xff9900,
     permissions: [...MOD_BASE, 'KickMembers', 'ModerateMembers'],
     hoist: true,
     mentionable: false,
   },
   {
     key: 'trial-moderator',
-    name: '⏳ Trial Moderator',
-    color: 0xf39c12,
+    name: '° [⌛︎] 𝐓𝐫𝐢𝐚𝐥 𝐌𝐨𝐝𝐞𝐫𝐚𝐭𝐨𝐫 ´._=°',
+    color: 0x64ff00,
     permissions: [...MOD_BASE],
     hoist: true,
     mentionable: false,
   },
   {
     key: 'helpers',
-    name: '🛡️ HELPERS',
-    color: 0x00bfff,
+    name: '୧・[⛨] 𝐇𝐄𝐋𝐏𝐄𝐑𝐒 ˎˊ˗',
+    color: 0x18161c,
     permissions: [...BASE, 'ManageMessages'],
     hoist: true,
     mentionable: false,
   },
   {
     key: 'staff',
-    name: '⭐ STAFF',
-    color: 0x5865f2,
+    name: '୧・[★] 𝐒𝐓𝐀𝐅𝐅 ˎˊ˗',
+    color: 0x369876,
     permissions: [...BASE],
     hoist: true,
     mentionable: false,
@@ -159,7 +159,8 @@ export function ladderSpaceNeeded() {
 export function normalizeRoleName(name) {
   return String(name || '')
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, '');
+    .replace(/[^\p{L}\p{N}]+/gu, '')
+    .replace(/copy$/, '');
 }
 
 /** Existing role that already represents this rung of the ladder, if any. */
