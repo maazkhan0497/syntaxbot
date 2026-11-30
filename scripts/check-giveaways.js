@@ -8,8 +8,10 @@ import { openDatabase, getDb } from '../src/lib/db.js';
 import {
   GIVEAWAY_COMMAND_HELP,
   buildGiveawayEmbed,
+  canManageGiveaways,
   countEntries,
   getGiveaway,
+  handleGiveawayMessage,
   hasEntered,
   listActiveGiveaways,
   parseDuration,
@@ -111,5 +113,52 @@ assert.equal(GIVEAWAY_COMMAND_HELP.length, 7, 'seven giveaway commands are docum
 for (const field of secretEmbed.fields) {
   assert.ok(field.value.length <= 1024, `${field.name} fits an embed field`);
 }
+
+/* ------------------------------------------------------------- dispatch */
+
+const manager = {
+  id: '888888888888888888',
+  permissions: { has: (flag) => flag === 32n || String(flag) === String(32) },
+  roles: { cache: new Map() },
+};
+const bystander = { id: '999999999999999999', permissions: { has: () => false }, roles: { cache: new Map() } };
+assert.ok(canManageGiveaways({ roles: { cache: new Map([['1', { name: 'Giveaway Host' }]]) }, permissions: { has: () => false } }), 'a Giveaway Host role may host');
+assert.ok(!canManageGiveaways({ roles: { cache: new Map([['1', { name: 'Giveaway Ping' }]]) }, permissions: { has: () => false } }), 'an unrelated role may not host');
+assert.ok(!canManageGiveaways(null), 'no member means no access');
+
+const posted = { id: '777777777777777777', url: 'https://discord.com/channels/444444444444444444/111111111111111111/777777777777777777' };
+const postedEmbeds = [];
+const targetChannel = {
+  id: channelId,
+  name: 'giveaways',
+  permissionsFor: () => ({ has: () => true }),
+  send: async (payload) => { postedEmbeds.push(payload); return { ...posted, react: async () => {} }; },
+};
+const fakeGuild = {
+  id: '444444444444444444',
+  channels: { cache: new Map([[channelId, targetChannel]]) },
+  roles: { cache: new Map() },
+  members: { me: { id: '123123123123123123' } },
+};
+const replied = [];
+const fakeMessage = (content, member) => ({
+  guild: fakeGuild,
+  member,
+  author: { id: member.id, bot: false },
+  content,
+  client: {},
+  reply: async (payload) => { replied.push(payload); },
+});
+
+assert.equal(await handleGiveawayMessage(fakeMessage(`gstart <#${channelId}> 1h 2 Nitro`, bystander)), false, 'members without a hosting role are ignored');
+assert.equal(replied.length, 0, 'the secret command stays silent for them');
+
+assert.equal(await handleGiveawayMessage(fakeMessage(`gstart <#${channelId}> 1h 2 Nitro`, manager)), true, 'a manager starts a giveaway');
+const started = getGiveaway(posted.id);
+assert.ok(started, 'the giveaway is stored under the posted message');
+assert.equal(started.prize, 'Nitro');
+assert.equal(started.winners, 2);
+assert.equal(postedEmbeds.length, 1, 'one giveaway embed is posted');
+assert.ok(String(replied.at(-1)?.content || '').includes('started'), 'the host gets a confirmation');
 
 console.log('giveaway checks passed');

@@ -14,7 +14,6 @@ import { EmbedBuilder, PermissionsBitField } from 'discord.js';
 import { config } from './config.js';
 import { getDb } from './db.js';
 import { logger } from './logger.js';
-import { enforceMessageCommandChannel } from './command-channel.js';
 import { getXPBalance, levelForXP } from './xp.js';
 
 const log = logger.child('giveaways');
@@ -269,7 +268,8 @@ export async function finishGiveaway(client, messageId, { reroll = false, winner
   const updated = getGiveaway(row.message_id);
   const { channel, message } = await fetchChannelMessage(client, row);
   if (message) {
-    await message.edit({ embeds: [buildGiveawayEmbed(updated, { entries, winners: winnerIdsFor(updated) })] }).catch(() => {});
+    // Show the winners of this draw, not every earlier reroll winner.
+    await message.edit({ embeds: [buildGiveawayEmbed(updated, { entries, winners })] }).catch(() => {});
   }
   if (channel) {
     const won = winners.length
@@ -484,7 +484,8 @@ export async function handleGiveawayMessage(message) {
 
   const command = match[1].toLowerCase();
   const rest = String(match[2] || '').trim();
-  if (!(await enforceMessageCommandChannel(message))) return true;
+  // Hosts already passed a moderation check, so the giveaway commands work in
+  // the giveaway channel itself instead of only in #bot-commands.
 
   try {
     if (command === 'gstart') {
