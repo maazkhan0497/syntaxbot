@@ -156,10 +156,13 @@ check('every AOTR topic builds within Discord embed limits', () => {
 
 /* ------------------------------------------------------------------- AOTR */
 
-check('/aotr is registered with all five subcommands', () => {
-  const command = commandPayload.find((entry) => entry.name === 'aotr');
-  assert.ok(command, '/aotr missing from the payload');
-  assert.deepEqual(command.options.map((option) => option.name).sort(), ['guide', 'search', 'top', 'trade', 'value']);
+check('no AOTR-only command is registered', () => {
+  const names = commandPayload.map((entry) => entry.name);
+  for (const removed of ['aotr', 'values', 'builds']) {
+    assert.ok(!names.includes(removed), `/${removed} is still registered`);
+  }
+  assert.ok(names.includes('help'), '/help still registered');
+  assert.ok(names.includes('welcome'), '/welcome still registered');
 });
 check('junk queries match no item', () => {
   for (const query of ['a', 'x', '2', 'the', 'asdf', 'zzzznotanitem']) {
@@ -626,16 +629,19 @@ check('plain-text command questions resolve to the real command', () => {
   const pick = (text, options) => findCommandQuestion(text, options)?.entry?.path.join(' ') || null;
   assert.equal(pick('what does rank do'), 'rank');
   assert.equal(pick('how do i use the shop'), 'shop');
-  assert.equal(pick('how do i check values'), 'values');
   assert.equal(pick("what's the command for daily"), 'daily');
   assert.equal(pick('what does /roll do'), 'roll');
   assert.equal(pick('explain the-worst'), 'the-worst');
   assert.equal(pick('how does ticket work'), 'ticket');
-  assert.equal(pick('how do i use aotr trade'), 'aotr trade');
+  assert.equal(pick('how do i use vouchconfig'), 'vouchconfig');
   assert.equal(pick('how do i use xp view'), 'xp view');
   assert.equal(pick('can i use give to send shards'), 'give');
   // A pinged member can just name the command.
-  assert.equal(pick('builds', { pinged: true }), 'builds');
+  assert.equal(pick('leaderboard', { pinged: true }), 'leaderboard');
+  // The removed AOTR commands no longer resolve to anything.
+  assert.equal(findCommandQuestion('how do i check values'), null);
+  assert.equal(findCommandQuestion('what does aotr trade do'), null);
+  assert.equal(findCommandQuestion('builds'), null);
   // Normal chat that happens to contain a command word is left alone.
   assert.equal(findCommandQuestion('the shop is open'), null);
   assert.equal(findCommandQuestion('i got rank 3 today'), null);
@@ -663,7 +669,7 @@ check('every command explains its purpose and usage inside embed limits', () => 
     assert.ok(commandUsage(entry).startsWith(`/${name}`), `${name} usage is wrong`);
   }
   // Subcommands are addressable too, with their own syntax.
-  assert.equal(commandUsage(index.find((entry) => entry.path.join(' ') === 'aotr value')), '/aotr value <item>');
+  assert.ok(commandUsage(index.find((entry) => entry.path.join(' ') === 'xp view')).startsWith('/xp view'));
   assert.equal(commandUsage(index.find((entry) => entry.path.join(' ') === 'rank')), '/rank [user] [card]');
 });
 

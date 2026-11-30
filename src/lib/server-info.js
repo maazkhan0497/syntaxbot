@@ -257,7 +257,7 @@ function tradingEmbed(guild) {
     .setDescription(
       [
         '**Before you trade**',
-        '• Check the value first: `/values <item>` or ask in the values channel. Do not trade blind.',
+        '• Check the value first in the values channel. Do not trade blind.',
         '• Check the other member’s reputation with `/vouches @member`.',
         '• Screenshot or record every agreement — proof is the only thing staff can act on.',
         '',

@@ -3,7 +3,7 @@
  * for servers that still type instead of using the slash menu.
  *
  * Supported: gen/generate, write, bruh, impact, jacque, help, info, promote,
- * vouch, aotr. Any guild prefix works, plus `.`, `P` and `p`, so `.promote`,
+ * vouch. Any guild prefix works, plus `.`, `P` and `p`, so `.promote`,
  * `Ppromote` and `!promote` all reach the staff promotion flow.
  */
 import { AttachmentBuilder, PermissionsBitField } from 'discord.js';
@@ -19,7 +19,6 @@ import { logger } from '../lib/logger.js';
 import { getStaffSettings, listStaffRanks, previousRanksFor, promoteMember, roleAssignError } from '../lib/staff.js';
 import { isBotOwner } from '../lib/owners.js';
 import { getVouchSettings, submitVouch } from '../lib/vouches.js';
-import { helpPayload } from '../lib/aotr-help.js';
 
 const log = logger.child('legacy');
 
@@ -34,7 +33,6 @@ function helpText(prefix) {
     `\`${prefix}info\` — server statistics`,
     `\`${prefix}promote @member @rank | reason\` — promote staff`,
     `\`${prefix}vouch @member | reason\` — vouch for a member`,
-    `\`${prefix}aotr\` — Attack on Titan: Revolution help desk`,
     '',
     '`.`, `P` and `p` always work as prefixes too.',
     'All features are also available as slash commands — see `/help`.',
@@ -49,7 +47,7 @@ export async function handleLegacyCommand(message, prefix) {
   const [rawCommand, ...rest] = content.split(/\s+/);
   const command = rawCommand.toLowerCase();
   const args = rest.join(' ');
-  const supported = ['gen', 'generate', 'write', 'bruh', 'impact', 'jacque', 'help', 'info', 'promote', 'vouch', 'aotr'];
+  const supported = ['gen', 'generate', 'write', 'bruh', 'impact', 'jacque', 'help', 'info', 'promote', 'vouch'];
   if (!supported.includes(command)) return false;
 
   const guildId = message.guild.id;
@@ -58,11 +56,6 @@ export async function handleLegacyCommand(message, prefix) {
 
   if (command === 'help') {
     await message.reply(helpText(prefix));
-    return true;
-  }
-
-  if (command === 'aotr') {
-    await message.reply(helpPayload());
     return true;
   }
 

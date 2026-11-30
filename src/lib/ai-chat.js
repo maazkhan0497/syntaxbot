@@ -53,7 +53,7 @@ export function systemPrompt(guild) {
     'If a member asks a broad "tell me about X" or "explain X", give the short version first and end by offering more detail. If a member reports a problem ("i cant do any damage"), ask one short question that narrows it down instead of guessing. If their message is unclear, ask one concise question.',
     'If they ask for a spoiler-free summary, give one: explain the setting, factions and general stakes without revealing late twists.',
     'Never ping @everyone or @here, never mention users, never say you can perform moderation actions.',
-    'Slash commands are the only way to run bot features, and they only work inside the server; point to /values, /aotr value, /builds, /shop or /serverinfo when a value or setup question needs them.',
+    'Slash commands are the only way to run bot features, and they only work inside the server; point to /shop, /rank or /serverinfo when a feature or setup question needs them, and to the values channel for prices.',
     '',
     'The game (Attack on Titan Revolution, Roblox):',
     ...AOTR_GAME_FACTS.map((fact) => `- ${fact}`),

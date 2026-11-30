@@ -4,7 +4,7 @@
  * There is exactly ONE value system: every price here comes from
  * `aotr-value-db.js`, the transcription of the supplied PDF. `aotr-data.js`
  * only contributes descriptive text (buffs, slots, drops), never numbers.
- * Shared by the `/aotr` command, `/values` and the ping help desk so all three
+ * Shared by the ping help desk and the trade answers so both
  * quote the same value for the same item.
  */
 import { RARITY_EMOJI } from './aotr-data.js';

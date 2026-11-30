@@ -110,7 +110,7 @@ export function tradingAnswer(content) {
   return `Not listed in the PDFs${guess ? `: **${guess}**` : ''}.`;
 }
 
-/** Direct lookup used by `/values`-style questions and tests. */
+/** Direct lookup used for value questions and tests. */
 export function answerItem(query) {
   const item = findValueItem(query);
   return item ? oneLiner(item) : null;

@@ -111,7 +111,7 @@ function valuesEmbed() {
       `Community values in **Emperor’s Keys** — snapshot ${AOTR_META.valuesUpdated}.`,
       ...lines,
       '',
-      'Use `/aotr value <item>` for the full card, or `/aotr search <word>` to find an item.',
+      'Open **Item values & price check** for any item’s card, or just ask me with the item name.',
       `_${AOTR_META.valuesNote}_`,
     ].join('\n'),
   );
@@ -130,8 +130,7 @@ function tradeEmbed() {
   return baseEmbed(
     '🤝 Trade check',
     [
-      '**Check a trade:** `/aotr trade offer:<what you give> want:<what you get>`',
-      'Example: `/aotr trade offer:Third Eye want:Helos x3, Colossal Serum`',
+      '**Check a trade:** name both sides and I’ll total them in keys — for example “Third Eye for Helos x3 and a Colossal Serum”.',
       '',
       'The calculator totals both sides in keys, shows a win / fair / loss verdict and reminds you about tax. Quantity works as `2 Helos`, `Helos x2` or `Helos 2`, and items can be separated with commas or `+`.',
       '',
@@ -178,7 +177,7 @@ function familiesEmbed() {
 function perksEmbed() {
   const embed = baseEmbed(
     '✨ Perks',
-    'Perks are slotted passives: **Core / Offense / Defense / Support / Body**. Effects below are the level 0 → level 10 range. Use `/aotr value <perk>` for its trade price.',
+    'Perks are slotted passives: **Core / Offense / Defense / Support / Body**. Effects below are the level 0 → level 10 range. Open **Item values & price check** for its trade price.',
   );
   const slots = ['Core', 'Body', 'Offense', 'Defense', 'Support'];
   for (const slot of slots) {
@@ -420,12 +419,7 @@ export function helpEmbed() {
         '**I can help with**',
         AOTR_TOPICS.map((topic) => `${topic.emoji} ${topic.label}`).join('\n'),
         '',
-        '**Handy commands**',
-        '`/values` — browse Families, Perks and Leaderboards',
-        '`/aotr value <item>` — price check',
-        '`/aotr trade offer:<...> want:<...>` — trade calculator',
-        '`/aotr top` — most valuable items',
-        '`/aotr guide <topic>` — any category from the menu',
+        'You can also just type an item name, or describe a trade, and I’ll price it.',
         '',
         `_${AOTR_META.valuesNote}_`,
       ].join('\n'),

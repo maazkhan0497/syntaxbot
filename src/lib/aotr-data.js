@@ -2,7 +2,7 @@
  * Attack on Titan: Revolution — game reference data.
  *
  * Everything here is static reference material for the help desk and the
- * `/aotr` commands. Trading values are community estimates in Emperor's Keys
+ * the help desk and trade answers. Trading values are community estimates in Emperor's Keys
  * from the lists that were current in November 2026; the game changes every
  * update, so treat every number as a snapshot, not a guarantee.
  */

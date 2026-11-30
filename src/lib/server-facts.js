@@ -158,13 +158,13 @@ function invitesAnswer() {
 function rulesAnswer() {
   return [
     'Short version: be respectful, no NSFW, no advertising or DM spam, no scamming, and follow Discord + AOTR ToS.',
-    'Trades go through `/values` and a middleman for anything big; carries are paid in Titan Shards only.',
+    'Check the values channel before trading and use a middleman for anything big; carries are paid in Titan Shards only.',
     'The full rules, moderation ladder, carry and trading guidelines are under `/serverinfo`.',
   ].join(' ');
 }
 
 function tradeAnswer() {
-  return 'Check any trade with `/aotr trade offer:<what you give> want:<what you get>` — it totals both sides in keys and flags scams. High-value trades should use a middleman, and always check `/vouches` before trusting someone.';
+  return 'Price both sides in keys before you agree — check the values channel for the item’s value. High-value trades should use a staff middleman, and always check `/vouches` before trusting someone.';
 }
 
 function staffAnswer(facts) {

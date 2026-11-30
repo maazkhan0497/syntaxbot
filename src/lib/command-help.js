@@ -23,13 +23,6 @@ const TYPE_SUBCOMMAND_GROUP = 2;
  * conversation far more often than as a command reference.
  */
 const EXTRA_ALIASES = {
-  build: 'builds',
-  builds: 'builds',
-  'price check': 'aotr value',
-  pricecheck: 'aotr value',
-  'trade check': 'aotr trade',
-  tax: 'aotr trade',
-  'aotr trade': 'aotr trade',
   'xp leaderboard': 'xpleaderboard',
 };
 
@@ -122,7 +115,7 @@ function normalize(text) {
     .trim()} `;
 }
 
-/** Longest matching command name wins, so "aotr value" beats "values". */
+/** Longest matching command name wins, so "xp view" beats "xp". */
 export function matchCommand(content, index = commandHelpIndex()) {
   const hay = normalize(content);
   if (!hay.trim()) return null;
