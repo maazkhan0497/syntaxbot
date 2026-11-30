@@ -494,7 +494,9 @@ export function createApp(client) {
   });
 
   app.get('/auth/login', async (req, res) => {
-    const status = await refreshLoginReadiness();
+    // Re-check on every attempt while it is not ready, so registering the
+    // redirect URL in the portal takes effect on the next click, not in 5 min.
+    const status = await refreshLoginReadiness({ force: !loginReadiness().ok });
     if (!status.ok && status.confirmedMissing) {
       // Discord would reject the callback before the bot saw it, so explain the
       // one-time redirect registration instead of bouncing to Discord.
