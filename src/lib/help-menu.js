@@ -150,7 +150,6 @@ export const HELP_CATEGORIES = [
       ['serverinfo', 'server information panel with rules and guidelines'],
       ['information', 'statistics about what I learned here'],
       ['modstats', 'record and view moderation statistics'],
-      ['newcommands', 'commands recently added to the bot'],
       ['botinfo', 'bot status, uptime and invite link'],
       ['premium', 'premium features and activation'],
       ['help', 'this menu'],
@@ -164,6 +163,7 @@ export const HELP_CATEGORIES = [
     entries: [
       ['promote', 'promote a staff member and post the announcement'],
       ['staff', 'staff ranks, announcement template and rank ladder'],
+      ['setupstaffroles', 'create and arrange every staff role automatically'],
       ['staffquota', 'monthly message and ticket quota progress'],
       ['ticket', 'log support tickets and check monthly counts'],
       ['vouch', 'vouch for a member'],

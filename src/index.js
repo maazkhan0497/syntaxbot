@@ -30,6 +30,7 @@ import { aiChatReply, channelHistory } from './lib/ai-chat.js';
 import { answerKnowledge, spoilerGate } from './lib/aotr-knowledge.js';
 import { handleRpgComponent } from './lib/rpg-ui.js';
 import { handleGiveComponent } from './commands/give.js';
+import { handleSetupStaffRolesComponent } from './commands/setupstaffroles.js';
 import { handleMarketComponent } from './commands/market.js';
 import { startRpgScheduler, stopRpgScheduler } from './lib/rpg-scheduler.js';
 import { syncGuildCardRoles } from './lib/rpg-roles.js';
@@ -378,6 +379,7 @@ async function main() {
     if (await handleRpgComponent(interaction)) return;
     if (await handleMarketComponent(interaction)) return;
     if (await handleGiveComponent(interaction)) return;
+    if (await handleSetupStaffRolesComponent(interaction)) return;
     if (await handleValueComponent(interaction)) return;
     if (!interaction.isChatInputCommand()) return;
     if (!isGuildAllowed(interaction.guildId)) {
