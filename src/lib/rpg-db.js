@@ -616,6 +616,296 @@ export function giveInventoryItem(guildId, fromUser, toUser, itemKey, quantity =
   });
 }
 
+/* ------------------------------------------------------------------ trades */
+
+export const TRADE_TTL_SECONDS = 24 * 60 * 60;
+const MAX_PENDING_TRADES = 10;
+
+function tradeAmount(value) {
+  const amount = Math.trunc(Number(value) || 0);
+  if (!Number.isFinite(amount) || amount < 0) throw new RpgError('invalid_amount', 'Trade amounts cannot be negative.');
+  return amount;
+}
+
+export function getGearById(guildId, gearId) {
+  return getDb()
+    .prepare('SELECT * FROM rpg_gear WHERE guild_id = ? AND id = ?')
+    .get(String(guildId), Number(gearId)) || null;
+}
+
+/** One trade row, or null when it does not exist in this guild. */
+export function getTrade(guildId, tradeId) {
+  return getDb()
+    .prepare('SELECT * FROM rpg_trades WHERE guild_id = ? AND id = ?')
+    .get(String(guildId), Number(tradeId)) || null;
+}
+
+/** Pending trades this member is part of, newest first. */
+export function listPendingTrades(guildId, userId, now = nowSeconds()) {
+  expireStaleTrades(guildId, now);
+  return getDb()
+    .prepare(
+      `SELECT * FROM rpg_trades
+       WHERE guild_id = ? AND status = 'pending' AND (from_user = ? OR to_user = ?)
+       ORDER BY id DESC`,
+    )
+    .all(String(guildId), String(userId), String(userId));
+}
+
+/** Close offers nobody answered within the trade window. */
+export function expireStaleTrades(guildId, now = nowSeconds()) {
+  getDb()
+    .prepare(
+      `UPDATE rpg_trades SET status = 'expired', resolved_at = ?
+       WHERE guild_id = ? AND status = 'pending' AND created_at <= ?`,
+    )
+    .run(now, String(guildId), now - TRADE_TTL_SECONDS);
+}
+
+/**
+ * Validate one side's catalogue item without moving it. Role cards must be
+ * unequipped, stackable items must be in the inventory, and rank cards and
+ * protection cannot be traded.
+ */
+function checkTradeItem(guildId, userId, itemKey, { other = false } = {}) {
+  if (!itemKey) return null;
+  const item = resolveItem(itemKey);
+  if (!item) throw new RpgError('unknown_item', 'That item is not in the shop.');
+  if (item.type === 'ward') throw new RpgError('not_tradeable', 'Wallet protection cannot be traded.');
+  if (item.type === 'rankcard') throw new RpgError('not_tradeable', 'Rank cards cannot be traded.');
+  if (item.type === 'gear') throw new RpgError('not_tradeable', 'Trade gear by its gear ID instead.');
+  const owner = other ? 'The other member' : 'You';
+  if (item.type === 'role') {
+    const owned = getCollectible(guildId, userId, item.key);
+    if (!owned) throw new RpgError('not_owned', `${owner} ${other ? 'does' : 'do'} not own **${item.name}**.`);
+    if (owned.equipped) throw new RpgError('equipped', `${owner} must unequip **${item.name}** before trading it.`);
+    return item;
+  }
+  const owned = getDb()
+    .prepare('SELECT quantity FROM rpg_inventory WHERE guild_id = ? AND user_id = ? AND item_key = ?')
+    .get(String(guildId), String(userId), item.key);
+  if (!owned || owned.quantity < 1) throw new RpgError('not_owned', `${owner} ${other ? 'does' : 'do'} not own **${item.name}**.`);
+  return item;
+}
+
+function checkTradeGear(guildId, userId, gearId, { other = false } = {}) {
+  if (!gearId) return null;
+  const gear = getGear(guildId, userId, gearId);
+  const owner = other ? 'The other member' : 'You';
+  if (!gear) throw new RpgError('not_owned', `${owner} ${other ? 'does' : 'do'} not own gear #${gearId}.`);
+  if (gear.equipped) throw new RpgError('equipped', `${owner} must unequip gear #${gearId} before trading it.`);
+  return gear;
+}
+
+function moveTradeItem(guildId, fromUser, toUser, itemKey) {
+  const item = checkTradeItem(guildId, fromUser, itemKey);
+  if (!item) return;
+  if (item.type === 'role') {
+    if (getCollectible(guildId, toUser, item.key)) {
+      throw new RpgError('already_owned', `The other member already owns **${item.name}**.`);
+    }
+    const moved = getDb()
+      .prepare(
+        `UPDATE rpg_collectibles SET user_id = ?, equipped = 0, role_id = NULL
+         WHERE guild_id = ? AND user_id = ? AND item_key = ?`,
+      )
+      .run(String(toUser), String(guildId), String(fromUser), item.key);
+    if (moved.changes !== 1) throw new RpgError('not_owned', `You no longer own **${item.name}**.`);
+    return;
+  }
+  if (item.unique) {
+    const held = getDb()
+      .prepare('SELECT quantity FROM rpg_inventory WHERE guild_id = ? AND user_id = ? AND item_key = ?')
+      .get(String(guildId), String(toUser), item.key);
+    if (held?.quantity > 0) throw new RpgError('already_owned', `The other member already owns **${item.name}**.`);
+  }
+  const debit = getDb()
+    .prepare(
+      `UPDATE rpg_inventory SET quantity = quantity - 1
+       WHERE guild_id = ? AND user_id = ? AND item_key = ? AND quantity >= 1`,
+    )
+    .run(String(guildId), String(fromUser), item.key);
+  if (debit.changes !== 1) throw new RpgError('not_owned', `You no longer own **${item.name}**.`);
+  getDb()
+    .prepare(
+      `INSERT INTO rpg_inventory (guild_id, user_id, item_key, quantity) VALUES (?, ?, ?, 1)
+       ON CONFLICT (guild_id, user_id, item_key) DO UPDATE SET quantity = quantity + 1`,
+    )
+    .run(String(guildId), String(toUser), item.key);
+  getDb()
+    .prepare('DELETE FROM rpg_inventory WHERE guild_id = ? AND user_id = ? AND item_key = ? AND quantity <= 0')
+    .run(String(guildId), String(fromUser), item.key);
+}
+
+function moveTradeGear(guildId, fromUser, toUser, gearId) {
+  const gear = checkTradeGear(guildId, fromUser, gearId);
+  if (!gear) return;
+  const moved = getDb()
+    .prepare('UPDATE rpg_gear SET user_id = ?, equipped = 0 WHERE guild_id = ? AND user_id = ? AND id = ?')
+    .run(String(toUser), String(guildId), String(fromUser), gear.id);
+  if (moved.changes !== 1) throw new RpgError('not_owned', `You no longer own gear #${gearId}.`);
+}
+
+/**
+ * Open a trade. Both sides are checked immediately so an invalid offer never
+ * reaches the other member; the checks run again when it is accepted.
+ */
+export function createTrade({
+  guildId,
+  fromUser,
+  toUser,
+  fromShards = 0,
+  toShards = 0,
+  fromItemKey = null,
+  fromGearId = null,
+  toItemKey = null,
+  toGearId = null,
+  now = nowSeconds(),
+}) {
+  if (String(fromUser) === String(toUser)) throw new RpgError('self_trade', 'You cannot trade with yourself.');
+  const giveShards = tradeAmount(fromShards);
+  const wantShards = tradeAmount(toShards);
+  const giveGear = fromGearId ? Math.trunc(Number(fromGearId)) : null;
+  const wantGear = toGearId ? Math.trunc(Number(toGearId)) : null;
+  if (!giveShards && !wantShards && !fromItemKey && !toItemKey && !giveGear && !wantGear) {
+    throw new RpgError('empty_trade', 'Offer at least one thing from either side.');
+  }
+  if (fromItemKey && toItemKey && fromItemKey === toItemKey) {
+    throw new RpgError('duplicate_item', 'Both sides cannot offer the same item.');
+  }
+  return inTransaction(() => {
+    const from = ensureUser(guildId, fromUser, now);
+    const to = ensureUser(guildId, toUser, now);
+    if (giveShards > from.balance) throw new RpgError('insufficient', 'You do not have enough Titan Shards for that offer.');
+    if (wantShards > to.balance) throw new RpgError('insufficient', 'The other member does not have enough Titan Shards for that request.');
+    checkTradeItem(guildId, fromUser, fromItemKey);
+    checkTradeItem(guildId, toUser, toItemKey, { other: true });
+    checkTradeGear(guildId, fromUser, giveGear);
+    checkTradeGear(guildId, toUser, wantGear, { other: true });
+    const pending = getDb()
+      .prepare("SELECT COUNT(*) AS total FROM rpg_trades WHERE guild_id = ? AND status = 'pending' AND from_user = ?")
+      .get(String(guildId), String(fromUser));
+    if (Number(pending?.total || 0) >= MAX_PENDING_TRADES) {
+      throw new RpgError('too_many_trades', `You already have ${MAX_PENDING_TRADES} trades waiting. Cancel or finish one first.`);
+    }
+    const created = getDb()
+      .prepare(
+        `INSERT INTO rpg_trades
+           (guild_id, from_user, to_user, from_shards, to_shards, from_item_key, from_gear_id,
+            to_item_key, to_gear_id, status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
+      )
+      .run(
+        String(guildId), String(fromUser), String(toUser), giveShards, wantShards,
+        fromItemKey || null, giveGear, toItemKey || null, wantGear, now,
+      );
+    return getTrade(guildId, created.lastInsertRowid);
+  });
+}
+
+/**
+ * Accept an open trade and move both sides in one transaction. Everything is
+ * revalidated here, so an offer cannot be used after either member spent or
+ * traded away what it promised.
+ */
+export function acceptTrade({ guildId, tradeId, userId, now = nowSeconds() }) {
+  expireStaleTrades(guildId, now);
+  return inTransaction(() => {
+    const trade = getTrade(guildId, tradeId);
+    if (!trade) throw new RpgError('not_found', 'That trade no longer exists.');
+    if (trade.status !== 'pending') throw new RpgError('trade_closed', 'That trade is no longer open.');
+    if (String(trade.to_user) !== String(userId)) {
+      throw new RpgError('not_yours', 'Only the member who was offered the trade can accept it.');
+    }
+    if (Number(trade.created_at) + TRADE_TTL_SECONDS < now) {
+      throw new RpgError('expired', 'That trade offer expired. Ask for a new one.');
+    }
+
+    const from = ensureUser(guildId, trade.from_user, now);
+    const to = ensureUser(guildId, trade.to_user, now);
+    const giveShards = Number(trade.from_shards) || 0;
+    const wantShards = Number(trade.to_shards) || 0;
+    if (giveShards > from.balance) throw new RpgError('insufficient', 'The other member no longer has enough Titan Shards for this trade.');
+    if (wantShards > to.balance) throw new RpgError('insufficient', 'You do not have enough Titan Shards for this trade.');
+
+    if (giveShards) {
+      const debit = getDb()
+        .prepare(
+          `UPDATE rpg_users SET balance = balance - ?, total_spent = total_spent + ?, updated_at = ?
+           WHERE guild_id = ? AND user_id = ? AND balance >= ?`,
+        )
+        .run(giveShards, giveShards, now, String(guildId), String(trade.from_user), giveShards);
+      if (debit.changes !== 1) throw new RpgError('insufficient', 'The other member no longer has enough Titan Shards for this trade.');
+      getDb()
+        .prepare(
+          `UPDATE rpg_users SET balance = balance + ?, total_earned = total_earned + ?, updated_at = ?
+           WHERE guild_id = ? AND user_id = ?`,
+        )
+        .run(giveShards, giveShards, now, String(guildId), String(trade.to_user));
+      logTransaction({ guildId, fromUser: trade.from_user, toUser: trade.to_user, amount: giveShards, kind: 'trade', memo: `trade #${trade.id}`, at: now });
+    }
+    if (wantShards) {
+      const debit = getDb()
+        .prepare(
+          `UPDATE rpg_users SET balance = balance - ?, total_spent = total_spent + ?, updated_at = ?
+           WHERE guild_id = ? AND user_id = ? AND balance >= ?`,
+        )
+        .run(wantShards, wantShards, now, String(guildId), String(trade.to_user), wantShards);
+      if (debit.changes !== 1) throw new RpgError('insufficient', 'You do not have enough Titan Shards for this trade.');
+      getDb()
+        .prepare(
+          `UPDATE rpg_users SET balance = balance + ?, total_earned = total_earned + ?, updated_at = ?
+           WHERE guild_id = ? AND user_id = ?`,
+        )
+        .run(wantShards, wantShards, now, String(guildId), String(trade.from_user));
+      logTransaction({ guildId, fromUser: trade.to_user, toUser: trade.from_user, amount: wantShards, kind: 'trade', memo: `trade #${trade.id}`, at: now });
+    }
+
+    // Side-aware validation keeps "you" and "the other member" messages honest
+    // for the member clicking Accept.
+    checkTradeItem(guildId, trade.from_user, trade.from_item_key, { other: true });
+    checkTradeItem(guildId, trade.to_user, trade.to_item_key);
+    checkTradeGear(guildId, trade.from_user, trade.from_gear_id, { other: true });
+    checkTradeGear(guildId, trade.to_user, trade.to_gear_id);
+    moveTradeItem(guildId, trade.from_user, trade.to_user, trade.from_item_key);
+    moveTradeItem(guildId, trade.to_user, trade.from_user, trade.to_item_key);
+    moveTradeGear(guildId, trade.from_user, trade.to_user, trade.from_gear_id);
+    moveTradeGear(guildId, trade.to_user, trade.from_user, trade.to_gear_id);
+
+    const closed = getDb()
+      .prepare("UPDATE rpg_trades SET status = 'accepted', resolved_at = ? WHERE id = ? AND guild_id = ? AND status = 'pending'")
+      .run(now, trade.id, String(guildId));
+    if (closed.changes !== 1) throw new RpgError('trade_closed', 'That trade is no longer open.');
+    return { ...trade, status: 'accepted', resolved_at: now };
+  });
+}
+
+export function declineTrade({ guildId, tradeId, userId, now = nowSeconds() }) {
+  return inTransaction(() => {
+    const trade = getTrade(guildId, tradeId);
+    if (!trade) throw new RpgError('not_found', 'That trade no longer exists.');
+    if (trade.status !== 'pending') throw new RpgError('trade_closed', 'That trade is no longer open.');
+    if (String(trade.to_user) !== String(userId)) throw new RpgError('not_yours', 'Only the member who was offered the trade can decline it.');
+    getDb()
+      .prepare("UPDATE rpg_trades SET status = 'declined', resolved_at = ? WHERE id = ? AND guild_id = ?")
+      .run(now, trade.id, String(guildId));
+    return { ...trade, status: 'declined', resolved_at: now };
+  });
+}
+
+export function cancelTrade({ guildId, tradeId, userId, now = nowSeconds() }) {
+  return inTransaction(() => {
+    const trade = getTrade(guildId, tradeId);
+    if (!trade) throw new RpgError('not_found', 'That trade no longer exists.');
+    if (trade.status !== 'pending') throw new RpgError('trade_closed', 'That trade is no longer open.');
+    if (String(trade.from_user) !== String(userId)) throw new RpgError('not_yours', 'Only the member who made the offer can cancel it.');
+    getDb()
+      .prepare("UPDATE rpg_trades SET status = 'cancelled', resolved_at = ? WHERE id = ? AND guild_id = ?")
+      .run(now, trade.id, String(guildId));
+    return { ...trade, status: 'cancelled', resolved_at: now };
+  });
+}
+
 /* ------------------------------------------------------------------- rolls */
 
 function dailyStockFor(entry) {

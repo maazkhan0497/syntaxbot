@@ -22,9 +22,13 @@ function dashboardPort() {
 function publicUrl() {
   // RENDER_EXTERNAL_URL is set automatically by Render, so a blueprint deploy
   // gets a correct OAuth callback URL without hand-copying the service URL.
+  // Railway sets RAILWAY_PUBLIC_DOMAIN for services with a public domain; use
+  // it so verification and OAuth links never fall back to localhost there.
+  const railwayDomain = (process.env.RAILWAY_PUBLIC_DOMAIN || '').trim();
   const raw = (
     process.env.PUBLIC_URL ||
     process.env.RENDER_EXTERNAL_URL ||
+    (railwayDomain ? `https://${railwayDomain}` : '') ||
     `http://localhost:${dashboardPort()}`
   ).trim();
   return raw.replace(/\/+$/, '');

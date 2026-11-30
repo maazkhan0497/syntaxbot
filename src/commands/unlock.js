@@ -1,12 +1,12 @@
 /**
- * /unlock — bot-owner only. Removes a UwU lock from one member, or every lock
- * in the server when no member is given.
+ * /unlock — bot-owner only. Removes a speech lock from one member, or every
+ * lock in the server when no member is given.
  */
 import { isBotOwner } from '../lib/owners.js';
 import { getLock, humanDuration, lockTargetError, unlockAll, unlockMember } from '../lib/uwu-lock.js';
 import { respond, safeExecute, slash } from './util.js';
 
-export const data = slash('unlock', 'Remove a UwU lock from a member, or from everyone (bot owner only)')
+export const data = slash('unlock', 'Remove a speech lock from a member, or from everyone (bot owner only)')
   .addUserOption((option) => option.setName('member').setDescription('Member to release (omit to clear every lock)'));
 
 export async function execute(interaction) {
@@ -16,7 +16,7 @@ export async function execute(interaction) {
       return;
     }
     if (!interaction.guildId) {
-      await respond(interaction, { content: 'UwU locks only exist inside a server.', ephemeral: true });
+      await respond(interaction, { content: 'Speech locks only exist inside a server.', ephemeral: true });
       return;
     }
 
@@ -25,8 +25,8 @@ export async function execute(interaction) {
       const cleared = unlockAll(interaction.guildId);
       await respond(interaction, {
         content: cleared
-          ? `Released **${cleared}** member${cleared === 1 ? '' : 's'} from UwU.`
-          : 'Nobody is locked into UwU right now.',
+          ? `Released **${cleared}** member${cleared === 1 ? '' : 's'} from speech locks.`
+          : 'Nobody is locked right now.',
         ephemeral: true,
       });
       return;
@@ -41,12 +41,13 @@ export async function execute(interaction) {
 
     const lock = getLock(interaction.guildId, target.id);
     if (!lock) {
-      await respond(interaction, { content: `${target} is not locked into UwU.`, ephemeral: true });
+      await respond(interaction, { content: `${target} is not locked.`, ephemeral: true });
       return;
     }
+    const style = { uwu: 'UwU', lisp: 'lisp', shake: 'shaky-text' }[lock.style] || 'speech';
     unlockMember(interaction.guildId, target.id);
     await respond(interaction, {
-      content: `🔓 ${target} is free — the UwU lock is gone (it had **${humanDuration(lock.remaining)}** left).`,
+      content: `🔓 ${target} is free — the ${style} lock is gone (it had **${humanDuration(lock.remaining)}** left).`,
     });
   });
 }

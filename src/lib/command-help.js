@@ -137,6 +137,9 @@ export function matchCommand(content, index = commandHelpIndex()) {
 export function findCommandQuestion(content, { pinged = false } = {}) {
   const hay = normalize(content);
   if (!hay.trim()) return null;
+  // The old AOTR commands were removed from the slash list; do not answer an
+  // "aotr trade" question with the unrelated /trade command.
+  if (/\baotr\b/.test(hay)) return null;
 
   const entry = matchCommand(content);
   const asked = INTENTS.some((pattern) => pattern.test(hay));

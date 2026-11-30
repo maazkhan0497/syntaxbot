@@ -73,6 +73,50 @@ assert.deepEqual(
 assert.ok(detected.every((row) => row.weekly_invite_quota === 2), 'new ranks default to two invites a week');
 assert.ok(detected.some((row) => row.role_id === roles.head.id && row.monthly_quota > 0), 'senior ranks get their own targets');
 
+/* The Titan Ghouls ladder is seeded explicitly, including roles without perms. */
+const titanRole = (id, name, permissions = []) => ({ id, name, position: Number(id), managed: false, permissions: new PermissionsBitField(permissions) });
+const titanRoles = [
+  titanRole('1544364444392493096', '୧・👑 𝐎𝐖𝐍𝐄𝐑 ˎˊ˗', [PermissionsBitField.Flags.Administrator]),
+  titanRole('1544347128753819738', '୧・⚜️ 𝐂𝐎 𝐎𝐖𝐍𝐄𝐑 ˎˊ˗', [PermissionsBitField.Flags.Administrator]),
+  titanRole('1576463537071591666', '୧・⚜️ 𝐀𝐬𝐬𝐢𝐬𝐭𝐚𝐧𝐭 𝐂𝐎 𝐎𝐖𝐍𝐄𝐑 ˎˊ˗ copy'),
+  titanRole('1576460326877003909', '🛠 𝐂𝐨𝐦𝐦𝐮𝐧𝐢𝐭𝐲 𝐌𝐚𝐧𝐚𝐠𝐞𝐫'),
+  titanRole('1576460130361544784', '🛠 𝐒𝐭𝐚𝐟𝐟 𝐌𝐚𝐧𝐚𝐠𝐞𝐫'),
+  titanRole('1559604669788196986', 'Management'),
+  titanRole('1516452217803112578', '🪽 𝐀𝐃𝐌𝐈𝐍𝐒'),
+  titanRole('1576462500147363870', '° [⛊] 𝐒𝐞𝐧𝐢𝐨𝐫 𝐌𝐨𝐝𝐞𝐫𝐚𝐭𝐨𝐫 ´._=°'),
+  titanRole('1544394143852142752', '° [⛉] 𝐌𝐎𝐃 ´._=°'),
+  titanRole('1576462905056956546', '° [⌛︎] 𝐓𝐫𝐢𝐚𝐥 𝐌𝐨𝐝𝐞𝐫𝐚𝐭𝐨𝐫 ´._=° copy'),
+  titanRole('1516451911098826813', '୧・[⛨] 𝐇𝐄𝐋𝐏𝐄𝐑𝐒 ˎˊ˗'),
+  titanRole('1516451608915869936', '୧・[★] 𝐒𝐓𝐀𝐅𝐅 ˎˊ˗'),
+  titanRole('1576453876146511973', 'Sergeant Major Of The Army'),
+  titanRole('1575774019091701770', 'Question helper'),
+  titanRole('1548676456023072908', 'Retired staff'),
+  titanRole('1543349295426572480', 'Partnership Manager'),
+];
+const titanGuild = {
+  id: '1516423038516858971',
+  name: 'The Titan Ghouls',
+  roles: { cache: new Map(titanRoles.map((entry) => [entry.id, entry])) },
+};
+setStaffRank(titanGuild.id, {
+  roleId: titanRoles[0].id, label: titanRoles[0].name, position: titanRoles[0].position,
+  weeklyQuota: 100, monthlyQuota: 400, monthlyTicketQuota: 5, weeklyInviteQuota: 1,
+});
+const seeded = ensureQuotaRanks(titanGuild);
+assert.equal(seeded.length, 14, 'all staff roles except Owner and Co-Owner are seeded');
+assert.ok(!seeded.some((row) => row.role_id === titanRoles[0].id), 'Owner is exempt even with a stylized name');
+assert.ok(!seeded.some((row) => row.role_id === titanRoles[1].id), 'Co-Owner is exempt even with a stylized name');
+assert.ok(!listStaffRanks(titanGuild.id).some((row) => row.role_id === titanRoles[0].id), 'a stale Owner quota row is removed');
+assert.equal(seeded.find((row) => row.role_id === '1559604669788196986').weekly_quota, 150, 'management quota is explicit');
+assert.equal(seeded.find((row) => row.role_id === '1576462905056956546').weekly_quota, 60, 'trial moderator quota is explicit');
+assert.equal(seeded.find((row) => row.role_id === '1548676456023072908').weekly_quota, 0, 'retired staff carries no active quota');
+setStaffRank(titanGuild.id, {
+  roleId: '1559604669788196986', label: 'Management', position: 93,
+  weeklyQuota: 999, monthlyQuota: 600, monthlyTicketQuota: 10, weeklyInviteQuota: 2,
+});
+ensureQuotaRanks(titanGuild);
+assert.equal(listStaffRanks(titanGuild.id).find((row) => row.role_id === '1559604669788196986').weekly_quota, 999, 'a later administrator edit is not overwritten');
+
 /* Explicit targets, including a zero-invite rank, must survive a re-run. */
 setStaffRank(guild.id, {
   roleId: roles.mod.id, label: 'Moderator', position: 2,

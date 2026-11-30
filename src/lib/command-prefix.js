@@ -13,6 +13,7 @@ import { getCommand } from '../commands/index.js';
 import { canonicalCommandName } from './command-names.js';
 import { isCommandEnabled } from './command-overrides.js';
 import { requiresBotOwner, isBotOwner } from './owners.js';
+import { enforceMessageCommandChannel } from './command-channel.js';
 import { bumpStat } from './store.js';
 import { logger } from './logger.js';
 
@@ -386,6 +387,8 @@ export async function handlePrefixedCommand(message, prefix) {
 
   const { module, payload } = resolved;
   const commandName = canonicalCommandName(payload.name);
+
+  if (!(await enforceMessageCommandChannel(message))) return true;
 
   if (!isCommandEnabled(commandName)) {
     await message.reply('That command is turned off. A server manager can switch it back on from the dashboard.').catch(() => {});

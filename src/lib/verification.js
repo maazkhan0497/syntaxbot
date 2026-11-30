@@ -13,7 +13,7 @@
  * process (or before the gate existed).
  */
 import { ChannelType, PermissionsBitField } from 'discord.js';
-import { getVerifySettings, updateVerifySettings, verifyPayload } from './verify.js';
+import { getVerifySettings, recordVerifiedUser, updateVerifySettings, verifyPayload, verifyUrl } from './verify.js';
 
 export const VERIFIED_ROLE_NAME = 'Verified';
 export const UNVERIFIED_ROLE_NAME = 'Unverified';
@@ -319,8 +319,36 @@ export async function assignUnverifiedOnJoin(member) {
 
 /* ---------------------------------------------------------------- button */
 
-function alreadyVerifiedPayload(message = 'You are already verified!') {
-  return { content: `✅ ${message}`, ephemeral: true, allowedMentions: { parse: [] } };
+/**
+ * Grant the Verified role through the OAuth web flow. The caller has already
+ * authenticated the Discord account; this only moves roles and records the
+ * roster entry, so a later restore can hand the role back.
+ */
+export async function verifyMember(guild, userId, { method = 'oauth', reason = 'Member completed Discord OAuth verification' } = {}) {
+  const settings = getVerifySettings(guild.id);
+  const verified = verifiedRoleFor(guild, settings);
+  if (!verified) throw new Error('Verification is not configured on this server yet.');
+
+  const me = guild.members.me;
+  if (!me?.permissions?.has?.(PermissionsBitField.Flags.ManageRoles) || me.roles.highest.comparePositionTo(verified) <= 0) {
+    throw new Error('The bot cannot assign the verification role right now.');
+  }
+
+  const member = await guild.members.fetch(userId).catch(() => null);
+  if (!member) throw new Error('You are not a member of this server.');
+
+  const unverified = unverifiedRoleFor(guild, settings);
+  let already = member.roles.cache.has(verified.id);
+  if (!already) {
+    // Add first, remove second, so a failed removal never locks the member out.
+    await member.roles.add(verified, reason);
+    already = false;
+  }
+  if (unverified && member.roles.cache.has(unverified.id)) {
+    await member.roles.remove(unverified, 'Member verified — lift the gate').catch(() => {});
+  }
+  recordVerifiedUser(guild.id, userId, method);
+  return { member, role: verified, already };
 }
 
 /**
@@ -357,41 +385,14 @@ export async function handleVerificationButton(interaction) {
     return true;
   }
 
-  const me = guild.members.me;
-  if (!me?.permissions?.has?.(PermissionsBitField.Flags.ManageRoles) || me.roles.highest.comparePositionTo(verified) <= 0) {
-    await reply({ content: 'I cannot assign the verification role right now. Please contact a server moderator.', ephemeral: true });
-    return true;
-  }
-
-  const member = await guild.members.fetch(interaction.user.id).catch(() => interaction.member);
-  if (!member) {
-    await reply({ content: 'I could not load your membership. Please try again in a moment.', ephemeral: true });
-    return true;
-  }
-
-  const unverified = unverifiedRoleFor(guild, settings);
-  if (member.roles.cache.has(verified.id)) {
-    if (unverified && member.roles.cache.has(unverified.id)) {
-      await member.roles.remove(unverified, 'Verification cleanup').catch(() => {});
-    }
-    await reply(alreadyVerifiedPayload());
-    return true;
-  }
-
-  try {
-    // Add first, remove second: there is never a moment where the member has
-    // neither role, so a failed removal cannot leave them locked out.
-    await member.roles.add(verified, 'Member completed the server verification button');
-    if (unverified && member.roles.cache.has(unverified.id)) {
-      await member.roles.remove(unverified, 'Member verified — lift the gate').catch((error) => {
-        log?.warn?.(`could not remove Unverified from ${member.id}: ${error.message}`);
-      });
-    }
-    await reply({ content: '✅ You are verified — the rest of the server is now unlocked. Welcome in!', ephemeral: true });
-  } catch (error) {
-    log?.error?.('verification role assignment failed', error);
-    await reply({ content: 'Verification could not be completed. Please contact a server moderator.', ephemeral: true });
-  }
+  // New messages use a link button. This branch keeps older posted messages
+  // working by sending the member through the same OAuth check.
+  await reply({
+    content: `Verify with Discord here: ${verifyUrl(guild.id)}`,
+    ephemeral: true,
+    allowedMentions: { parse: [] },
+  });
+  log?.info?.(`verification button asked ${interaction.user.id} to use OAuth in ${guild.id}`);
   return true;
 }
 

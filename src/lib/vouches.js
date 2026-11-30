@@ -2,14 +2,14 @@
  * Community vouches: members vouch for each other to build a public
  * reputation. Modelled on the behaviour of dedicated vouch bots:
  *
- * - `/vouch @user <reason>` submits a vouch into one configured channel.
+ * - `/vouch add user:@member reason:...` submits a vouch into one configured channel.
  * - Anti-abuse: one vouch per person, per-author cooldown, optional required
  *   role, optional minimum Discord account age, and self-vouches blocked by
  *   default.
  * - Every vouch is stored with its message id so staff can remove it later;
  *   removed vouches stop counting but stay in the audit trail.
- * - `/vouches` shows a profile (received/given + recent vouches) and the
- *   server leaderboard; `/vouchremove` takes a vouch down.
+ * - `/vouch list` shows a profile (received/given + recent vouches) and the
+ *   server leaderboard; `/vouch remove` takes a vouch down.
  */
 import { EmbedBuilder } from 'discord.js';
 import { getDb } from './db.js';

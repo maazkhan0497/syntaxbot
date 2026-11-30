@@ -12,7 +12,7 @@ import { getDb } from './db.js';
 
 const OWNER_ONLY_KEY = 'owner_only_commands';
 // These stay owner-only even if an owner edits the configurable list.
-const SELF_GUARDED = ['botowner', 'botjoin', 'grant', 'renamecommand', 'unlock', 'uwulock'];
+const SELF_GUARDED = ['botowner', 'botjoin', 'grant', 'renamecommand', 'unlock', 'uwulock', 'lisplock', 'shakelock'];
 
 /** Commands that are owner-only until an owner changes the list. */
 export const DEFAULT_OWNER_ONLY_COMMANDS = Object.freeze(['botowner', 'deploy', 'grant', 'premium', 'wipe']);

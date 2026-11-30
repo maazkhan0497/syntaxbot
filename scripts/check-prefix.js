@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PermissionsBitField } from 'discord.js';
+import { ChannelType, PermissionsBitField } from 'discord.js';
 
 const dataDir = mkdtempSync(join(tmpdir(), 'syntaxbot-prefix-'));
 process.env.DATABASE_PATH = join(dataDir, 'prefix.db');
@@ -192,7 +192,7 @@ const guild = {
     me: { id: '999', permissions: new PermissionsBitField(PermissionsBitField.Flags.ManageRoles) },
     fetch: async () => new Map([[USER_ID, member]]),
   },
-  channels: { cache: new Map() },
+  channels: { cache: new Map([['200', { id: '200', name: 'bot-commands', type: ChannelType.GuildText }]]) },
 };
 const client = { users: { cache: new Map([[USER_ID, member.user]]), fetch: async () => member.user } };
 const replies = [];
@@ -202,7 +202,8 @@ function messageFor(content) {
     id: 'msg-prefix',
     content,
     guild,
-    channel: { id: '200', name: 'general', send: async () => null },
+    channelId: '200',
+    channel: { id: '200', name: 'bot-commands', send: async () => null },
     author: member.user,
     member,
     client,

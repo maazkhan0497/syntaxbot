@@ -12,6 +12,7 @@ import { renderBruh } from '../render/memes.js';
 import { avatarUrl, loadImageOrNull, pickStoredImage, randomMemberAvatar } from '../lib/media.js';
 import { logger } from '../lib/logger.js';
 import { handlePrefixedCommand, tokenize } from '../lib/command-prefix.js';
+import { enforceMessageCommandChannel } from '../lib/command-channel.js';
 
 const log = logger.child('legacy');
 
@@ -22,6 +23,7 @@ export async function handleLegacyCommand(message, prefix) {
   const content = message.content.slice(prefix.length).trim();
   const [word, ...rest] = tokenize(content);
   if (String(word || '').toLowerCase() !== 'bruh') return false;
+  if (!(await enforceMessageCommandChannel(message))) return true;
 
   const guildId = message.guild.id;
   try {

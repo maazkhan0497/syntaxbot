@@ -10,7 +10,7 @@
 import { EmbedBuilder, PermissionsBitField } from 'discord.js';
 import { getDb } from './db.js';
 import {
-  getStaffSettings, listStaffRanks, quotaPeriod, setStaffRank, staffActivity, staffTicketActivity,
+  getStaffSettings, listStaffRanks, quotaPeriod, removeStaffRank, setStaffRank, staffActivity, staffTicketActivity,
 } from './staff.js';
 import { inviteTrackingHealthy } from './invites.js';
 import { logger } from './logger.js';
@@ -19,7 +19,7 @@ const log = logger.child('staff-quota');
 
 /** Exact Owner/Co-Owner role names, ignoring emoji and punctuation. */
 function isOwnerRoleName(name) {
-  const normalized = String(name || '').toLowerCase().replace(/[^a-z]+/g, ' ').trim();
+  const normalized = String(name || '').normalize('NFKC').toLowerCase().replace(/[^a-z]+/g, ' ').trim();
   return normalized === 'owner' || normalized === 'co owner'
     || normalized === 'server owner' || normalized === 'owner role';
 }
@@ -67,16 +67,102 @@ export function defaultQuotas(roleName) {
   };
 }
 
+/** Normalise stylised Discord role names (bold letters, emoji, punctuation). */
+function normalizedRoleName(name) {
+  return String(name || '').normalize('NFKC').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+function isBotOnlyRole(name) {
+  const normalized = normalizedRoleName(name);
+  return normalized === 'bot' || normalized === 'bots' || normalized === 'bots only' || normalized === 'bot only';
+}
+
+/**
+ * The Titan Ghouls staff ladder. The bot otherwise discovers staff roles from
+ * permissions, which misses ranks such as Sergeant Major or Question helper
+ * that carry no moderation powers. Seeded once so later administrator edits
+ * are never overwritten. Owner and Co-Owner are deliberately absent.
+ */
+const STAFF_LADDER_SEEDS = {
+  '1516423038516858971': {
+    version: 1,
+    roles: [
+      { id: '1576463537071591666', name: 'assistant co owner', weekly: 150, tickets: 10, invites: 3 },
+      { id: '1576460326877003909', name: 'community manager', weekly: 150, tickets: 10, invites: 3 },
+      { id: '1576460130361544784', name: 'staff manager', weekly: 150, tickets: 10, invites: 2 },
+      { id: '1559604669788196986', name: 'management', weekly: 150, tickets: 10, invites: 2 },
+      { id: '1516452217803112578', name: 'admins', weekly: 120, tickets: 8, invites: 2 },
+      { id: '1576462500147363870', name: 'senior moderator', weekly: 120, tickets: 8, invites: 2 },
+      { id: '1544394143852142752', name: 'mod', weekly: 100, tickets: 6, invites: 1 },
+      { id: '1576462905056956546', name: 'trial moderator', weekly: 60, tickets: 3, invites: 1 },
+      { id: '1516451911098826813', name: 'helpers', weekly: 60, tickets: 3, invites: 1 },
+      { id: '1516451608915869936', name: 'staff', weekly: 80, tickets: 5, invites: 1 },
+      { id: '1576453876146511973', name: 'sergeant major of the army', weekly: 80, tickets: 5, invites: 1 },
+      { id: '1575774019091701770', name: 'question helper', weekly: 50, tickets: 3, invites: 1 },
+      { id: '1543349295426572480', name: 'partnership manager', weekly: 80, tickets: 5, invites: 3 },
+      { id: '1548676456023072908', name: 'retired staff', weekly: 0, tickets: 0, invites: 0 },
+    ],
+  },
+};
+
+/** Add the server's known staff ladder once, preserving later edits. */
+function seedStaffLadder(guild) {
+  const seed = STAFF_LADDER_SEEDS[String(guild.id)];
+  if (!seed) return;
+  const marker = `staff_ladder_seed:${guild.id}:${seed.version}`;
+  let seededIds = [];
+  try {
+    const saved = JSON.parse(metaGet(marker) || '[]');
+    seededIds = Array.isArray(saved) ? saved : [];
+  } catch {
+    seededIds = [];
+  }
+  const done = new Set(seededIds);
+  const settings = getStaffSettings(guild.id);
+  const roles = [...guild.roles.cache.values()];
+  const added = [];
+  for (const entry of seed.roles) {
+    const role = guild.roles.cache.get(entry.id)
+      || roles.find((candidate) => normalizedRoleName(candidate.name) === entry.name);
+    if (!role || role.managed || exemptRole(role, settings) || done.has(role.id)) continue;
+    setStaffRank(guild.id, {
+      roleId: role.id,
+      label: role.name,
+      position: role.position,
+      weeklyQuota: entry.weekly,
+      monthlyQuota: entry.weekly * 4,
+      monthlyTicketQuota: entry.tickets,
+      weeklyInviteQuota: entry.invites,
+      metric: 'messages',
+    });
+    done.add(role.id);
+    added.push(role.name);
+  }
+  if (added.length) {
+    metaSet(marker, JSON.stringify([...done]));
+    log.info(`seeded ${added.length} staff quota role(s) in ${guild.name}: ${added.join(', ')}`);
+  }
+}
+
 /**
  * Make sure every staff role has a ladder row. Existing rows are never
  * overwritten, so administrator targets survive restarts.
  */
 export function ensureQuotaRanks(guild) {
+  seedStaffLadder(guild);
   const settings = getStaffSettings(guild.id);
   const existing = new Map(listStaffRanks(guild.id).map((rank) => [rank.role_id, rank]));
+  // Clean up Owner/Co-Owner rows created by older detection runs.
+  for (const roleId of existing.keys()) {
+    const role = guild.roles.cache.get(roleId);
+    if (role && exemptRole(role, settings)) {
+      removeStaffRank(guild.id, roleId);
+      existing.delete(roleId);
+    }
+  }
   const created = [];
   for (const role of guild.roles.cache.values()) {
-    if (role.id === guild.id || role.managed || exemptRole(role, settings)) continue;
+    if (role.id === guild.id || role.managed || exemptRole(role, settings) || isBotOnlyRole(role.name)) continue;
     if (existing.has(role.id)) continue;
     if (!role.permissions?.has || !STAFF_PERMISSIONS.some((flag) => role.permissions.has(flag))) continue;
     const defaults = defaultQuotas(role.name);

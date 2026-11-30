@@ -606,6 +606,87 @@ CREATE TABLE IF NOT EXISTS uwu_locks (
   expires_at INTEGER NOT NULL,
   locked_by  TEXT,
   created_at INTEGER NOT NULL,
+  style      TEXT NOT NULL DEFAULT 'uwu',
   PRIMARY KEY (guild_id, user_id)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_uwu_locks_expiry ON uwu_locks (guild_id, expires_at);
+
+-- Member-to-member trades. Both sides are recorded up front and moved in one
+-- transaction when the target accepts, so a trade can never half-complete.
+CREATE TABLE IF NOT EXISTS rpg_trades (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id      TEXT NOT NULL,
+  from_user     TEXT NOT NULL,
+  to_user       TEXT NOT NULL,
+  from_shards   INTEGER NOT NULL DEFAULT 0 CHECK (from_shards >= 0),
+  to_shards     INTEGER NOT NULL DEFAULT 0 CHECK (to_shards >= 0),
+  from_item_key TEXT,
+  from_gear_id  INTEGER,
+  to_item_key   TEXT,
+  to_gear_id    INTEGER,
+  status        TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending','accepted','declined','cancelled','expired')),
+  created_at    INTEGER NOT NULL,
+  resolved_at   INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_rpg_trades_user ON rpg_trades (guild_id, status, from_user, to_user);
+
+-- Warnings issued with /warn, kept separately from the aggregate counters in
+-- moderation_actions so the reason and moderator stay reviewable.
+CREATE TABLE IF NOT EXISTS member_warnings (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id     TEXT NOT NULL,
+  user_id      TEXT NOT NULL,
+  moderator_id TEXT NOT NULL,
+  reason       TEXT NOT NULL DEFAULT 'No reason provided',
+  created_at   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_member_warnings_user ON member_warnings (guild_id, user_id, created_at);
+
+-- One AFK note per member. Cleared the next time they speak.
+CREATE TABLE IF NOT EXISTS afk_status (
+  guild_id   TEXT NOT NULL,
+  user_id    TEXT NOT NULL,
+  reason     TEXT NOT NULL DEFAULT 'AFK',
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (guild_id, user_id)
+) WITHOUT ROWID;
+
+-- Members who completed OAuth verification, kept so the Verified role can be
+-- handed back after a restore without asking everyone to verify again.
+CREATE TABLE IF NOT EXISTS verified_users (
+  guild_id    TEXT NOT NULL,
+  user_id     TEXT NOT NULL,
+  method      TEXT NOT NULL DEFAULT 'oauth',
+  verified_at INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (guild_id, user_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_verified_users_guild ON verified_users (guild_id, verified_at);
+
+-- Latest server snapshot created by /verify backup (or /verify setup). The
+-- payload is JSON so the restore path can grow without another migration.
+CREATE TABLE IF NOT EXISTS verify_backups (
+  guild_id   TEXT PRIMARY KEY,
+  data       TEXT NOT NULL,
+  created_at INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
+
+-- Secret text-command jail: the Jail role/channel ids and the roles a member
+-- had before being jailed, so `unjail @member` can put them back.
+CREATE TABLE IF NOT EXISTS jail_settings (
+  guild_id   TEXT PRIMARY KEY,
+  role_id    TEXT,
+  channel_id TEXT,
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS jail_records (
+  guild_id    TEXT NOT NULL,
+  user_id     TEXT NOT NULL,
+  role_ids    TEXT NOT NULL DEFAULT '[]',
+  reason      TEXT NOT NULL DEFAULT 'No reason provided',
+  moderator_id TEXT NOT NULL,
+  jailed_at   INTEGER NOT NULL,
+  PRIMARY KEY (guild_id, user_id)
+) WITHOUT ROWID;

@@ -4,6 +4,8 @@ import session from 'express-session';
 import { ChannelType, PermissionFlagsBits } from 'discord.js';
 import { config, assertConfig, isPrivateMode } from '../lib/config.js';
 import { isGuildAllowed } from '../lib/guild-access.js';
+import { botInviteUrl } from '../lib/invite.js';
+import { verifyMember } from '../lib/verification.js';
 import { logger } from '../lib/logger.js';
 import { activeChannels, resetChannelTimer } from '../lib/autogen.js';
 import {
@@ -99,6 +101,7 @@ import {
   filtersPage,
   guildPicker,
   landingPage,
+  layout,
   loginSetupPage,
   overviewPage,
   premiumPage,
@@ -116,6 +119,7 @@ import {
 import { clearCommandRename, getCommandRenames, setCommandRename } from '../lib/command-names.js';
 import { HELP_CATEGORIES } from '../lib/help-menu.js';
 import { compressionMiddleware, memoizeTtl } from './perf.js';
+import { escapeHtml } from './html.js';
 import {
   boostersPage,
   dataPage,
@@ -251,7 +255,7 @@ function guildView(sessionGuild) {
 }
 
 function inviteUrl() {
-  return `https://discord.com/oauth2/authorize?client_id=${config.clientId}&permissions=277025508352&scope=bot%20applications.commands`;
+  return botInviteUrl();
 }
 
 function textChannels(client, guildId) {
@@ -498,6 +502,40 @@ export function createApp(client) {
         loginStatus: loginReadiness(),
       }),
     );
+  });
+
+  app.get('/verify/start', async (req, res) => {
+    const guildId = String(req.query.guild || '');
+    if (!req.session.user) {
+      req.session.returnTo = req.originalUrl;
+      return req.session.save(() => res.redirect('/auth/login'));
+    }
+    const guild = client.guilds.cache.get(guildId);
+    if (!guild) {
+      return render(res, errorPage({
+        user: req.session.user,
+        loginUrl: '/auth/login',
+        title: 'Server not found',
+        message: 'The bot is not in that server, or the verification link is stale.',
+        status: 404,
+      }));
+    }
+    try {
+      const result = await verifyMember(guild, req.session.user.id);
+      const message = result.already
+        ? `You already had <strong>${escapeHtml(result.role.name)}</strong> in <strong>${escapeHtml(guild.name)}</strong>.`
+        : `You now have <strong>${escapeHtml(result.role.name)}</strong> in <strong>${escapeHtml(guild.name)}</strong>.`;
+      const body = `<main><h1>✅ Verified</h1><p class="lead">${message}</p><p><a class="btn" href="https://discord.com/channels/${guild.id}">Return to Discord</a></p></main>`;
+      render(res, layout({ title: 'Verified', user: req.session.user, loginUrl: '/auth/login', body }));
+    } catch (error) {
+      render(res, errorPage({
+        user: req.session.user,
+        loginUrl: '/auth/login',
+        title: 'Verification failed',
+        message: error.message || 'Discord rejected the verification.',
+        status: 400,
+      }));
+    }
   });
 
   app.get('/auth/login', async (req, res) => {

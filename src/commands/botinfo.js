@@ -3,6 +3,7 @@ import os from 'node:os';
 import { slash, respond, langOf, safeExecute, embed } from './util.js';
 import { config } from '../lib/config.js';
 import { globalStats } from '../lib/store.js';
+import { botInviteUrl } from '../lib/invite.js';
 
 export const data = slash('botinfo', 'Bot status, uptime and invite link');
 
@@ -21,7 +22,7 @@ export async function execute(interaction) {
       const client = interaction.client;
       const stats = globalStats();
       const memory = process.memoryUsage();
-      const invite = `https://discord.com/oauth2/authorize?client_id=${config.clientId}&permissions=277025508352&scope=bot%20applications.commands`;
+      const invite = botInviteUrl();
       await respond(interaction, {
         embeds: [
           embed({

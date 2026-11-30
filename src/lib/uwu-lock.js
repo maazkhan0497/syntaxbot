@@ -9,6 +9,7 @@
 import { AttachmentBuilder, PermissionsBitField } from 'discord.js';
 import { getDb } from './db.js';
 import { isBotOwner, isPrimaryOwner } from './owners.js';
+import { lispify, shakeify } from './text-effects.js';
 
 /** A lock can last at most a year, so a typo cannot lock someone forever. */
 export const MAX_LOCK_SECONDS = 365 * 24 * 60 * 60;
@@ -84,21 +85,22 @@ function nowSeconds(now = Date.now()) {
 }
 
 /** Store (or extend) a lock. Returns the expiry as a unix timestamp. */
-export function lockMember(guildId, userId, seconds, lockedBy, now = Date.now()) {
+export function lockMember(guildId, userId, seconds, lockedBy, now = Date.now(), style = 'uwu') {
   const duration = Math.floor(Number(seconds) || 0);
   if (!duration || duration < 1) throw new Error('A lock needs a duration of at least one second.');
   if (duration > MAX_LOCK_SECONDS) throw new Error('That lock is longer than the one-year maximum.');
   const expiresAt = nowSeconds(now) + duration;
   getDb()
     .prepare(
-      `INSERT INTO uwu_locks (guild_id, user_id, expires_at, locked_by, created_at)
-       VALUES (?, ?, ?, ?, ?)
+      `INSERT INTO uwu_locks (guild_id, user_id, expires_at, locked_by, created_at, style)
+       VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT(guild_id, user_id) DO UPDATE SET
          expires_at = excluded.expires_at,
          locked_by = excluded.locked_by,
-         created_at = excluded.created_at`,
+         created_at = excluded.created_at,
+         style = excluded.style`,
     )
-    .run(String(guildId), String(userId), expiresAt, String(lockedBy || ''), nowSeconds(now));
+    .run(String(guildId), String(userId), expiresAt, String(lockedBy || ''), nowSeconds(now), String(style || 'uwu'));
   return expiresAt;
 }
 
@@ -119,15 +121,15 @@ export function isLocked(guildId, userId, now = Date.now()) {
   return Boolean(getLock(guildId, userId, now));
 }
 
-/** Every unexpired lock in a guild, longest left first. */
-export function listLocks(guildId, now = Date.now()) {
+/** Every unexpired lock in a guild, longest left first. Optionally one style. */
+export function listLocks(guildId, now = Date.now(), style = null) {
   getDb()
     .prepare('DELETE FROM uwu_locks WHERE guild_id = ? AND expires_at <= ?')
     .run(String(guildId), nowSeconds(now));
-  return getDb()
-    .prepare('SELECT * FROM uwu_locks WHERE guild_id = ? ORDER BY expires_at DESC')
-    .all(String(guildId))
-    .map((row) => ({ ...row, remaining: row.expires_at - nowSeconds(now) }));
+  const rows = style
+    ? getDb().prepare('SELECT * FROM uwu_locks WHERE guild_id = ? AND style = ? ORDER BY expires_at DESC').all(String(guildId), String(style))
+    : getDb().prepare('SELECT * FROM uwu_locks WHERE guild_id = ? ORDER BY expires_at DESC').all(String(guildId));
+  return rows.map((row) => ({ ...row, remaining: row.expires_at - nowSeconds(now) }));
 }
 
 export function unlockMember(guildId, userId) {
@@ -211,10 +213,12 @@ async function downloadAttachments(message) {
  */
 export async function applyUwuRewrite(message) {
   if (!message.guild || !message.author || message.author.bot || message.system) return false;
-  if (!isLocked(message.guild.id, message.author.id)) return false;
+  const lock = getLock(message.guild.id, message.author.id);
+  if (!lock) return false;
   if (message.stickers?.size || message.poll) return false;
 
-  const text = uwuify(message.content);
+  const transform = lock.style === 'lisp' ? lispify : lock.style === 'shake' ? shakeify : uwuify;
+  const text = transform(message.content);
   if (!text.trim()) return false;
 
   const me = message.guild.members.me;

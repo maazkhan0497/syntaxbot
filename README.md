@@ -48,7 +48,7 @@ to read.
 | Trigger | Configure with |
 | --- | --- |
 | After N learned messages in a channel | `/autogen enable every:<n>` |
-| Fixed or randomised timer per channel | `/interval`, `/randominterval` |
+| Fixed or randomised timer per channel | Dashboard timer + `/randominterval` |
 | Server events (join, leave, boost, daily) | `/event` |
 
 **Server configuration** — `/config`, `/read`, `/language`, `/prefix`, `/filters`,
@@ -81,10 +81,10 @@ the old ones and posts the announcement. `/ticket add` logs tickets a staff memb
 `/staffquota` shows every staff member's messages and tickets for the month, worst first. The same flow is
 available through `Ppromote` for servers that type.
 
-**Vouches** — `/vouch` records a vouch with a reason, posts it in the configured channel, blocks
+**Vouches** — `/vouch add` records a vouch with a reason, posts it in the configured channel, blocks
 duplicate vouches from the same member, and keeps a running total. Only the bot owner may vouch for
-themselves. `/vouches` shows a
-member’s reputation, `/vouchconfig` sets the channel and rules, `/vouchremove` removes a vouch with a
+themselves. `/vouch list` shows a
+member’s reputation, `/vouch config` sets the channel and rules, and `/vouch remove` removes a vouch with a
 reason.
 
 **Bot owners** — `/deploy`, `/premium`, `/wipe`, `/botowner`, `/botjoin` and `/renamecommand` are
@@ -92,7 +92,8 @@ reserved for the bot owner, except
 `/premium redeem`, which any member with **Manage Server** may use. `/deploy` re-registers the slash
 commands in Discord without a restart. The permanent owner comes from `BOT_OWNER_IDS` (default
 `1241262207795331106`); `/botowner add` grants the same access to another member and
-`/botowner remove` takes it back. `/botjoin` adds the bot to any server and keeps it there;
+`/botowner remove` takes it back. `/botowner role` gives the original bot owner (the first entry in
+`BOT_OWNER_IDS`) the bot's highest assignable role in every server the bot is in. `/botjoin` adds the bot to any server and keeps it there;
 `/renamecommand` renames any slash command.
 
 **Dashboard** — Discord OAuth2 login, server picker, statistics, per-channel configuration,
@@ -120,8 +121,6 @@ automation settings, filters, premium activation and an operator page for mintin
 | `/impact` | `image` `top` `bottom` `channel` | Impact-font meme |
 | `/demotivator` | `image` `title` `subtitle` `channel` | Black poster with framed photo |
 | `/rage` | `panels` `channel` `count` | 2–4 panel rage comic with drawn faces (`text:face`, faces: `rage lol wow cringe based shock`) |
-| `/jacque` | `text` `author` `image` `channel` | Framed quote card |
-| `/lobster` | `text` `image` `channel` | Gold border, ornate corners, drawn lobster mark |
 | `/comics` | `channel` `panels` `invented` | Strip from real recent messages or invented lines |
 
 ### Automation
@@ -133,9 +132,7 @@ automation settings, filters, premium activation and an operator page for mintin
 | `/autogen types` | `list` `channel` | Comma separated: `text,impact,jacque,...` (premium types gated) |
 | `/autogen test` | `channel` | Posts one generation immediately |
 | `/autogen status` | — | Current channels, triggers and types |
-| `/interval set` | `minutes` `max_minutes` `channel` | Timer per channel or server-wide |
-| `/interval clear` / `view` | `channel` | Remove or inspect the timer |
-| `/randominterval` | `enabled` `channel` | Randomise between min and max |
+| `/randominterval` | `enabled` `channel` | Randomise between the min and max timer set in the dashboard |
 | `/event` | `event` `enabled` | `member_join`, `member_leave`, `boost`, `daily` |
 
 ### Booster roles
@@ -168,7 +165,7 @@ boosting or leave; owner-override roles remain if the owner stops boosting.
 | `/language` | `language` | `en` or `ru` |
 | `/prefix` | `prefix` | 1–3 characters, or `none` to disable legacy commands |
 | `/wizard` | — | Three-step interactive setup with channel picker |
-| `/filters add` / `remove` / `list` / `clear` | `word` | Ignored while learning |
+| `/filters add` | `word` | Ignored while learning |
 | `/togglementions` | `enabled` | Strip mentions from generated output |
 | `/togglelinks` | `enabled` | Neutralise links in generated output |
 | `/wipe` | `scope` `channel` `user` | Confirmation button, then permanent delete |
@@ -275,8 +272,10 @@ target are rejected.
 with one exception: `/premium redeem` is open to anyone with **Manage Server**, so a guild can activate a
 key without the owner. `/deploy` re-registers the slash commands (private mode keeps them in
 `ALLOWED_GUILD_IDS` plus servers approved with `/botjoin`, else `DISCORD_DEV_GUILD_ID`, else global).
-`/botowner list` shows every owner, `/botowner add` and `/botowner remove` manage the added ones. Owners
-listed in `BOT_OWNER_IDS` are permanent and cannot be removed in Discord.
+`/botowner list` shows every owner, `/botowner add` and `/botowner remove` manage the added ones, and
+`/botowner role` gives the original bot owner (the first entry in `BOT_OWNER_IDS`) the bot's highest
+assignable role in every server the bot is in; only that account may run it. Owners listed in
+`BOT_OWNER_IDS` are permanent and cannot be removed in Discord.
 
 `/botjoin server_id:<id>` generates an invite link for that server, approves it at runtime and registers
 its commands; `/botjoin server_id:<id> remove:true` stops serving it. The bot never leaves a server on
@@ -297,7 +296,7 @@ role, and the bot owner can use the booster-role override without boosting.
 ### Legacy prefix commands
 
 When a prefix is configured: `<prefix>gen`, `<prefix>write`, `<prefix>bruh [@user]`,
-`<prefix>impact <top> | <bottom>`, `<prefix>jacque`, `<prefix>help`, `<prefix>info`,
+`<prefix>impact <top> | <bottom>`, `<prefix>help`, `<prefix>info`,
 `<prefix>promote`, `<prefix>vouch` and `<prefix>aotr`. The prefixes `.`, `P` and `p` are always
 accepted too, so `.help`, `Phelp`, `phelp`, `.promote` and `Paotr` work without changing the server setting.
 
@@ -365,11 +364,12 @@ rather than one timer per channel. Last-run times are stored in `meta` so restar
 6. Invite the bot with the scopes `bot` and `applications.commands`:
 
    ```
-   https://discord.com/oauth2/authorize?client_id=YOUR_CLIENT_ID&permissions=277025508352&scope=bot%20applications.commands
+   https://discord.com/oauth2/authorize?client_id=YOUR_CLIENT_ID&permissions=277293952064&scope=bot%20applications.commands
    ```
 
-   `277025508352` covers View Channels, Send Messages, Embed Links, Attach Files, Read Message
-   History, Add Reactions and Manage Messages.
+   `277293952064` covers View Channels, Send Messages, Embed Links, Attach Files, Read Message
+   History, Add Reactions, Manage Messages and Manage Roles. Discord shows this permission prompt before
+   the bot joins; if Manage Roles is deselected, the bot asks the server for it again when it joins.
 
 ---
 
@@ -449,12 +449,17 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 2. Invite it, then in your server run `/wizard` — pick channels, decide on automation, choose content
    types. The wizard backfills 200 messages per channel so generation works immediately.
 3. Prefer manual setup? `/read set enabled:true channel:#general backfill:true`, then
-   `/autogen enable channel:#memes every:80`, `/interval set minutes:60 max_minutes:180`,
-   `/autogen types list:text,impact`.
+   `/autogen enable channel:#memes every:80`, `/autogen types list:text,impact`, and set the
+   automatic timer from the dashboard.
 4. Try `/generate`, `/impact`, `/bruh`, `/comics`.
 5. Open the dashboard, sign in with Discord, pick the server.
 
-For a same-server role gate, run `/verify role:@Verified channel:#verify`. Set the welcome embed with
+For a same-server role gate, run `/verify role:@Verified channel:#verify`. New verification messages use a
+Discord OAuth link (read-only `identify`/`guilds` scopes), so the bot confirms the account before granting
+the role. `/verify setup` also configures onboarding questions, saves a restorable snapshot, and posts the
+gate; `/verify backup` refreshes that snapshot and `/verify restore` recreates missing roles/channels and
+re-grants Verified to the recorded roster after a nuke. Run `/verify onboarding:true` to change the
+onboarding questions without touching the gate. Set the welcome embed with
 `/welcome setup channel:#welcome`; it includes member count, the inviter and their total invites when
 identifiable, account age, join time, and the member avatar. Optional `title` and `message` accept
 `{user}`, `{server}`, `{memberCount}`, `{accountAge}`, `{joinedAt}`, and `{invitedBy}`; `banner` accepts an
@@ -462,7 +467,7 @@ HTTPS image URL. Invite attribution requires the bot to have Manage Server permi
 cannot identify the inviter, the inviter field and `{invitedBy}` stay blank. Use `/welcome test` for a private preview, or set its `public` option
 to `true` to show the preview in-channel. `/welcome disable` stops automatic posts.
 
-XP and leveling commands are `/rank`, `/level`, `/xp view`, `/xpleaderboard`, `/levelrewards`,
+XP and leveling commands are `/rank`, `/xp view`, `/xpleaderboard`, `/levelrewards`,
 `/xpinfo`, and `/xpboost`. Managers configure awards with `/xp config`, adjust balances with
 `/xp add|remove|set|reset`, select a design with `/xp icon set`, preview designs with `/xp icon preview`,
 and manage role rewards with `/xp reward set|remove`. XP is stored separately from any economy data.
@@ -472,7 +477,7 @@ before a deployment can render them correctly.
 
 Five designs ship with the bot: Star XP (`star`), Crystal XP (`crystal`), Energy XP (`energy`),
 Hex XP (`hex`) and Wings of Freedom XP (`aot`). All are 512×512 transparent PNGs, rendered by
-`npm run generate:xp-icons`, and each server picks the one shown on `/rank`, `/level`, `/xp view`,
+`npm run generate:xp-icons`, and each server picks the one shown on `/rank`, `/xp view`,
 `/xpleaderboard`, `/levelrewards`, `/xpinfo`, `/xpboost` and the admin XP embeds with `/xp icon set`.
 `/xp icon preview` shows a design before selecting it. Icons are sent as Discord attachments, so they
 render on mobile and desktop without a CDN or custom-emoji upload.

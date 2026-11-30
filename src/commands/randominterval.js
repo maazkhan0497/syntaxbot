@@ -9,12 +9,12 @@ const messages = {
   en: {
     needManage: 'You need **Manage Server** to change this setting.',
     saved: 'Randomized intervals are now **{state}**{scope}.',
-    needRange: 'Set a range first: `/interval set minutes:<min> max_minutes:<max>` so I have something to randomize between.',
+    needRange: 'Set a minimum and maximum timer in the dashboard first, so I have a range to randomize between.',
   },
   ru: {
     needManage: 'Нужно право **Управлять сервером**.',
     saved: 'Случайные интервалы теперь **{state}**{scope}.',
-    needRange: 'Сначала задайте диапазон: `/interval set minutes:<мин> max_minutes:<макс>`.',
+    needRange: 'Сначала задайте минимум и максимум таймера в панели управления.',
   },
 };
 

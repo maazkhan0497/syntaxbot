@@ -39,10 +39,10 @@ async function check(name, fn) {
 await check('schema includes every RPG table and migration version', () => {
   const tables = db.getDb().prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'rpg_%'").all();
   const names = new Set(tables.map((row) => row.name));
-  for (const table of ['rpg_users', 'rpg_cooldowns', 'rpg_inventory', 'rpg_gear', 'rpg_collectibles', 'rpg_market', 'rpg_roll_stock', 'rpg_rolls', 'rpg_drops', 'rpg_transactions']) {
+  for (const table of ['rpg_users', 'rpg_cooldowns', 'rpg_inventory', 'rpg_gear', 'rpg_collectibles', 'rpg_market', 'rpg_roll_stock', 'rpg_rolls', 'rpg_drops', 'rpg_transactions', 'rpg_trades']) {
     assert.ok(names.has(table), `${table} missing`);
   }
-  assert.equal(db.getDb().pragma('user_version', { simple: true }), 13);
+  assert.equal(db.getDb().pragma('user_version', { simple: true }), 18);
   assert.ok(names.has('rpg_card_roles'), 'rpg_card_roles missing');
 });
 

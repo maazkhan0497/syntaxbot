@@ -50,7 +50,7 @@ export async function ensureCardRole(guild, item) {
   const role = await guild.roles.create({
     name: item.name,
     // `color` is deprecated in discord.js v14 and logs a warning on every call.
-    colors: item.roleColor,
+    colors: { primaryColor: item.roleColor },
     permissions: [],
     mentionable: false,
     reason: `Titan Shards collectible role: ${item.name}`,

@@ -19,7 +19,7 @@ export const data = slash('rank', 'Show your or another member’s XP rank card'
       .addChoices(...rankCardChoices()),
   );
 
-/** The one leveling view. `/level` reuses this rather than rendering a second embed. */
+/** The one leveling view used by `/rank`. */
 export async function showRank(interaction) {
   const cardChoice = interaction.options.getString('card');
   if (cardChoice) {

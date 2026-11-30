@@ -6,6 +6,7 @@
  * in-memory database.
  */
 import assert from 'node:assert/strict';
+import { PermissionsBitField } from 'discord.js';
 import {
   AOTR_HELP_COOLDOWN_MS, botWasPinged, claimAotrHelpCooldown, resetAotrHelpCooldowns,
 } from '../src/lib/ping.js';
@@ -18,6 +19,8 @@ import {
   addBotOwner, isBotOwner, listOwnerOnlyCommands, removeBotOwner, requiresBotOwner, setOwnerOnlyCommands,
 } from '../src/lib/owners.js';
 import { commandPayload } from '../src/commands/index.js';
+import { assignableBotRole } from '../src/lib/owner-role.js';
+import { INVITE_PERMISSIONS, botInviteUrl } from '../src/lib/invite.js';
 import { openDatabase, closeDatabase } from '../src/lib/db.js';
 import {
   addAutoReaction, addAutoResponder, clearAutoReactions, clearAutoResponders,
@@ -200,6 +203,37 @@ check('search and the top list return priced items', () => {
 
 /* ----------------------------------------------------------------- owners */
 
+check('/botowner role is available and only picks a role it can assign', () => {
+  const botowner = commandPayload.find((command) => command.name === 'botowner');
+  assert.ok(botowner.options.some((option) => option.name === 'role'), '/botowner role missing');
+  const highest = { id: 'bot', position: 100, managed: true };
+  const me = {
+    roles: {
+      highest,
+      cache: new Map([
+        ['everyone', { id: 'guild', position: 0, managed: false }],
+        ['equal', { id: 'equal', position: 100, managed: false }],
+        ['managed', { id: 'managed', position: 90, managed: true }],
+        ['custom', { id: 'custom', position: 50, managed: false }],
+        ['low', { id: 'low', position: 10, managed: false }],
+        ['bot', highest],
+      ]),
+    },
+  };
+  assert.equal(assignableBotRole(me, 'guild').id, 'custom');
+  assert.equal(assignableBotRole({ roles: { highest, cache: new Map([['bot', highest]]) } }, 'guild'), null);
+});
+
+check('invite links ask for Manage Roles before joining', () => {
+  assert.equal(
+    INVITE_PERMISSIONS & PermissionsBitField.Flags.ManageRoles,
+    PermissionsBitField.Flags.ManageRoles,
+  );
+  const url = new URL(botInviteUrl({ guildId: '123' }));
+  assert.equal(url.searchParams.get('permissions'), String(INVITE_PERMISSIONS));
+  assert.equal(url.searchParams.get('guild_id'), '123');
+});
+
 check('/deploy exists and the owner gate has the right exceptions', () => {
   assert.ok(commandPayload.some((command) => command.name === 'deploy'), '/deploy missing from the payload');
   assert.equal(requiresBotOwner('deploy'), true);
@@ -209,13 +243,14 @@ check('/deploy exists and the owner gate has the right exceptions', () => {
   assert.equal(requiresBotOwner('premium'), true);
   assert.equal(requiresBotOwner('premium', 'redeem'), false);
   assert.equal(requiresBotOwner('vouch'), false);
-  assert.equal(requiresBotOwner('vouches'), false);
+  assert.equal(requiresBotOwner('lisplock'), true);
+  assert.equal(requiresBotOwner('shakelock'), true);
 });
 
 check('owners can change which commands are owner-only', () => {
-  assert.deepEqual(listOwnerOnlyCommands(), ['botjoin', 'botowner', 'deploy', 'grant', 'premium', 'renamecommand', 'unlock', 'uwulock', 'wipe']);
+  assert.deepEqual(listOwnerOnlyCommands(), ['botjoin', 'botowner', 'deploy', 'grant', 'lisplock', 'premium', 'renamecommand', 'shakelock', 'unlock', 'uwulock', 'wipe']);
   setOwnerOnlyCommands(['advanced-test', 'botowner', 'premium']);
-  assert.deepEqual(listOwnerOnlyCommands(), ['advanced-test', 'botjoin', 'botowner', 'grant', 'premium', 'renamecommand', 'unlock', 'uwulock']);
+  assert.deepEqual(listOwnerOnlyCommands(), ['advanced-test', 'botjoin', 'botowner', 'grant', 'lisplock', 'premium', 'renamecommand', 'shakelock', 'unlock', 'uwulock']);
   assert.equal(requiresBotOwner('advanced-test'), true);
   assert.equal(requiresBotOwner('deploy'), false);
   // /botowner stays guarded even when the form leaves it out.
@@ -223,7 +258,7 @@ check('owners can change which commands are owner-only', () => {
   assert.ok(listOwnerOnlyCommands().includes('botowner'), '/botowner must always stay owner-only');
   // Junk names are dropped rather than stored.
   setOwnerOnlyCommands(['<script>', 'UPPER', 'ok-name']);
-  assert.deepEqual(listOwnerOnlyCommands(), ['botjoin', 'botowner', 'grant', 'ok-name', 'renamecommand', 'unlock', 'uwulock']);
+  assert.deepEqual(listOwnerOnlyCommands(), ['botjoin', 'botowner', 'grant', 'lisplock', 'ok-name', 'renamecommand', 'shakelock', 'unlock', 'uwulock']);
   setOwnerOnlyCommands(['botowner', 'deploy', 'premium', 'wipe']);
   assert.equal(requiresBotOwner('advanced-test'), false);
 });
@@ -634,7 +669,7 @@ check('plain-text command questions resolve to the real command', () => {
   assert.equal(pick('what does /roll do'), 'roll');
   assert.equal(pick('explain the-worst'), 'the-worst');
   assert.equal(pick('how does ticket work'), 'ticket');
-  assert.equal(pick('how do i use vouchconfig'), 'vouchconfig');
+  assert.equal(pick('how do i use vouch config'), 'vouch config');
   assert.equal(pick('how do i use xp config'), 'xp config');
   assert.equal(pick('can i use give to send shards'), 'give');
   // A pinged member can just name the command.

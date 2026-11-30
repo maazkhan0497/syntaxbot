@@ -8,6 +8,7 @@
  * updates the existing message's behaviour too.
  */
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
+import { config } from './config.js';
 import { getDb } from './db.js';
 
 export const VERIFY_DEFAULTS = {
@@ -52,6 +53,25 @@ export function verifyColor(value) {
   return match ? Number.parseInt(match[1], 16) : Number.parseInt(DEFAULT_COLOR.slice(1), 16);
 }
 
+/** The OAuth verification page; a web session is what proves the account. */
+export function verifyUrl(guildId) {
+  return `${config.publicUrl}/verify/start?guild=${encodeURIComponent(guildId)}`;
+}
+
+/** Members who verified, used to restore their role after a server rebuild. */
+export function recordVerifiedUser(guildId, userId, method = 'oauth') {
+  getDb().prepare(`
+    INSERT INTO verified_users (guild_id, user_id, method, verified_at)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(guild_id, user_id) DO UPDATE SET method=excluded.method, verified_at=excluded.verified_at
+  `).run(guildId, userId, method, Math.floor(Date.now() / 1000));
+}
+
+export function listVerifiedUsers(guildId) {
+  return getDb().prepare('SELECT user_id, method, verified_at FROM verified_users WHERE guild_id=? ORDER BY verified_at, user_id')
+    .all(guildId);
+}
+
 export function renderVerifyEmbed(settings) {
   return new EmbedBuilder()
     .setColor(verifyColor(settings.color))
@@ -66,10 +86,10 @@ export function verifyPayload(guildId, settings) {
     components: [
       new ActionRowBuilder().addComponents(
         new ButtonBuilder()
-          .setCustomId(`verify:${guildId}`)
+          .setURL(verifyUrl(guildId))
           .setLabel(String(settings.button_label || VERIFY_DEFAULTS.button_label).slice(0, 80))
           .setEmoji('✅')
-          .setStyle(ButtonStyle.Primary),
+          .setStyle(ButtonStyle.Link),
       ),
     ],
     allowedMentions: { parse: [], roles: [] },

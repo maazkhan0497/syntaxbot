@@ -4,6 +4,8 @@ import {
   VERIFY_DEFAULTS, getVerifySettings, updateVerifySettings, verifyPayload, verifyColor,
 } from '../lib/verify.js';
 import { applyVerificationGate, verifiedRoleFor } from '../lib/verification.js';
+import { configureOnboarding } from '../lib/onboarding.js';
+import { restoreServerBackup, saveServerBackup } from '../lib/server-backup.js';
 import { config } from '../lib/config.js';
 import { logger } from '../lib/logger.js';
 
@@ -36,8 +38,11 @@ export const data = slash('verify', 'Post or edit the server verification messag
   .addStringOption((o) => o.setName('description').setDescription('Embed text — the message members read').setMaxLength(4000))
   .addStringOption((o) => o.setName('button').setDescription('Button label, e.g. Update my roles').setMaxLength(80))
   .addStringOption((o) => o.setName('color').setDescription('Embed colour as a hex code, e.g. #5865f2').setMinLength(6).setMaxLength(7))
-  .addBooleanOption((o) => o.setName('setup').setDescription('Set up the whole gate: roles, every channel lock and current members'))
+  .addBooleanOption((o) => o.setName('setup').setDescription('Set up the whole gate: roles, channel locks, onboarding and a backup'))
   .addRoleOption((o) => o.setName('unverified_role').setDescription('Existing role to use for new, unverified members (created if omitted)'))
+  .addBooleanOption((o) => o.setName('onboarding').setDescription('Configure Discord onboarding questions and default channels'))
+  .addBooleanOption((o) => o.setName('backup').setDescription('Save a restorable snapshot of roles, channels and verified members'))
+  .addBooleanOption((o) => o.setName('restore').setDescription('Recreate missing roles/channels from the latest backup'))
   .addBooleanOption((o) => o.setName('reset').setDescription('Restore the default wording, colour and button label'));
 
 export async function execute(interaction) {
@@ -56,6 +61,9 @@ export async function execute(interaction) {
     const color = interaction.options.getString('color');
     const reset = interaction.options.getBoolean('reset');
     const setup = interaction.options.getBoolean('setup');
+    const onboardingOption = interaction.options.getBoolean('onboarding');
+    const backupOption = interaction.options.getBoolean('backup');
+    const restoreOption = interaction.options.getBoolean('restore');
     const unverifiedOption = interaction.options.getRole('unverified_role');
 
     if (setup) {
@@ -91,6 +99,20 @@ export async function execute(interaction) {
           channel: channel || null,
           onProgress,
         });
+        let backup = null;
+        let onboarding = null;
+        try {
+          backup = saveServerBackup(interaction.guild);
+        } catch (error) {
+          report.warnings.push(`backup: ${error.message}`);
+        }
+        try {
+          onboarding = await configureOnboarding(interaction.guild, {
+            verificationChannel: interaction.guild.channels.cache.get(report.channel.id),
+          });
+        } catch (error) {
+          report.warnings.push(`onboarding: ${error.message}`);
+        }
         const failed = report.categories.failed + report.channels.failed;
         const fields = [
           { name: 'Roles', value: `<@&${report.roles.verified}> (Verified${report.roles.createdVerified ? ', created' : ''})\n<@&${report.roles.unverified}> (Unverified${report.roles.createdUnverified ? ', created' : ''})`, inline: true },
@@ -98,6 +120,8 @@ export async function execute(interaction) {
           { name: 'Channels locked', value: `${report.channels.edited}/${report.channels.total} channels and ${report.categories.edited}/${report.categories.total} categories${report.channels.restricted ? `\n${report.channels.restricted} kept public by Discord, hidden with Unverified` : ''}${failed ? `\n⚠️ ${failed} failed` : ''}`, inline: true },
           { name: 'Current members', value: `${report.members.added} given Verified · ${report.members.already} already had it${report.members.failed ? `\n⚠️ ${report.members.failed} failed` : ''}`, inline: true },
           { name: 'Verification message', value: `${report.channel.messageAction === 'edited' ? 'Edited the existing message' : 'Posted'} in <#${report.channel.id}>`, inline: true },
+          { name: 'Onboarding', value: onboarding?.applied ? `${onboarding.prompts} question(s), ${onboarding.options} options, ${onboarding.defaultChannels} default channel(s)` : onboarding?.reason || 'not changed', inline: true },
+          { name: 'Backup', value: backup ? `${backup.roles} roles, ${backup.channels} channels, ${backup.verifiedUsers} verified member(s)` : 'not saved', inline: true },
         ];
         if (report.warnings.length) {
           fields.push({ name: 'Warnings', value: report.warnings.slice(0, 5).join('\n').slice(0, 1000) });
@@ -117,6 +141,59 @@ export async function execute(interaction) {
           embeds: [embed({ title: '❌ Setup failed', description: String(error.message || 'Discord rejected the request.').slice(0, 2000), color: config.colors.danger || config.colors.muted })],
         }).catch(() => {});
       }
+      return;
+    }
+
+    if (backupOption) {
+      await interaction.deferReply({ ephemeral: true }).catch(() => {});
+      const result = saveServerBackup(interaction.guild);
+      await respond(interaction, {
+        embeds: [embed({
+          title: '✅ Server backup saved',
+          description: `Saved **${result.roles}** roles, **${result.channels}** channels and **${result.verifiedUsers}** verified members.\nRun \`/verify restore\` after a nuke to recreate anything missing.`,
+          color: config.colors.success,
+        })],
+        ephemeral: true,
+      });
+      return;
+    }
+
+    if (restoreOption) {
+      await interaction.deferReply({ ephemeral: true }).catch(() => {});
+      try {
+        const result = await restoreServerBackup(interaction.guild);
+        await respond(interaction, {
+          embeds: [embed({
+            title: '✅ Server restored',
+            description: [
+              `Created **${result.rolesCreated}** roles, **${result.categoriesCreated}** categories and **${result.channelsCreated}** channels.`,
+              `Re-granted Verified to **${result.membersRestored}** member(s).`,
+              result.failed.length ? `⚠️ ${result.failed.length} item(s) could not be restored.` : '',
+            ].filter(Boolean).join('\n'),
+            color: result.failed.length ? config.colors.warn : config.colors.success,
+            footer: 'Existing roles and channels were left untouched',
+          })],
+          ephemeral: true,
+        });
+      } catch (error) {
+        await respond(interaction, { content: `❌ ${error.message}`, ephemeral: true });
+      }
+      return;
+    }
+
+    if (onboardingOption) {
+      await interaction.deferReply({ ephemeral: true }).catch(() => {});
+      const result = await configureOnboarding(interaction.guild, { verificationChannel: interaction.channel });
+      await respond(interaction, {
+        embeds: [embed({
+          title: result.applied ? '✅ Onboarding configured' : 'Onboarding not changed',
+          description: result.applied
+            ? `Enabled **${result.prompts}** question(s) with **${result.options}** options and **${result.defaultChannels}** default channel(s).`
+            : result.reason,
+          color: result.applied ? config.colors.success : config.colors.brand,
+        })],
+        ephemeral: true,
+      });
       return;
     }
 

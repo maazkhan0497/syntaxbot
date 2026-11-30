@@ -235,7 +235,7 @@ function carryEmbed(guild) {
         '**Paying**',
         `• Pay in ${RPG.currency.name} only — never real money, accounts or gift cards.`,
         '• High-value carries should use a staff middleman. Ask before the run, not after.',
-        '• Do not pay the full amount upfront to a carrier with no vouches. Check `/vouches @member` first.',
+        '• Do not pay the full amount upfront to a carrier with no vouches. Check `/vouch list user:@member` first.',
         '',
         '**During the run**',
         '• Be online and ready at the agreed time; a no-show loses the slot.',
@@ -258,7 +258,7 @@ function tradingEmbed(guild) {
       [
         '**Before you trade**',
         '• Check the value first in the values channel. Do not trade blind.',
-        '• Check the other member’s reputation with `/vouches @member`.',
+        '• Check the other member’s reputation with `/vouch list user:@member`.',
         '• Screenshot or record every agreement — proof is the only thing staff can act on.',
         '',
         '**Safe trading**',

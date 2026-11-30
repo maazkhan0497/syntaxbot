@@ -464,7 +464,7 @@ async function main() {
     assert.ok(commandModule.commands.size >= 29, `only ${commandModule.commands.size} commands`);
     const names = commandModule.commandPayload.map((command) => command.name);
     assert.equal(new Set(names).size, names.length, 'duplicate command names');
-    for (const name of ['generate', 'write', 'bugurt', 'dialog', 'string', 'bruge', 'impact', 'demotivator', 'rage', 'jacque', 'lobster', 'comics', 'autogen', 'interval', 'randominterval', 'event', 'config', 'read', 'language', 'prefix', 'wizard', 'filters', 'wipe', 'requestdata', 'togglementions', 'togglelinks', 'help', 'premium', 'botinfo', 'information', 'messages', 'modstats', 'embed', 'verify', 'welcome', 'rank', 'level', 'xp', 'xpleaderboard', 'levelrewards', 'xpinfo', 'xpboost', 'leaderboard']) {
+    for (const name of ['generate', 'write', 'bugurt', 'dialog', 'string', 'bruge', 'impact', 'demotivator', 'rage', 'comics', 'autogen', 'randominterval', 'event', 'config', 'read', 'language', 'prefix', 'wizard', 'filters', 'wipe', 'requestdata', 'togglementions', 'togglelinks', 'help', 'premium', 'botinfo', 'information', 'messages', 'modstats', 'embed', 'verify', 'welcome', 'rank', 'xp', 'xpleaderboard', 'levelrewards', 'xpinfo', 'xpboost', 'leaderboard']) {
       if (name === 'bruge') continue;
       assert.ok(names.includes(name), `missing command ${name}`);
     }
@@ -587,7 +587,7 @@ async function main() {
     ['write', { numbers: { sentences: 2 } }],
     ['bugurt', { numbers: { heat: 6 } }],
     ['dialog', { numbers: { lines: 4 } }],
-    ['filters', { subcommand: 'list' }],
+    ['filters', { subcommand: 'add', strings: { word: 'pineapple' } }],
     ['config', { subcommand: 'view' }],
     ['information', {}],
     ['premium', {}],
@@ -600,7 +600,6 @@ async function main() {
     ['language', { strings: { language: 'ru' } }],
     ['togglementions', { booleans: { enabled: true } }],
     ['messages', {}],
-    ['level', {}],
     ['xpinfo', {}],
     ['levelrewards', {}],
     ['xpboost', {}],

@@ -6,7 +6,12 @@ import { canonicalCommandName, getCommandRenames } from '../lib/command-names.js
 import { applyOverrideToPayload } from '../lib/command-overrides.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const EXCLUDED = new Set(['index.js', 'deploy.js', 'util.js', 'guards.js', 'legacy.js', 'bruh.js', 'bugurt.js']);
+const EXCLUDED = new Set([
+  'index.js', 'deploy.js', 'util.js', 'guards.js', 'legacy.js', 'bruh.js', 'bugurt.js',
+  // Subcommand modules for /vouch; they are imported by vouch.js instead of
+  // being registered as their own top-level commands.
+  'vouch-add.js', 'vouches.js', 'vouchremove.js', 'vouchconfig.js',
+]);
 
 const log = logger.child('commands');
 

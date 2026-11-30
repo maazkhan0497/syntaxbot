@@ -20,6 +20,7 @@ import {
   uwuify,
 } from '../src/lib/uwu-lock.js';
 import { listOwnerOnlyCommands, requiresBotOwner, setOwnerOnlyCommands } from '../src/lib/owners.js';
+import { lispify, mockify, shakeify } from '../src/lib/text-effects.js';
 
 openDatabase(':memory:');
 
@@ -51,6 +52,20 @@ assert.ok(uwuify(`hey ${mention} look ${link}`, () => 0.99).includes(link), 'lin
 assert.ok(uwuify('```const r = 1;```', () => 0.99).includes('```const r = 1;```'), 'code blocks are preserved');
 assert.ok(uwuify('<:kek:123456789012345678> hi', () => 0.99).includes('<:kek:123456789012345678>'), 'custom emoji are preserved');
 assert.ok(uwuify('word '.repeat(600), fixed).length <= 2000, 'long messages stay inside the Discord limit');
+
+assert.equal(lispify('Sasha says'), 'Thatha thayth', 's, sh and z become th');
+assert.ok(lispify(`hey ${mention} ${link}`).includes(mention), 'lisp keeps mentions');
+assert.ok(lispify(`hey ${link}`).includes(link), 'lisp keeps links');
+assert.equal(lispify('safe `s` code'), 'thafe `s` code', 'lisp leaves inline code alone');
+
+assert.equal(shakeify('Hi'), 'H\u0330i\u0330', 'shaky text puts a mark under each letter');
+assert.ok(shakeify(`hey ${mention}`).includes(mention), 'shaky text keeps mentions');
+assert.ok(shakeify('word '.repeat(600)).length <= 2000, 'shaky text stays inside the Discord limit');
+
+assert.equal(mockify('mock me'), 'MoCk Me', 'mocking alternates the case of letters');
+assert.ok(mockify(`hey ${mention} ${link}`).includes(mention), 'mocking keeps mentions');
+assert.ok(mockify(`hey ${link}`).includes(link), 'mocking keeps links');
+assert.equal(mockify('`code`'), '`code`', 'mocking leaves code alone');
 
 /* ------------------------------------------------------------------ locks */
 
@@ -87,10 +102,25 @@ lockMember(guildId, 'b', 60, ownerId);
 assert.equal(unlockAll(guildId), 2, 'unlock-all clears every lock');
 assert.equal(listLocks(guildId).length, 0);
 
+lockMember(guildId, userId, 60, ownerId, Date.now(), 'lisp');
+assert.equal(getLock(guildId, userId).style, 'lisp', 'the lisp style is stored on the lock');
+assert.equal(listLocks(guildId, Date.now(), 'lisp').length, 1, 'lisp locks can be listed on their own');
+assert.equal(listLocks(guildId, Date.now(), 'uwu').length, 0, 'lisp locks do not appear in the UwU list');
+unlockMember(guildId, userId);
+
 /* --------------------------------------------------------------- commands */
 
 assert.ok(commands.has('uwulock'), '/uwulock is registered');
+assert.ok(commands.has('lisplock'), '/lisplock is registered');
+assert.ok(commands.has('shakelock'), '/shakelock is registered');
+assert.ok(commands.has('mock'), '/mock is registered');
 assert.ok(commands.has('unlock'), '/unlock is registered');
+
+for (const name of ['lisplock', 'shakelock']) {
+  const command = commands.get(name).data.toJSON();
+  assert.deepEqual(command.options.map((option) => option.name).slice(1).sort(), ['days', 'hours', 'minutes', 'seconds'], `/${name} takes days/hours/minutes/seconds`);
+  assert.equal(command.options[0].name, 'member');
+}
 
 const uwulock = commands.get('uwulock').data.toJSON();
 const optionNames = uwulock.options.map((option) => option.name);
@@ -108,11 +138,17 @@ assert.match(lockTargetError('second', 'other-owner', perms) || '', /main bot ow
 assert.equal(lockTargetError('second', 'member', perms), null, 'an added owner can lock an ordinary member');
 
 assert.equal(requiresBotOwner('uwulock'), true, '/uwulock is owner-only by default');
+assert.equal(requiresBotOwner('lisplock'), true, '/lisplock is owner-only by default');
+assert.equal(requiresBotOwner('shakelock'), true, '/shakelock is owner-only by default');
 assert.equal(requiresBotOwner('unlock'), true, '/unlock is owner-only by default');
 setOwnerOnlyCommands([]);
 assert.equal(requiresBotOwner('uwulock'), true, '/uwulock stays owner-only when the owner list is emptied');
+assert.equal(requiresBotOwner('lisplock'), true, '/lisplock stays owner-only when the owner list is emptied');
+assert.equal(requiresBotOwner('shakelock'), true, '/shakelock stays owner-only when the owner list is emptied');
 assert.equal(requiresBotOwner('unlock'), true, '/unlock stays owner-only when the owner list is emptied');
 assert.ok(listOwnerOnlyCommands().includes('uwulock'));
+assert.ok(listOwnerOnlyCommands().includes('lisplock'));
+assert.ok(listOwnerOnlyCommands().includes('shakelock'));
 
 // A non-locked message is never touched, and nothing is sent to Discord.
 let touched = false;

@@ -10,20 +10,12 @@ import { MessageFlags } from 'discord.js';
 import { slash, respond, safeExecute, embed } from './util.js';
 import { config } from '../lib/config.js';
 import { addAllowedGuild, listExtraAllowedGuilds, removeAllowedGuild } from '../lib/guild-access.js';
-
-const PERMISSIONS = 8; // Administrator, so welcome, roles, tickets and fun commands all work.
+import { askForManageRolesPermission, botInviteUrl } from '../lib/invite.js';
 
 function inviteUrl(guildId = null) {
-  const params = new URLSearchParams({
-    client_id: config.clientId,
-    permissions: String(PERMISSIONS),
-    scope: 'bot applications.commands',
-  });
-  if (guildId) {
-    params.set('guild_id', guildId);
-    params.set('disable_guild_select', 'true');
-  }
-  return `https://discord.com/oauth2/authorize?${params.toString()}`;
+  // Administrator keeps welcome, role, ticket and setup commands working;
+  // the shared helper also asks for Manage Roles explicitly.
+  return botInviteUrl({ guildId, administrator: true });
 }
 
 export const data = slash('botjoin', 'Add the bot to any server and keep it there (bot owner only)')
@@ -62,6 +54,7 @@ export async function execute(interaction) {
       // If the bot is already in that server, give it the commands right away.
       const guild = interaction.client.guilds.cache.get(serverId);
       if (guild) {
+        await askForManageRolesPermission(guild).catch(() => {});
         const { commandPayload } = await import('./index.js');
         await guild.commands.set(commandPayload)
           .catch((error) => interaction.followUp({ content: `Approved, but commands could not be registered there: ${error.message}`, ephemeral: true }).catch(() => {}));

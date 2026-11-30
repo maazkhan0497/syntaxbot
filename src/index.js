@@ -28,6 +28,7 @@ import { aiChatReply, channelHistory } from './lib/ai-chat.js';
 import { answerKnowledge, spoilerGate } from './lib/aotr-knowledge.js';
 import { handleRpgComponent } from './lib/rpg-ui.js';
 import { handleGiveComponent } from './commands/give.js';
+import { handleTradeComponent } from './commands/trade.js';
 import { handleSetupStaffRolesComponent } from './commands/setupstaffroles.js';
 import { handleSetupChannelsComponent } from './commands/setupchannels.js';
 import { handleSetupPermissionsComponent } from './commands/setuppermissions.js';
@@ -47,14 +48,19 @@ import { sendBoostAnnouncement } from './lib/boost-message.js';
 import { noteVoiceState } from './lib/voice.js';
 import { applyUwuRewrite } from './lib/uwu-lock.js';
 import { identifyInviteJoin, noteInviteCreated, noteInviteDeleted, refreshInviteSnapshot } from './lib/invites.js';
-import { recordVerifiedInvite, startStaffStrikeScheduler } from './lib/staff-quota.js';
+import { ensureQuotaRanks, recordVerifiedInvite, startStaffStrikeScheduler } from './lib/staff-quota.js';
 import { applyCommandRenames, canonicalCommandName } from './lib/command-names.js';
 import { applyCommandOverrides, isCommandEnabled } from './lib/command-overrides.js';
 import { allowedGuildIds, isGuildAllowed } from './lib/guild-access.js';
+import { askForManageRolesPermission } from './lib/invite.js';
+import { enforceCommandChannel, enforceMessageCommandChannel } from './lib/command-channel.js';
 import { awardMessageXP } from './lib/xp.js';
 import { ensureInitialLevelRewards } from './lib/level-roles.js';
 import { announceLevelUp } from './lib/level-up.js';
 import { langOf, respond } from './commands/util.js';
+import { clearAfkOnMessage, replyToAfkMentions } from './lib/afk.js';
+import { handleSnipeMessage, recordDeletedMessage, recordDeletedMessages } from './lib/snipe.js';
+import { handleJailMessage } from './lib/jail.js';
 
 const log = logger.child('bot');
 const startedAt = Date.now();
@@ -141,6 +147,12 @@ async function main() {
         continue;
       }
       await refreshInviteSnapshot(guild);
+      // Seed the configured staff ladder before the strike scheduler starts.
+      try {
+        ensureQuotaRanks(guild);
+      } catch (error) {
+        log.warn(`staff quota setup failed in ${guild.name}`, error.message);
+      }
       // Resolve the ten initial level roles once; later edits live in the DB.
       try {
         const seeded = ensureInitialLevelRewards(guild);
@@ -221,15 +233,37 @@ async function main() {
     });
   };
 
+  // Snipe keeps a short per-channel cache of deleted messages; the `snipe`
+  // text trigger below reads it without adding a slash command.
+  client.on(Events.MessageDelete, (message) => {
+    try {
+      recordDeletedMessage(message);
+    } catch (error) {
+      log.warn('could not cache a deleted message', error.message);
+    }
+  });
+  client.on(Events.MessageBulkDelete, (messages) => {
+    try {
+      recordDeletedMessages(messages);
+    } catch (error) {
+      log.warn('could not cache bulk-deleted messages', error.message);
+    }
+  });
+
   client.on(Events.MessageCreate, async (message) => {
     if (!message.guild || message.author.bot || message.system) return;
     if (!isGuildAllowed(message.guild.id)) return;
     try {
+      // Speaking clears an AFK note, even if /uwulock is about to rewrite it.
+      await clearAfkOnMessage(message);
       // A member under /uwulock has their message rewritten before anything
       // else sees it, so bot replies never answer the pre-UwU text.
       if (await applyUwuRewrite(message)) return;
       recordMessageCount(message.guild.id, message.author.id, message.createdTimestamp);
+      if (await handleSnipeMessage(message)) return;
+      if (await handleJailMessage(message)) return;
       if (/^g\.m(?:\s|$)/i.test(message.content.trim())) {
+        if (!(await enforceMessageCommandChannel(message))) return;
         const target = message.mentions.users.first() || message.author;
         const counts = getMessageCounts(message.guild.id, target.id);
         await message.reply(`Message count for ${target}: **${counts.total}** total · **${counts.today}** today · **${counts.week}** this week · **${counts.month}** this month.`);
@@ -241,6 +275,8 @@ async function main() {
         const handled = await handleLegacyCommand(message, prefix);
         if (handled) return;
       }
+      // Commands win over AFK notices; a plain ping of an away member does not.
+      if (await replyToAfkMentions(message)) return;
       const pinged = botWasPinged(message, client);
       const address = stripBotAddress(message.content, client.user.id);
       const owner = isBotOwner(message.author.id);
@@ -367,6 +403,7 @@ async function main() {
     if (await handleRpgComponent(interaction)) return;
     if (await handleMarketComponent(interaction)) return;
     if (await handleGiveComponent(interaction)) return;
+    if (await handleTradeComponent(interaction)) return;
     if (await handleSetupStaffRolesComponent(interaction)) return;
     if (await handleSetupChannelsComponent(interaction)) return;
     if (await handleSetupPermissionsComponent(interaction)) return;
@@ -380,6 +417,11 @@ async function main() {
         ephemeral: true,
       }).catch(() => {});
       return;
+    }
+    // Normal members may only command in the bot-commands channel; staff can
+    // use any channel. DMs are left to the command's own guild checks.
+    if (interaction.guild && isGuildAllowed(interaction.guildId)) {
+      if (!(await enforceCommandChannel(interaction))) return;
     }
     // Owner renames change the registered name, so resolve it back to the command.
     const commandName = canonicalCommandName(interaction.commandName);
@@ -424,6 +466,11 @@ async function main() {
     log.info(`joined guild ${guild.name} (${guild.id})`);
     getGuildSettings(guild.id);
     await refreshInviteSnapshot(guild).catch(() => {});
+    // The invite asks for Manage Roles, but a member can deselect it. Ask on
+    // every new server, including ones still waiting for /botjoin approval, so
+    // the permission is granted before any role command can fail.
+    await askForManageRolesPermission(guild)
+      .catch((error) => log.warn(`could not ask for Manage Roles in ${guild.name}`, error.message));
     if (!isGuildAllowed(guild.id)) {
       log.warn(`guild ${guild.name} (${guild.id}) is not approved yet — run /botjoin server_id:${guild.id} to serve it`);
       return;

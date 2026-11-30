@@ -4,6 +4,7 @@ import { SHOP_CATEGORIES } from '../lib/rpg-catalog.js';
 import { shopPayload } from '../lib/rpg-ui.js';
 import { ensureRollStock, listRollStock } from '../lib/rpg-db.js';
 import { syncCardRoles } from '../lib/rpg-roles.js';
+import { collectionRanks } from '../lib/rpg-ranks.js';
 import { formatShards } from '../lib/rpg-config.js';
 
 const builder = slash('shop', 'Browse and buy Titan Shards shop categories');
@@ -12,6 +13,12 @@ for (const category of SHOP_CATEGORIES) {
     sub.setName(category.key).setDescription(`${category.emoji} ${category.label} — ${category.blurb}`),
   );
 }
+builder.addSubcommand((sub) =>
+  sub
+    .setName('rank')
+    .setDescription('Your collector ranks across every shop category')
+    .addUserOption((option) => option.setName('member').setDescription('Member to view (defaults to you)')),
+);
 builder.addSubcommand((sub) =>
   sub.setName('restock').setDescription('Administrator: refill the roll stock for this server'),
 );
@@ -24,6 +31,26 @@ export const data = builder;
 export async function execute(interaction) {
   await safeExecute(interaction, async () => {
     const category = interaction.options.getSubcommand();
+    if (category === 'rank') {
+      if (!interaction.guildId) {
+        await respondError(interaction, 'Collector ranks only work inside a server.');
+        return;
+      }
+      const user = interaction.options.getUser('member') || interaction.user;
+      const ranks = collectionRanks(interaction.guildId, user.id);
+      const lines = ranks.map((entry) => {
+        const progress = `${entry.owned}/${entry.total} collected`;
+        const next = entry.nextAt ? ` · next rank at ${entry.nextAt}` : ' · complete';
+        return `${entry.emoji} **${entry.label}** — ${entry.title} · ${progress}${next}`;
+      });
+      const embed = new EmbedBuilder()
+        .setColor(0xf1c40f)
+        .setTitle(`🏅 ${user.username}’s collector ranks`)
+        .setDescription(lines.join('\n').slice(0, 4096))
+        .setFooter({ text: 'Buy and trade items to climb each category · /shop rank [member]' });
+      await respond(interaction, { embeds: [embed], allowedMentions: { parse: [] } });
+      return;
+    }
     if (category === 'syncroles') {
       if (!canManageGuild(interaction)) {
         await respondError(interaction, 'You need **Manage Server** to create the shop roles.');

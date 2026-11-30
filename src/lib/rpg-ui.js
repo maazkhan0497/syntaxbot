@@ -30,6 +30,7 @@ import {
   sellToBot,
 } from './rpg-db.js';
 import { grantCardRole } from './rpg-roles.js';
+import { itemRank } from './rpg-ranks.js';
 import { rankCardByKey } from './rank-cards.js';
 import { renderRankThemeCard } from './xp-card.js';
 import { getXPBalance, getXPRank, xpProgress } from './xp.js';
@@ -106,11 +107,13 @@ export function shopEmbed(category, page = 0) {
       [
         meta.blurb,
         '',
-        ...slice.map(
-          (item) =>
-            `${rarityLine(item.key)} **${item.name}** — ${formatShards(item.price)}\n` +
-            `-# ${clip(item.description, 90)}`,
-        ),
+        ...slice.map((item) => {
+          const rank = itemRank(item);
+          return (
+            `${rank ? `#${rank.position} ` : ''}${rarityLine(item.key)} **${item.name}** — ${formatShards(item.price)}\n` +
+            `-# ${clip(item.description, 90)}`
+          );
+        }),
         '',
         `-# Page ${safePage + 1}/${pageCount(category)} · choose an item below to inspect it.`,
       ].join('\n'),
@@ -187,6 +190,7 @@ async function rankCardPreview(interaction, item) {
 }
 
 function itemDetailEmbed(item) {
+  const rank = itemRank(item);
   return new EmbedBuilder()
     .setColor(RARITIES[item.rarity]?.color || 0x5865f2)
     .setTitle(`${RARITIES[item.rarity]?.emoji || '▫️'} ${item.name}`)
@@ -194,6 +198,9 @@ function itemDetailEmbed(item) {
     .addFields(
       { name: 'Price', value: formatShards(item.price), inline: true },
       { name: 'Rarity', value: RARITIES[item.rarity]?.label || 'Common', inline: true },
+      ...(rank
+        ? [{ name: 'Shop rank', value: `#${rank.position} of ${rank.total} · ${rank.tier}`, inline: true }]
+        : []),
       {
         name: 'Type',
         value: item.type === 'gear'

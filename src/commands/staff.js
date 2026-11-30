@@ -23,8 +23,30 @@ const PREVIEW_VALUES = {
   date: '<t:0:D>',
 };
 
-function rankLabel(rank, guild) {
-  return rank.label || guild.roles.cache.get(rank.role_id)?.name || 'Staff';
+function normalizedRoleName(name) {
+  return String(name || '').normalize('NFKC').toLowerCase().replace(/[^a-z]+/g, ' ').trim();
+}
+
+function isOwnerRoleName(name) {
+  const normalized = normalizedRoleName(name);
+  return normalized === 'owner' || normalized === 'co owner'
+    || normalized === 'server owner' || normalized === 'owner role';
+}
+
+/** Staff roles exactly as Discord orders them in the role list. */
+function staffHierarchyRoles(guild, ranks, settings) {
+  const roles = new Map();
+  for (const rank of ranks) {
+    const role = guild.roles.cache.get(rank.role_id);
+    if (role) roles.set(role.id, role);
+  }
+  for (const role of guild.roles.cache.values()) {
+    if (role.id === guild.id) continue;
+    if (role.id === settings.owner_role_id || role.id === settings.coowner_role_id || isOwnerRoleName(role.name)) {
+      roles.set(role.id, role);
+    }
+  }
+  return [...roles.values()].sort((a, b) => b.position - a.position || a.name.localeCompare(b.name));
 }
 
 export const data = slash('staff', 'Configure staff promotions, the announcement message and the rank ladder')
@@ -53,7 +75,7 @@ export const data = slash('staff', 'Configure staff promotions, the announcement
         .addChoices({ name: 'Messages sent', value: 'messages' }, { name: 'XP earned', value: 'xp' })))
     .addSubcommand((s) => s.setName('remove').setDescription('Remove a rank from the ladder')
       .addRoleOption((o) => o.setName('role').setDescription('Rank role to remove').setRequired(true)))
-    .addSubcommand((s) => s.setName('list').setDescription('Show the ladder and quota targets')))
+    .addSubcommand((s) => s.setName('list').setDescription('Show staff roles in Discord’s role order, highest to lowest')))
   .addSubcommandGroup((g) => g.setName('quota').setDescription('Evaluate quotas and review strikes')
     .addSubcommand((s) => s.setName('check').setDescription('Check a completed period and issue strikes for missed duties')
       .addStringOption((o) => o.setName('period').setDescription('Which completed period to check')
@@ -67,8 +89,8 @@ export async function execute(interaction) {
     const sub = interaction.options.getSubcommand();
     const guildId = interaction.guildId;
 
-    // The rank ladder is reference information and is public; everything that
-    // changes staff settings, quotas or strikes stays behind Manage Server.
+    // The staff hierarchy is reference information and is public; everything
+    // that changes staff settings, quotas or strikes stays behind Manage Server.
     const publicView = group === 'rank' && sub === 'list';
     if (!publicView && !canManageGuild(interaction)) {
       await respond(interaction, { content: 'You need Manage Server to configure the staff team.', ephemeral: true });
@@ -280,16 +302,16 @@ export async function execute(interaction) {
       }
 
       const ranks = listStaffRanks(guildId);
+      const settings = getStaffSettings(guildId);
+      const hierarchy = staffHierarchyRoles(interaction.guild, ranks, settings);
       await respond(interaction, {
         embeds: [embed({
-          title: 'Staff rank ladder',
-          description: ranks.length
-            ? ranks.map((rank) => `**${rank.position}.** ${rankLabel(rank, interaction.guild)} · weekly ${rank.weekly_quota} msgs · monthly ${rank.monthly_quota} msgs · monthly ${rank.monthly_ticket_quota} tickets · weekly ${rank.weekly_invite_quota} invites · ${rank.quota_metric}`).join('\n')
-            : 'No ranks configured yet. Use `/staff rank set` to add one, then `/promote` and `/staffquota` can use it.',
+          title: 'Staff ranks',
+          description: hierarchy.length
+            ? hierarchy.map((role, index) => `**${index + 1}.** ${role.toString()}`).join('\n')
+            : 'No staff roles are configured.',
           color: config.colors.brand,
-          footer: 'Higher position = more senior rank · Owner and Co-Owner are exempt',
         })],
-        ephemeral: true,
         allowedMentions: { parse: [] },
       });
     }

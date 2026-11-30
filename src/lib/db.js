@@ -108,6 +108,25 @@ export function openDatabase(filename = config.databasePath) {
     addColumn('staff_promotions', 'kind', "TEXT NOT NULL DEFAULT 'promotion'");
     db.pragma('user_version = 13');
   }
+  // v14: member-to-member trades. The table comes from schema.sql above.
+  if (version < 14) db.pragma('user_version = 14');
+  // v15: /warn history and /afk status. Both tables come from schema.sql.
+  if (version < 15) db.pragma('user_version = 15');
+  // v16: /uwulock, /lisplock and /shakelock share one lock table with a style.
+  if (version < 16) {
+    const exists = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='uwu_locks'").all();
+    if (exists.length) {
+      const columns = db.prepare('PRAGMA table_info(uwu_locks)').all().map((column) => column.name);
+      if (!columns.includes('style')) db.exec("ALTER TABLE uwu_locks ADD COLUMN style TEXT NOT NULL DEFAULT 'uwu'");
+    }
+    db.pragma('user_version = 16');
+  }
+  // v17: OAuth-verified member roster and restorable verification snapshots.
+  // Both tables come from schema.sql above.
+  if (version < 17) db.pragma('user_version = 17');
+  // v18: secret `jail`/`unjail` text commands keep the Jail setup and the
+  // roles a member had before jail. Both tables come from schema.sql.
+  if (version < 18) db.pragma('user_version = 18');
   log.info(`database ready at ${filename}`);
   return db;
 }

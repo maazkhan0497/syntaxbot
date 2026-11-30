@@ -141,7 +141,7 @@ function shardsAnswer() {
 }
 
 function rankAnswer() {
-  return 'You earn XP by chatting and sitting in voice channels — no farming commands needed. `/rank` shows your card, `/level` your progress and `/xpleaderboard` the top members. Level roles unlock automatically every few levels.';
+  return 'You earn XP by chatting and sitting in voice channels — no farming commands needed. `/rank` shows your card and progress, and `/xpleaderboard` the top members. Level roles unlock automatically every few levels.';
 }
 
 function shopAnswer() {
@@ -164,7 +164,7 @@ function rulesAnswer() {
 }
 
 function tradeAnswer() {
-  return 'Price both sides in keys before you agree — check the values channel for the item’s value. High-value trades should use a staff middleman, and always check `/vouches` before trusting someone.';
+  return 'Price both sides in keys before you agree — check the values channel for the item’s value. High-value trades should use a staff middleman, and always check `/vouch list` before trusting someone.';
 }
 
 function staffAnswer(facts) {
@@ -190,7 +190,7 @@ function roleLookup(content, guild) {
   if (!match) return null;
   const name = match.name;
   if (/staff|mod|admin|owner|helper/i.test(name)) return `**${name}** is a staff role — staff give it to members they pick, you cannot buy it.`;
-  if (/level|lv/i.test(name)) return `**${name}** unlocks automatically when you reach the level it is tied to. Keep chatting and check \`/level\`.`;
+  if (/level|lv/i.test(name)) return `**${name}** unlocks automatically when you reach the level it is tied to. Keep chatting and check \`/rank\`.`;
   return `**${name}** is a collectible role card: buy it in \`/shop roles\` and the Discord role is added to you immediately.`;
 }
 

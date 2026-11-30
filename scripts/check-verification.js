@@ -10,8 +10,10 @@ import { ChannelType, PermissionsBitField } from 'discord.js';
 import { openDatabase } from '../src/lib/db.js';
 import {
   assignUnverifiedOnJoin, applyVerificationGate, everyoneCanView, gateOverwrites,
-  gateStatus, isVerificationChannel, handleVerificationButton, roleCanView, __testing,
+  gateStatus, isVerificationChannel, handleVerificationButton, roleCanView, verifyMember, __testing,
 } from '../src/lib/verification.js';
+import { getServerBackup, restoreServerBackup, saveServerBackup } from '../src/lib/server-backup.js';
+import { configureOnboarding } from '../src/lib/onboarding.js';
 
 openDatabase(':memory:');
 
@@ -100,8 +102,10 @@ function fakeGuild() {
         return channel;
       },
     },
+    onboarding: null,
+    async editOnboarding(payload) { guild.onboarding = payload; },
     members: {
-      me: { id: BOT_ID, permissions: { has: () => true }, roles: { highest: { comparePositionTo: () => 1 } } },
+      me: { id: BOT_ID, permissions: { has: () => true }, roles: { highest: { comparePositionTo: () => 1, position: 100 } } },
       cache: new Map(),
       async fetch(id) {
         if (id) {
@@ -218,13 +222,28 @@ assert.equal(overwriteFor(verification, verifiedRole)?.allow.has(ViewChannel), t
 
 const posted = verification.messages.list[0];
 assert.equal(posted.payload.embeds[0].toJSON().title, 'Verification');
-assert.equal(posted.payload.components[0].toJSON().components[0].custom_id, `verify:${guild.id}`);
+assert.match(posted.payload.components[0].toJSON().components[0].url, new RegExp(`/verify/start\\?guild=${guild.id}`));
+assert.equal(posted.payload.components[0].toJSON().components[0].style, 5);
 assert.equal(posted.payload.components[0].toJSON().components[0].emoji.name, '✅');
 
 // Idempotent: a second pass reuses the roles/channel and skips matching overwrites.
 // The bot's own Verified allow must not make a staff channel look public.
 assert.equal(roleCanView(general, verifiedRole), true, 'Verified sees a public channel');
 assert.equal(roleCanView(staffChat, verifiedRole), false, 'Verified does not see a staff channel');
+
+const onboarding = await configureOnboarding(guild);
+assert.equal(onboarding.applied, true, 'onboarding is configured');
+assert.ok(onboarding.prompts >= 1, 'onboarding has at least one question');
+assert.ok(onboarding.options >= 2, 'the question has selectable options');
+assert.ok(guild.onboarding.defaultChannels.length >= 1, 'onboarding opts members into channels');
+
+const backup = saveServerBackup(guild);
+assert.ok(backup.roles >= 3, 'backup snapshots the roles');
+assert.ok(getServerBackup(guild.id), 'backup is readable');
+const restored = await restoreServerBackup(guild);
+assert.equal(restored.rolesCreated, 0, 'restore does not duplicate existing roles');
+assert.equal(restored.channelsCreated, 0, 'restore does not duplicate existing channels');
+assert.deepEqual(restored.failed, [], 'restore completes without errors');
 
 const second = await applyVerificationGate(guild, { reason: 'check again' });
 assert.equal(second.channels.public, 5, 'a re-run still classifies the locked channels as public');
@@ -274,14 +293,18 @@ function fakeInteraction({ customId = `verify:${guild.id}`, member, messageAutho
 
 const clicking = fakeMember(guild, { id: 'new-member', roles: [unverifiedRole.id] });
 const click = fakeInteraction({ member: clicking });
-assert.equal(await handleVerificationButton(click), true, 'handler owns the button');
-assert.deepEqual(clicking.added, [verifiedRole.id], 'Verified granted');
-assert.deepEqual(clicking.removed, [unverifiedRole.id], 'Unverified removed');
-assert.match(click.replies[0].content, /verified/i);
+assert.equal(await handleVerificationButton(click), true, 'handler owns the old button');
+assert.deepEqual(clicking.added, [], 'old button no longer grants without OAuth');
+assert.match(click.replies[0].content, /verify\/start\?guild=/i, 'old button sends the member through OAuth');
+
+const oauth = await verifyMember(guild, clicking.id);
+assert.equal(oauth.role.id, verifiedRole.id, 'OAuth grant uses the configured role');
+assert.deepEqual(clicking.added, [verifiedRole.id], 'Verified granted after OAuth');
+assert.deepEqual(clicking.removed, [unverifiedRole.id], 'Unverified removed after OAuth');
 
 const again = fakeInteraction({ member: clicking });
 await handleVerificationButton(again);
-assert.match(again.replies[0].content, /already verified/i, 'second click is refused politely');
+assert.match(again.replies[0].content, /verify\/start\?guild=/i, 'second click is sent through OAuth too');
 assert.deepEqual(clicking.added, [verifiedRole.id], 'no duplicate role write');
 
 const foreignButton = fakeInteraction({ member: clicking, guildId: 'other-guild' });

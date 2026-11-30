@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { openDatabase } from '../src/lib/db.js';
 import {
-  VERIFY_DEFAULTS, getVerifySettings, updateVerifySettings, verifyColor, verifyPayload,
+  VERIFY_DEFAULTS, getVerifySettings, updateVerifySettings, verifyColor, verifyPayload, verifyUrl,
 } from '../src/lib/verify.js';
 
 openDatabase(':memory:');
@@ -44,8 +44,9 @@ assert.equal(embed.title, 'RoVer Verification');
 assert.equal(embed.description, 'This server uses a Roblox verification system.');
 assert.equal(embed.color, 0x5865f2);
 assert.equal(button.label, 'Update my roles');
-assert.equal(button.style, 1, 'primary (blurple) button');
-assert.equal(button.custom_id, `verify:${guildId}`, 'button carries the guild id');
+assert.equal(button.style, 5, 'link button opens Discord OAuth');
+assert.equal(button.url, verifyUrl(guildId), 'button carries the guild id in the OAuth URL');
+assert.match(button.url, /\/verify\/start\?guild=/);
 assert.deepEqual(payload.allowedMentions, { parse: [], roles: [] });
 
 const reset = updateVerifySettings(guildId, { title: '', description: '', button_label: '', color: '#57f287' });
