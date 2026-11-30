@@ -5,7 +5,7 @@ import { logger } from '../lib/logger.js';
 import { canonicalCommandName, getCommandRenames } from '../lib/command-names.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const EXCLUDED = new Set(['index.js', 'deploy.js', 'util.js', 'guards.js', 'legacy.js']);
+const EXCLUDED = new Set(['index.js', 'deploy.js', 'util.js', 'guards.js', 'legacy.js', 'bruh.js', 'bugurt.js']);
 
 const log = logger.child('commands');
 
