@@ -10,14 +10,20 @@ import {
   buildGiveawayEmbed,
   canManageGiveaways,
   countEntries,
+  entryWeight,
+  finishGiveaway,
   getGiveaway,
   handleGiveawayMessage,
   hasEntered,
   listActiveGiveaways,
+  listEntryRows,
+  markCodeClaimed,
   parseDuration,
   parseMessageId,
   parseStartArgs,
   pickWinners,
+  setBonusEntries,
+  setPrizeCode,
 } from '../src/lib/giveaway.js';
 import { SECRET_COMMANDS, helpSecretEmbed, HELP_SECRET_ID, helpSecretRow } from '../src/lib/help-menu.js';
 
@@ -52,6 +58,11 @@ const minimal = parseStartArgs(`<#${channelId}> 30m Discord Nitro Classic`, guil
 assert.ok(minimal, 'winners default to one');
 assert.equal(minimal.winners, 1);
 assert.equal(minimal.prize, 'Discord Nitro Classic');
+
+const withCode = parseStartArgs(`<#${channelId}> 1h 1 Nitro --code NITRO-ABC-123`, guild);
+assert.ok(withCode, 'a prize code parses');
+assert.equal(withCode.prize, 'Nitro', 'the code is not part of the prize name');
+assert.equal(withCode.prizeCode, 'NITRO-ABC-123', 'the code is captured');
 
 assert.equal(parseStartArgs(`<#${channelId}> soon Prize`, guild), null, 'a bad duration is rejected');
 assert.equal(parseStartArgs(`<#${channelId}> 1h`, guild), null, 'a missing prize is rejected');
@@ -109,10 +120,33 @@ for (const [usage] of SECRET_COMMANDS) {
 for (const [usage] of GIVEAWAY_COMMAND_HELP) {
   assert.ok(secretText.includes(usage), `help lists the giveaway command ${usage}`);
 }
-assert.equal(GIVEAWAY_COMMAND_HELP.length, 7, 'seven giveaway commands are documented');
+assert.equal(GIVEAWAY_COMMAND_HELP.length, 10, 'ten giveaway commands are documented');
 for (const field of secretEmbed.fields) {
   assert.ok(field.value.length <= 1024, `${field.name} fits an embed field`);
 }
+
+/* ------------------------------------------------- bonus entries & codes */
+
+setBonusEntries('333333333333333333', '444444444444444444', '666666666666666666', 3);
+assert.equal(countEntries('333333333333333333'), 1, 'one member is still one entry');
+assert.equal(entryWeight('333333333333333333'), 4, 'three bonus entries make four chances');
+assert.equal(listEntryRows('333333333333333333')[0].bonus, 3, 'the bonus is stored');
+assert.equal(setBonusEntries('333333333333333333', '444444444444444444', '666666666666666666', 99), 20, 'bonus entries are capped at 20');
+assert.equal(setBonusEntries('333333333333333333', '444444444444444444', '666666666666666666', 0), 0, 'a zero clears the bonus');
+
+const heavy = pickWinners([{ id: 'aaa', weight: 1 }, { id: 'bbb', weight: 50 }], 1);
+assert.equal(heavy.length, 1, 'a weighted draw still picks one winner');
+assert.ok(['aaa', 'bbb'].includes(heavy[0]), 'the winner comes from the entry pool');
+const unique = pickWinners([{ id: 'aaa', weight: 5 }, { id: 'bbb', weight: 5 }], 5);
+assert.equal(new Set(unique).size, unique.length, 'a member never wins twice in one draw');
+
+setPrizeCode('333333333333333333', 'NITRO-SECRET-999');
+assert.equal(getGiveaway('333333333333333333').prize_code, 'NITRO-SECRET-999', 'the code is stored');
+const codedEmbed = JSON.stringify(buildGiveawayEmbed(getGiveaway('333333333333333333')).toJSON());
+assert.ok(!codedEmbed.includes('NITRO-SECRET-999'), 'the code never appears in the public embed');
+assert.ok(/redeem code is attached/i.test(codedEmbed), 'the embed says a code is attached');
+markCodeClaimed('333333333333333333', '666666666666666666');
+assert.ok(getGiveaway('333333333333333333').code_claimed_by.includes('666666666666666666'), 'a claim is recorded');
 
 /* ------------------------------------------------------------- dispatch */
 
@@ -131,15 +165,20 @@ const postedEmbeds = [];
 const targetChannel = {
   id: channelId,
   name: 'giveaways',
+  guild: null,
+  isTextBased: () => true,
   permissionsFor: () => ({ has: () => true }),
+  messages: { fetch: async () => ({ edit: async () => {} }) },
   send: async (payload) => { postedEmbeds.push(payload); return { ...posted, react: async () => {} }; },
 };
 const fakeGuild = {
   id: '444444444444444444',
+  name: 'Giveaway Guild',
   channels: { cache: new Map([[channelId, targetChannel]]) },
   roles: { cache: new Map() },
   members: { me: { id: '123123123123123123' } },
 };
+targetChannel.guild = fakeGuild;
 const replied = [];
 const fakeMessage = (content, member) => ({
   guild: fakeGuild,
@@ -160,5 +199,21 @@ assert.equal(started.prize, 'Nitro');
 assert.equal(started.winners, 2);
 assert.equal(postedEmbeds.length, 1, 'one giveaway embed is posted');
 assert.ok(String(replied.at(-1)?.content || '').includes('started'), 'the host gets a confirmation');
+
+/* ------------------------------------------- code delivery on win */
+
+const dms = [];
+fakeGuild.members.fetch = async () => ({ id: '666666666666666666', send: async (payload) => { dms.push(payload); return { id: 'dm' }; } });
+fakeGuild.channels.cache.get(channelId).messages.fetch = async () => ({ edit: async () => {} });
+setPrizeCode(posted.id, 'CODE-777-SECRET');
+getDb().prepare('INSERT INTO giveaway_entries (message_id, guild_id, user_id, entered_at) VALUES (?, ?, ?, ?)')
+  .run(posted.id, fakeGuild.id, '666666666666666666', Math.floor(Date.now() / 1000));
+const fakeClient = { channels: { fetch: async () => targetChannel } };
+const finished = await finishGiveaway(fakeClient, posted.id);
+assert.equal(finished.ok, true, 'the giveaway ends');
+assert.deepEqual(finished.winners, ['666666666666666666'], 'the only entrant wins');
+assert.equal(dms.length, 1, 'the winner is DM’d');
+assert.ok(String(dms[0]?.content || '').includes('CODE-777-SECRET'), 'the DM contains the redeem code');
+assert.ok(!JSON.stringify(postedEmbeds).includes('CODE-777-SECRET'), 'the code is never posted in the channel');
 
 console.log('giveaway checks passed');

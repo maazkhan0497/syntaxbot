@@ -255,7 +255,8 @@ export function helpSecretEmbed() {
     .addFields(
       { name: 'Moderation & message tools', value: secretLines(SECRET_COMMANDS).slice(0, 1024) },
       { name: 'Giveaway · start and finish', value: secretLines(GIVEAWAY_COMMAND_HELP.slice(0, 3)).slice(0, 1024) },
-      { name: 'Giveaway · manage and list', value: secretLines(GIVEAWAY_COMMAND_HELP.slice(3)).slice(0, 1024) },
+      { name: 'Giveaway · manage and list', value: secretLines(GIVEAWAY_COMMAND_HELP.slice(3, 7)).slice(0, 1024) },
+      { name: 'Giveaway · bonus entries & prize codes', value: secretLines(GIVEAWAY_COMMAND_HELP.slice(7)).slice(0, 1024) },
     )
     .setFooter({ text: 'Every secret command · press Back to return to the categories' });
 }

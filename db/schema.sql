@@ -709,7 +709,9 @@ CREATE TABLE IF NOT EXISTS giveaways (
   paused_at        INTEGER,
   required_role_id TEXT,
   required_level   INTEGER NOT NULL DEFAULT 0,
-  winner_ids       TEXT NOT NULL DEFAULT ''
+  winner_ids       TEXT NOT NULL DEFAULT '',
+  prize_code       TEXT,
+  code_claimed_by  TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_giveaways_status ON giveaways (guild_id, status, ends_at);
 
@@ -718,6 +720,7 @@ CREATE TABLE IF NOT EXISTS giveaway_entries (
   guild_id   TEXT NOT NULL,
   user_id    TEXT NOT NULL,
   entered_at INTEGER NOT NULL DEFAULT 0,
+  bonus      INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (message_id, user_id)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_giveaway_entries_user ON giveaway_entries (guild_id, user_id);

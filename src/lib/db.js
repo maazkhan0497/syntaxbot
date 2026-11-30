@@ -130,6 +130,17 @@ export function openDatabase(filename = config.databasePath) {
   // v19: secret giveaway commands keep giveaways and their entries so timers
   // and reactions survive a restart. Both tables come from schema.sql.
   if (version < 19) db.pragma('user_version = 19');
+  // v20: prize codes and per-member bonus entries for giveaways.
+  if (version < 20) {
+    const addColumn = (table, column, sql) => {
+      const columns = db.prepare(`PRAGMA table_info(${table})`).all().map((row) => row.name);
+      if (!columns.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${sql}`);
+    };
+    addColumn('giveaways', 'prize_code', 'prize_code TEXT');
+    addColumn('giveaways', 'code_claimed_by', "code_claimed_by TEXT NOT NULL DEFAULT ''");
+    addColumn('giveaway_entries', 'bonus', 'bonus INTEGER NOT NULL DEFAULT 0');
+    db.pragma('user_version = 20');
+  }
   log.info(`database ready at ${filename}`);
   return db;
 }

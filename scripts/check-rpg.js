@@ -42,7 +42,7 @@ await check('schema includes every RPG table and migration version', () => {
   for (const table of ['rpg_users', 'rpg_cooldowns', 'rpg_inventory', 'rpg_gear', 'rpg_collectibles', 'rpg_market', 'rpg_roll_stock', 'rpg_rolls', 'rpg_drops', 'rpg_transactions', 'rpg_trades']) {
     assert.ok(names.has(table), `${table} missing`);
   }
-  assert.equal(db.getDb().pragma('user_version', { simple: true }), 19);
+  assert.equal(db.getDb().pragma('user_version', { simple: true }), 20);
   assert.ok(names.has('rpg_card_roles'), 'rpg_card_roles missing');
 });
 
