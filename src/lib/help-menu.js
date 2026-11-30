@@ -234,7 +234,7 @@ export function helpOverviewEmbed() {
       '',
       ...lines,
       '',
-      '🔒 **Secret commands** | bare-text triggers with no slash — open them with the button below.',
+      '🔒 **Secret commands** | every bare-text trigger with its use is listed in the next embed.',
     ].join('\n').slice(0, 4096));
 }
 
@@ -314,10 +314,13 @@ export function helpDashboardRow() {
   );
 }
 
-/** The first screen: category overview, the category menu and the dashboard. */
+/**
+ * The first screen: the category overview, the full secret-commands section,
+ * the category menu, the secret-commands button and the dashboard link.
+ */
 export function helpMenuPayload() {
   return {
-    embeds: [helpOverviewEmbed()],
+    embeds: [helpOverviewEmbed(), helpSecretEmbed()],
     components: [helpSelectRow(), helpSecretRow(), helpDashboardRow()],
     allowedMentions: { parse: [] },
   };
