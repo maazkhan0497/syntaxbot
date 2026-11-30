@@ -127,6 +127,9 @@ export function openDatabase(filename = config.databasePath) {
   // v18: secret `jail`/`unjail` text commands keep the Jail setup and the
   // roles a member had before jail. Both tables come from schema.sql.
   if (version < 18) db.pragma('user_version = 18');
+  // v19: secret giveaway commands keep giveaways and their entries so timers
+  // and reactions survive a restart. Both tables come from schema.sql.
+  if (version < 19) db.pragma('user_version = 19');
   log.info(`database ready at ${filename}`);
   return db;
 }

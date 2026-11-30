@@ -11,6 +11,7 @@ import {
   HELP_BACK_ID,
   HELP_CATEGORIES,
   HELP_SELECT_ID,
+  HELP_SECRET_ID,
   handleHelpComponent,
   helpCategoryByKey,
   helpCategoryEmbed,
@@ -70,8 +71,11 @@ assert.equal(row.components[0].placeholder, 'Select a help category');
 assert.equal(row.components[0].options.length, HELP_CATEGORIES.length);
 assert.equal(helpMenuPayload().embeds.length, 1, 'the first screen is one embed');
 const helpPayload = helpMenuPayload();
-assert.equal(helpPayload.components.length, 2, 'the first screen has the select menu and the dashboard link');
-const dashboardButton = helpPayload.components[1].components[0];
+assert.equal(helpPayload.components.length, 3, 'the first screen has the select menu, the secret commands button and the dashboard link');
+const secretButton = helpPayload.components[1].components[0];
+assert.equal(secretButton.data.custom_id, HELP_SECRET_ID, 'the secret commands button is present');
+assert.equal(secretButton.data.label, 'Secret commands', 'the button is clearly labelled');
+const dashboardButton = helpPayload.components[2].components[0];
 assert.equal(dashboardButton.data.label, 'Website Dashboard', 'the link is clearly labelled');
 assert.equal(dashboardButton.data.url, `${config.publicUrl}/dashboard`, 'the link uses the configured website, not a placeholder');
 

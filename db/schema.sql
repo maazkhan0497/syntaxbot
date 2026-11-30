@@ -690,3 +690,34 @@ CREATE TABLE IF NOT EXISTS jail_records (
   jailed_at   INTEGER NOT NULL,
   PRIMARY KEY (guild_id, user_id)
 ) WITHOUT ROWID;
+
+-- Secret `gstart`/`gend`/`greroll` giveaway commands. The message id is the
+-- primary key so reaction entries and timers find the giveaway again after a
+-- restart. Status is active, ended or deleted.
+CREATE TABLE IF NOT EXISTS giveaways (
+  message_id       TEXT PRIMARY KEY,
+  guild_id         TEXT NOT NULL,
+  channel_id       TEXT NOT NULL,
+  host_id          TEXT NOT NULL,
+  prize            TEXT NOT NULL,
+  winners          INTEGER NOT NULL DEFAULT 1,
+  ends_at          INTEGER NOT NULL,
+  created_at       INTEGER NOT NULL DEFAULT 0,
+  ended_at         INTEGER,
+  status           TEXT NOT NULL DEFAULT 'active',
+  paused           INTEGER NOT NULL DEFAULT 0,
+  paused_at        INTEGER,
+  required_role_id TEXT,
+  required_level   INTEGER NOT NULL DEFAULT 0,
+  winner_ids       TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_giveaways_status ON giveaways (guild_id, status, ends_at);
+
+CREATE TABLE IF NOT EXISTS giveaway_entries (
+  message_id TEXT NOT NULL,
+  guild_id   TEXT NOT NULL,
+  user_id    TEXT NOT NULL,
+  entered_at INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (message_id, user_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_giveaway_entries_user ON giveaway_entries (guild_id, user_id);

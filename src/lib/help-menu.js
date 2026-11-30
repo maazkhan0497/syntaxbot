@@ -9,10 +9,23 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, StringSelectMenuBuilder } from 'discord.js';
 import { registeredCommandName } from './command-names.js';
 import { config } from './config.js';
+import { GIVEAWAY_COMMAND_HELP } from './giveaway.js';
 
 export const HELP_SELECT_ID = 'help:category';
 export const HELP_BACK_ID = 'help:back';
+export const HELP_SECRET_ID = 'help:secret';
 const MAX_OPTIONS = 25;
+
+/**
+ * Bare-text commands: typed as normal messages, no slash and no command slot.
+ * They are documented here so the help menu can show every one of them.
+ */
+export const SECRET_COMMANDS = [
+  ['g.m [@member]', 'How many messages you or another member sent today, this week, this month and in total.'],
+  ['snipe [count]', 'The most recently deleted messages in this channel (up to 5, last ten minutes).'],
+  ['jail @member [reason]', 'Strip a member’s roles and lock them to #jail until they are unjailed.'],
+  ['unjail @member', 'Give a jailed member their saved roles back and remove the Jail role.'],
+];
 
 /**
  * `entries` are [command, description] pairs. Command names are shown with any
@@ -216,7 +229,35 @@ export function helpOverviewEmbed() {
   return new EmbedBuilder()
     .setColor(config.colors.brand)
     .setAuthor({ name: 'PATHS Help Menu' })
-    .setDescription(['**ℹ️ Learn more** about what **PATHS** has to offer.', '', ...lines].join('\n').slice(0, 4096));
+    .setDescription([
+      '**ℹ️ Learn more** about what **PATHS** has to offer.',
+      '',
+      ...lines,
+      '',
+      '🔒 **Secret commands** | bare-text triggers with no slash — open them with the button below.',
+    ].join('\n').slice(0, 4096));
+}
+
+function secretLines(entries) {
+  return entries.map(([usage, description]) => `\`${usage}\` — ${description}`).join('\n');
+}
+
+/** Every bare-text command, with its usage, on one embed. */
+export function helpSecretEmbed() {
+  return new EmbedBuilder()
+    .setColor(config.colors.muted)
+    .setAuthor({ name: 'PATHS Help Menu · Secret commands' })
+    .setDescription([
+      '🔒 **Secret commands**',
+      'Type these as normal messages — no slash, no prefix and no menu entry.',
+      'Giveaway commands need Manage Server, Manage Messages, or a role with “Giveaway” and Host/Manager/Admin in its name.',
+    ].join('\n'))
+    .addFields(
+      { name: 'Moderation & message tools', value: secretLines(SECRET_COMMANDS).slice(0, 1024) },
+      { name: 'Giveaway · start and finish', value: secretLines(GIVEAWAY_COMMAND_HELP.slice(0, 3)).slice(0, 1024) },
+      { name: 'Giveaway · manage and list', value: secretLines(GIVEAWAY_COMMAND_HELP.slice(3)).slice(0, 1024) },
+    )
+    .setFooter({ text: 'Every secret command · press Back to return to the categories' });
 }
 
 export function helpCategoryEmbed(key) {
@@ -252,6 +293,16 @@ export function helpBackRow() {
   );
 }
 
+export function helpSecretRow() {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(HELP_SECRET_ID)
+      .setLabel('Secret commands')
+      .setStyle(ButtonStyle.Secondary)
+      .setEmoji('🔒'),
+  );
+}
+
 /** A real link to the configured dashboard, not a placeholder. */
 export function helpDashboardRow() {
   return new ActionRowBuilder().addComponents(
@@ -265,7 +316,11 @@ export function helpDashboardRow() {
 
 /** The first screen: category overview, the category menu and the dashboard. */
 export function helpMenuPayload() {
-  return { embeds: [helpOverviewEmbed()], components: [helpSelectRow(), helpDashboardRow()], allowedMentions: { parse: [] } };
+  return {
+    embeds: [helpOverviewEmbed()],
+    components: [helpSelectRow(), helpSecretRow(), helpDashboardRow()],
+    allowedMentions: { parse: [] },
+  };
 }
 
 /**
@@ -280,6 +335,10 @@ export async function handleHelpComponent(interaction) {
       return true;
     }
     await interaction.update({ embeds: [embed], components: [helpBackRow()] }).catch(() => {});
+    return true;
+  }
+  if (interaction.isButton() && interaction.customId === HELP_SECRET_ID) {
+    await interaction.update({ embeds: [helpSecretEmbed()], components: [helpBackRow()] }).catch(() => {});
     return true;
   }
   if (interaction.isButton() && interaction.customId === HELP_BACK_ID) {

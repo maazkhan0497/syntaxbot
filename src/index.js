@@ -61,6 +61,9 @@ import { langOf, respond } from './commands/util.js';
 import { clearAfkOnMessage, replyToAfkMentions } from './lib/afk.js';
 import { handleSnipeMessage, recordDeletedMessage, recordDeletedMessages } from './lib/snipe.js';
 import { handleJailMessage } from './lib/jail.js';
+import {
+  handleGiveawayMessage, handleGiveawayReaction, handleGiveawayReactionRemove, startGiveawayScheduler,
+} from './lib/giveaway.js';
 
 const log = logger.child('bot');
 const startedAt = Date.now();
@@ -128,8 +131,9 @@ async function main() {
       GatewayIntentBits.GuildMembers,
       GatewayIntentBits.GuildInvites,
       GatewayIntentBits.GuildVoiceStates,
+      GatewayIntentBits.GuildMessageReactions,
     ],
-    partials: [Partials.Channel, Partials.Message],
+    partials: [Partials.Channel, Partials.Message, Partials.Reaction],
   });
 
   client.once(Events.ClientReady, async (ready) => {
@@ -169,6 +173,7 @@ async function main() {
     startLeaderboardScheduler(ready);
     startStaffStrikeScheduler(ready);
     startRpgScheduler();
+    startGiveawayScheduler(ready);
     log.info(`help desk ready: ${commandPayload.length} commands, ping the bot for it`);
     await registerCommands(ready);
 
@@ -242,6 +247,16 @@ async function main() {
       log.warn('could not cache a deleted message', error.message);
     }
   });
+  // Giveaway entry is the 🎉 reaction; removing it takes the entry back.
+  client.on(Events.MessageReactionAdd, (reaction, user) => {
+    handleGiveawayReaction(reaction, user)
+      .catch((error) => log.warn('giveaway entry failed', error.message));
+  });
+  client.on(Events.MessageReactionRemove, (reaction, user) => {
+    handleGiveawayReactionRemove(reaction, user)
+      .catch((error) => log.warn('giveaway entry removal failed', error.message));
+  });
+
   client.on(Events.MessageBulkDelete, (messages) => {
     try {
       recordDeletedMessages(messages);
@@ -262,6 +277,7 @@ async function main() {
       recordMessageCount(message.guild.id, message.author.id, message.createdTimestamp);
       if (await handleSnipeMessage(message)) return;
       if (await handleJailMessage(message)) return;
+      if (await handleGiveawayMessage(message)) return;
       if (/^g\.m(?:\s|$)/i.test(message.content.trim())) {
         if (!(await enforceMessageCommandChannel(message))) return;
         const target = message.mentions.users.first() || message.author;
