@@ -503,6 +503,7 @@ CREATE INDEX IF NOT EXISTS idx_auto_reactions_guild ON auto_reactions (guild_id,
 CREATE TABLE IF NOT EXISTS verify_settings (
   guild_id     TEXT PRIMARY KEY,
   role_id      TEXT,
+  unverified_role_id TEXT,
   channel_id   TEXT,
   message_id   TEXT,
   title        TEXT,

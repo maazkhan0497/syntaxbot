@@ -18,8 +18,6 @@ import { handleLegacyCommand } from './commands/legacy.js';
 import { matchPrefix } from './lib/prefix.js';
 import { helpPayload, handleAotrComponent } from './lib/aotr-help.js';
 import { handleHelpComponent } from './lib/help-menu.js';
-import { handleValueComponent } from './lib/aotr-values-ui.js';
-import { handleBuildComponent } from './lib/builds-ui.js';
 import { handleServerInfoComponent } from './lib/server-info.js';
 import { isPathsMessage, claimPathsCooldown, pathsGreeting } from './lib/paths-help.js';
 import {
@@ -44,7 +42,7 @@ import {
 import { requiresBotOwner, isBotOwner } from './lib/owners.js';
 import { cleanupBoosterRole } from './commands/booster.js';
 import { renderWelcomeEmbed } from './commands/welcome.js';
-import { getVerifySettings } from './lib/verify.js';
+import { assignUnverifiedOnJoin, handleVerificationButton } from './lib/verification.js';
 import { sendBoostAnnouncement } from './lib/boost-message.js';
 import { noteVoiceState } from './lib/voice.js';
 import { applyUwuRewrite } from './lib/uwu-lock.js';
@@ -147,7 +145,7 @@ async function main() {
     startScheduler(ready);
     startLeaderboardScheduler(ready);
     startRpgScheduler();
-    log.info(`AOTR help desk ready: ${commandPayload.length} commands, ping the bot or use /aotr`);
+    log.info(`help desk ready: ${commandPayload.length} commands, ping the bot for it`);
     await registerCommands(ready);
 
     if (config.dashboard.enabled) {
@@ -356,39 +354,9 @@ async function main() {
   });
 
   client.on(Events.InteractionCreate, async (interaction) => {
-    if (interaction.isButton() && interaction.customId.startsWith('verify:')) {
-      const [, guildId, legacyRoleId] = interaction.customId.split(':');
-      if (!interaction.inGuild() || interaction.guildId !== guildId || interaction.message.author.id !== interaction.client.user.id) {
-        await interaction.reply({ content: 'This verification button is invalid for this server.', ephemeral: true }).catch(() => {});
-        return;
-      }
-      // The role lives in the guild settings, so changing it in /verify also
-      // updates messages that were posted before the change. Role ids kept in
-      // old button ids are still honoured as a fallback.
-      const roleId = getVerifySettings(guildId).role_id || legacyRoleId;
-      try {
-        const role = await interaction.guild.roles.fetch(roleId);
-        const member = await interaction.guild.members.fetch(interaction.user.id);
-        const me = interaction.guild.members.me;
-        if (!role || role.id === interaction.guildId || role.managed || !me?.permissions.has(PermissionsBitField.Flags.ManageRoles) || me.roles.highest.comparePositionTo(role) <= 0) {
-          await interaction.reply({ content: 'The verification role is no longer assignable. Please contact a server moderator.', ephemeral: true });
-          return;
-        }
-        if (member.roles.cache.has(role.id)) {
-          await interaction.reply({ content: 'You are already verified in this server.', ephemeral: true });
-          return;
-        }
-        await member.roles.add(role, 'Member completed the server verification button');
-        await interaction.reply({ content: `You are verified in this server and received **${role.name}**.`, ephemeral: true });
-      } catch (error) {
-        log.error('verification role assignment failed', error);
-        await interaction.reply({ content: 'Verification could not be completed. Please contact a server moderator.', ephemeral: true }).catch(() => {});
-      }
-      return;
-    }
+    if (await handleVerificationButton(interaction)) return;
     if (await handleHelpComponent(interaction)) return;
     if (interaction.isStringSelectMenu() && (await handleAotrComponent(interaction))) return;
-    if (await handleBuildComponent(interaction)) return;
     if (await handleServerInfoComponent(interaction)) return;
     if (await handleRpgComponent(interaction)) return;
     if (await handleMarketComponent(interaction)) return;
@@ -396,7 +364,6 @@ async function main() {
     if (await handleSetupStaffRolesComponent(interaction)) return;
     if (await handleSetupChannelsComponent(interaction)) return;
     if (await handleSetupPermissionsComponent(interaction)) return;
-    if (await handleValueComponent(interaction)) return;
     if (!interaction.isChatInputCommand()) return;
     // `/help` is public: it works in DMs and in any server, even when the bot is
     // running in private mode, so people can always look up how to use it.
@@ -465,6 +432,10 @@ async function main() {
 
   client.on(Events.GuildMemberAdd, async (member) => {
     if (member.user.bot || !isGuildAllowed(member.guild.id)) return;
+    // The permission gate already hides the server, but the Unverified role is
+    // what makes the state visible to moderators and lets us clean it up after
+    // verification. A failure here is logged and the member can still verify.
+    await assignUnverifiedOnJoin(member).catch((error) => log.error('could not assign the Unverified role', error.message));
     try {
       const settings = getWelcomeSettings(member.guild.id);
       if (settings) {

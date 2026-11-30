@@ -13,8 +13,8 @@ import { getDb } from './db.js';
 export const VERIFY_DEFAULTS = {
   title: 'Verification',
   description:
-    'This server uses a verification system. In order to unlock all the features of this server, you’ll need to verify your Discord account.\n\nClick the button below to begin.',
-  button_label: 'Update my roles',
+    'Welcome to the server! Verify yourself below to gain access to all the channels.\n\nClick the button below to get verified and unlock the server.',
+  button_label: 'Verify',
   color: '#5865f2',
 };
 
@@ -34,7 +34,7 @@ export function getVerifySettings(guildId) {
   };
 }
 
-const EDITABLE = new Set(['role_id', 'channel_id', 'message_id', 'title', 'description', 'button_label', 'color']);
+const EDITABLE = new Set(['role_id', 'unverified_role_id', 'channel_id', 'message_id', 'title', 'description', 'button_label', 'color']);
 
 export function updateVerifySettings(guildId, patch) {
   const entries = Object.entries(patch).filter(([key]) => EDITABLE.has(key));
@@ -68,6 +68,7 @@ export function verifyPayload(guildId, settings) {
         new ButtonBuilder()
           .setCustomId(`verify:${guildId}`)
           .setLabel(String(settings.button_label || VERIFY_DEFAULTS.button_label).slice(0, 80))
+          .setEmoji('✅')
           .setStyle(ButtonStyle.Primary),
       ),
     ],

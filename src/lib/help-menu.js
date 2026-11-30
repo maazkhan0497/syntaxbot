@@ -21,17 +21,6 @@ const MAX_OPTIONS = 25;
  */
 export const HELP_CATEGORIES = [
   {
-    key: 'aotr',
-    emoji: '⚔️',
-    label: 'AOTR & values',
-    description: 'Prices, builds, and Attack on Titan: Revolution guides',
-    entries: [
-      ['aotr', 'value <item>, trade <offer> <want>, top, search and guides'],
-      ['values', 'browse the full PDF value database by family, perk and item'],
-      ['builds', 'verified builds by family, weapon and purpose'],
-    ],
-  },
-  {
     key: 'economy',
     emoji: '💰',
     label: 'Economy & earning',
@@ -143,7 +132,7 @@ export const HELP_CATEGORIES = [
       ['wizard', 'guided setup: channels, automation and content types'],
       ['language', 'change the language of bot responses'],
       ['embed', 'post a custom embed'],
-      ['verify', 'post or edit the verification button'],
+      ['verify', 'verification gate: message, roles and channel locks'],
       ['welcome', 'welcome embed for new members'],
       ['serverinfo', 'server information panel with rules and guidelines'],
       ['information', 'statistics about what I learned here'],

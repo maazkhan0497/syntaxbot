@@ -17,13 +17,11 @@
     "smoke": "node scripts/smoke-test.js",
     "check": "node scripts/check-syntax.js",
     "check:aotr": "node scripts/check-aotr.js",
-    "check:values": "node scripts/check-values.js",
     "check:upgrade": "node scripts/check-owner-upgrade.js",
     "check:dashboard": "node scripts/check-dashboard.js",
     "check:info": "node scripts/check-serverinfo.js",
     "check:commands": "node scripts/check-commands.js",
     "check:rpg": "node scripts/check-rpg.js",
-    "check:builds": "node scripts/check-builds.js",
     "check:shop": "node scripts/check-shop-ui.js",
     "check:uwu": "node scripts/check-uwu.js",
     "check:help": "node scripts/check-help.js",
@@ -32,10 +30,11 @@
     "check:earning": "node scripts/check-earning.js",
     "check:staffroles": "node scripts/check-setupstaffroles.js",
     "check:templates": "node scripts/check-templates.js",
-    "check:dashboard": "node scripts/check-dashboard.js",
     "check:rank-cards": "node scripts/check-rank-cards.js",
     "generate:xp-icons": "node scripts/generate-xp-icons.js",
-    "validate:xp-icons": "node scripts/validate-xp-icons.js"
+    "validate:xp-icons": "node scripts/validate-xp-icons.js",
+    "check:verification": "node scripts/check-verification.js",
+    "check:verify": "node scripts/check-verify.js"
   },
   "dependencies": {
     "@napi-rs/canvas": "^0.1.80",

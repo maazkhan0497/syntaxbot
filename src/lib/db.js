@@ -80,6 +80,17 @@ export function openDatabase(filename = config.databasePath) {
     }
     db.pragma('user_version = 11');
   }
+  // v12: the restricted role held by new members until they verify.
+  if (version < 12) {
+    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='verify_settings'").all();
+    if (tables.length) {
+      const columns = db.prepare('PRAGMA table_info(verify_settings)').all().map((column) => column.name);
+      if (!columns.includes('unverified_role_id')) {
+        db.exec('ALTER TABLE verify_settings ADD COLUMN unverified_role_id TEXT');
+      }
+    }
+    db.pragma('user_version = 12');
+  }
   log.info(`database ready at ${filename}`);
   return db;
 }
