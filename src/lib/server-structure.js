@@ -113,7 +113,7 @@ export const MEMBER_RUSH_CATEGORY_SPECS = [
     name: '「 IMPORTANT 」',
     channels: [
       { name: '🚫 do-not-type', type: ChannelType.GuildText },
-      { name: '📢 announcement', type: ChannelType.GuildText },
+      { name: '📢 announcement', type: ChannelType.GuildAnnouncement },
       { name: '🚀 boosters', type: ChannelType.GuildText },
       { name: '🎉 giveaways', type: ChannelType.GuildText },
       { name: '📝 applications', type: ChannelType.GuildText },
@@ -183,7 +183,7 @@ export const MEMBER_RUSH_CATEGORY_SPECS = [
   {
     name: '「 STAFF INFORMATION 」',
     channels: [
-      { name: '📣 staff-annc', type: ChannelType.GuildText },
+      { name: '📣 staff-annc', type: ChannelType.GuildAnnouncement },
       { name: '⚜️ staff-rules', type: ChannelType.GuildText },
       { name: '📋 staff-tasks', type: ChannelType.GuildText },
       { name: '💸 staff-salary', type: ChannelType.GuildText },
