@@ -77,9 +77,10 @@ const pingGuild = (roles) => ({ id: 'g1', members: { me: { roles: { cache: new S
 
 /* ----------------------------------------------------------------- prefixes */
 
-check('legacy prefixes accept ., P and p alongside the configured prefix', () => {
-  assert.deepEqual(legacyPrefixes('!'), ['!', '.', 'P', 'p']);
+check('legacy prefixes accept the comma, ., P and p alongside the configured prefix', () => {
+  assert.deepEqual(legacyPrefixes('!'), ['!', ',', '.', 'P', 'p']);
   assert.equal(matchPrefix('!help', '!'), '!');
+  assert.equal(matchPrefix(',help', '!'), ',');
   assert.equal(matchPrefix('.help', '!'), '.');
   assert.equal(matchPrefix('Phelp', '!'), 'P');
   assert.equal(matchPrefix('phelp', '!'), 'p');
@@ -634,7 +635,7 @@ check('plain-text command questions resolve to the real command', () => {
   assert.equal(pick('explain the-worst'), 'the-worst');
   assert.equal(pick('how does ticket work'), 'ticket');
   assert.equal(pick('how do i use vouchconfig'), 'vouchconfig');
-  assert.equal(pick('how do i use xp view'), 'xp view');
+  assert.equal(pick('how do i use xp config'), 'xp config');
   assert.equal(pick('can i use give to send shards'), 'give');
   // A pinged member can just name the command.
   assert.equal(pick('leaderboard', { pinged: true }), 'leaderboard');
@@ -669,7 +670,7 @@ check('every command explains its purpose and usage inside embed limits', () => 
     assert.ok(commandUsage(entry).startsWith(`/${name}`), `${name} usage is wrong`);
   }
   // Subcommands are addressable too, with their own syntax.
-  assert.ok(commandUsage(index.find((entry) => entry.path.join(' ') === 'xp view')).startsWith('/xp view'));
+  assert.ok(commandUsage(index.find((entry) => entry.path.join(' ') === 'xp config')).startsWith('/xp config'));
   assert.equal(commandUsage(index.find((entry) => entry.path.join(' ') === 'rank')), '/rank [user] [card]');
 });
 

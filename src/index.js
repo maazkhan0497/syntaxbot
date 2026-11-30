@@ -1,7 +1,7 @@
 /**
  * SyntaxBot entrypoint: Discord client + optional web dashboard.
  */
-import { Client, Events, GatewayIntentBits, Partials, ActivityType, PermissionsBitField } from 'discord.js';
+import { Client, Events, GatewayIntentBits, Partials, ActivityType } from 'discord.js';
 import { config, assertConfig, dashboardConfigIssues, isPrivateMode } from './lib/config.js';
 import { logger } from './lib/logger.js';
 import { openDatabase, closeDatabase } from './lib/db.js';
@@ -47,10 +47,13 @@ import { sendBoostAnnouncement } from './lib/boost-message.js';
 import { noteVoiceState } from './lib/voice.js';
 import { applyUwuRewrite } from './lib/uwu-lock.js';
 import { identifyInviteJoin, noteInviteCreated, noteInviteDeleted, refreshInviteSnapshot } from './lib/invites.js';
+import { recordVerifiedInvite, startStaffStrikeScheduler } from './lib/staff-quota.js';
 import { applyCommandRenames, canonicalCommandName } from './lib/command-names.js';
 import { applyCommandOverrides, isCommandEnabled } from './lib/command-overrides.js';
 import { allowedGuildIds, isGuildAllowed } from './lib/guild-access.js';
-import { awardMessageXP, getXPSettings, rewardsBetweenLevels } from './lib/xp.js';
+import { awardMessageXP } from './lib/xp.js';
+import { ensureInitialLevelRewards } from './lib/level-roles.js';
+import { announceLevelUp } from './lib/level-up.js';
 import { langOf, respond } from './commands/util.js';
 
 const log = logger.child('bot');
@@ -138,12 +141,21 @@ async function main() {
         continue;
       }
       await refreshInviteSnapshot(guild);
+      // Resolve the ten initial level roles once; later edits live in the DB.
+      try {
+        const seeded = ensureInitialLevelRewards(guild);
+        if (seeded.seeded?.length) log.info(`seeded ${seeded.seeded.length} level reward(s) in ${guild.name}`);
+        if (seeded.missing?.length) log.warn(`level roles not found in ${guild.name}: ${seeded.missing.join(', ')}`);
+      } catch (error) {
+        log.warn(`level reward setup failed in ${guild.name}`, error.message);
+      }
       // The roles `/shop roles` advertises should exist in the server, not only
       // after the first member buys one.
       syncGuildCardRoles(guild).catch((error) => log.warn(`shop role sync failed in ${guild.name}`, error.message));
     }
     startScheduler(ready);
     startLeaderboardScheduler(ready);
+    startStaffStrikeScheduler(ready);
     startRpgScheduler();
     log.info(`help desk ready: ${commandPayload.length} commands, ping the bot for it`);
     await registerCommands(ready);
@@ -325,26 +337,20 @@ async function main() {
 
       const xpAward = awardMessageXP({ guildId: message.guild.id, userId: message.author.id, content: message.content, now: message.createdTimestamp });
       if (xpAward.awarded && xpAward.leveledUp) {
-        const xpSettings = getXPSettings(message.guild.id);
-        if (xpSettings.level_channel_id) {
-          const levelChannel = await message.guild.channels.fetch(xpSettings.level_channel_id).catch(() => null);
-          if (levelChannel?.isTextBased?.()) {
-            await levelChannel.send({
-              content: `🎉 ${message.author} reached **level ${xpAward.level}**!`,
-              allowedMentions: { parse: [] },
-            }).catch((error) => log.warn(`could not post the level-up message in ${message.guild.name}`, error.message));
-          }
-        }
         const member = message.member || await message.guild.members.fetch(message.author.id).catch(() => null);
-        if (member) {
-          for (const reward of rewardsBetweenLevels(message.guild.id, xpAward.previousLevel, xpAward.level)) {
-            const role = await message.guild.roles.fetch(reward.role_id).catch(() => null);
-            const me = message.guild.members.me;
-            if (role && !role.managed && me?.permissions.has(PermissionsBitField.Flags.ManageRoles) && me.roles.highest.comparePositionTo(role) > 0) {
-              await member.roles.add(role, `Reached XP level ${reward.level}`).catch((error) => log.warn(`could not grant level ${reward.level} role`, error.message));
-            }
-          }
-        }
+        // Configured channel first, then the channel where the level-up
+        // happened. A level-up is never silent: failures are logged in the helper.
+        await announceLevelUp({
+          guild: message.guild,
+          member,
+          user: message.author,
+          previousLevel: xpAward.previousLevel,
+          level: xpAward.level,
+          totalXP: xpAward.totalXP,
+          fallbackChannel: message.channel,
+          now: message.createdTimestamp,
+          logger: log,
+        });
       }
       const learned = await learnMessage(message);
       if (learned) noteMessage(message.guild.id, message.channel.id);
@@ -422,6 +428,12 @@ async function main() {
       log.warn(`guild ${guild.name} (${guild.id}) is not approved yet — run /botjoin server_id:${guild.id} to serve it`);
       return;
     }
+    try {
+      const seeded = ensureInitialLevelRewards(guild);
+      if (seeded.seeded?.length) log.info(`seeded ${seeded.seeded.length} level reward(s) in ${guild.name}`);
+    } catch (error) {
+      log.warn(`level reward setup failed in ${guild.name}`, error.message);
+    }
     if (AUTO_DEPLOY_ENABLED) {
       await guild.commands
         .set(commandPayload)
@@ -436,13 +448,16 @@ async function main() {
     // what makes the state visible to moderators and lets us clean it up after
     // verification. A failure here is logged and the member can still verify.
     await assignUnverifiedOnJoin(member).catch((error) => log.error('could not assign the Unverified role', error.message));
+    // Identify the invite exactly once per join: the welcome message and the
+    // weekly staff invite quota both read this one delta.
+    const joined = await identifyInviteJoin(member.guild).catch(() => null);
+    recordVerifiedInvite(joined, member);
     try {
       const settings = getWelcomeSettings(member.guild.id);
       if (settings) {
         const channel = await member.guild.channels.fetch(settings.channel_id).catch(() => null);
         if (channel?.isTextBased()) {
           const now = Date.now();
-          const joined = await identifyInviteJoin(member.guild);
           await channel.send({
             embeds: [renderWelcomeEmbed(member, settings, now, joined?.user || null, joined?.invites ?? null, joined?.vanityUrl || null)],
             allowedMentions: { users: [member.id], parse: [] },

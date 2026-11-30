@@ -60,11 +60,8 @@ export async function execute(interaction) {
       return;
     }
 
+    // Viewing a ticket count is public, just like /staffquota.
     const user = interaction.options.getUser('user') || interaction.user;
-    if (user.id !== interaction.user.id && !canManageGuild(interaction)) {
-      await respond(interaction, { content: 'You need Manage Server to check another member’s tickets.', ephemeral: true });
-      return;
-    }
     const member = await guild.members.fetch(user.id).catch(() => null);
     if (!member) {
       await respond(interaction, { content: 'That member is not in this server.', ephemeral: true });
@@ -85,7 +82,6 @@ export async function execute(interaction) {
         color: target && total < target ? config.colors.warn : config.colors.success,
         footer: `${range.startDay} → ${range.endDay} · logged with /ticket add`,
       })],
-      ephemeral: true,
       allowedMentions: { parse: [] },
     });
   });

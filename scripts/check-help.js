@@ -6,6 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import { commands } from '../src/commands/index.js';
+import { config } from '../src/lib/config.js';
 import {
   HELP_BACK_ID,
   HELP_CATEGORIES,
@@ -68,7 +69,11 @@ assert.equal(row.components[0].custom_id, HELP_SELECT_ID);
 assert.equal(row.components[0].placeholder, 'Select a help category');
 assert.equal(row.components[0].options.length, HELP_CATEGORIES.length);
 assert.equal(helpMenuPayload().embeds.length, 1, 'the first screen is one embed');
-assert.equal(helpMenuPayload().components.length, 1, 'the first screen has the select menu');
+const helpPayload = helpMenuPayload();
+assert.equal(helpPayload.components.length, 2, 'the first screen has the select menu and the dashboard link');
+const dashboardButton = helpPayload.components[1].components[0];
+assert.equal(dashboardButton.data.label, 'Website Dashboard', 'the link is clearly labelled');
+assert.equal(dashboardButton.data.url, `${config.publicUrl}/dashboard`, 'the link uses the configured website, not a placeholder');
 
 /* ----------------------------------------------------------- components */
 

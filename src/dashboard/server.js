@@ -91,6 +91,7 @@ import {
   refreshLoginReadiness,
 } from './auth.js';
 import {
+  DASHBOARD_CSS,
   adminPage,
   automationPage,
   channelsPage,
@@ -181,8 +182,8 @@ const STATE_KEY = 'oauthState';
 // These read counts over the message and markov tables. They are only shown as
 // headline numbers, so a short cache removes the repeated table scans without
 // anyone noticing the delay.
-const cachedGlobalStats = memoizeTtl(() => globalStats(), 30_000);
-const cachedCorpusStats = memoizeTtl((guildId) => corpusStats(guildId), 30_000);
+const cachedGlobalStats = memoizeTtl(() => globalStats(), 120_000);
+const cachedCorpusStats = memoizeTtl((guildId) => corpusStats(guildId), 120_000);
 
 function flash(req, type, message) {
   req.session[FLASH_KEY] = { type, message };
@@ -345,6 +346,16 @@ export function createApp(client) {
     next();
   });
 
+  // Installed before the session store so static CSS does not touch SQLite.
+  // The CSRF form wrapper below still runs first when a page is sent, so HTML
+  // is injected and then compressed.
+  app.use(compressionMiddleware());
+
+  app.get('/app.css', (req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.type('text/css').send(DASHBOARD_CSS);
+  });
+
   app.use(express.urlencoded({ extended: false, limit: '64kb' }));
   app.use(
     session({
@@ -377,10 +388,6 @@ export function createApp(client) {
     }
     next();
   });
-
-  // Compress last on the way out: installed before the form wrapper below so
-  // the CSRF token is injected into the HTML first, then gzipped.
-  app.use(compressionMiddleware());
 
   // Inject the per-session CSRF token into every rendered POST form so views
   // never have to thread it through by hand.
@@ -870,7 +877,7 @@ export function createApp(client) {
         ...viewBase(req),
         guild: req.guild,
         settings: getGuildSettings(guildId),
-        stats: corpusStats(guildId),
+        stats: cachedCorpusStats(guildId),
         daily: guildStats(guildId, 14),
         premium,
         botPresent: botGuilds(client).has(guildId),
@@ -1261,7 +1268,7 @@ export function createApp(client) {
       dataPage({
         ...viewBase(req),
         guild: req.guild,
-        stats: corpusStats(guildId),
+        stats: cachedCorpusStats(guildId),
         channels: textChannels(client, guildId),
         learnedChannels: listLearnedChannels(guildId).map((row) => ({
           channel_id: row.channel_id,

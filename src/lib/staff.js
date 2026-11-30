@@ -54,7 +54,10 @@ export function getStaffSettings(guildId) {
 }
 
 export function updateStaffSettings(guildId, patch) {
-  const allowed = new Set(['announcement_channel_id', 'log_channel_id', 'announce_default', 'ping_default', 'message_template']);
+  const allowed = new Set([
+    'announcement_channel_id', 'log_channel_id', 'announce_default', 'ping_default', 'message_template',
+    'strikes_enabled', 'owner_role_id', 'coowner_role_id',
+  ]);
   const entries = Object.entries(patch).filter(([key]) => allowed.has(key));
   if (!entries.length) return getStaffSettings(guildId);
   getStaffSettings(guildId);
@@ -73,16 +76,18 @@ export function listStaffRanks(guildId) {
 
 export function setStaffRank(guildId, {
   roleId, label = '', position = 0, weeklyQuota = 0, monthlyQuota = 0,
-  monthlyTicketQuota = 0, metric = 'messages',
+  monthlyTicketQuota = 0, weeklyInviteQuota = null, metric = 'messages',
 }) {
+  // An omitted invite target keeps the stored value (new ranks default to 2).
   getDb().prepare(`INSERT INTO staff_ranks
-    (guild_id, role_id, label, position, weekly_quota, monthly_quota, monthly_ticket_quota, quota_metric)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    (guild_id, role_id, label, position, weekly_quota, monthly_quota, monthly_ticket_quota, weekly_invite_quota, quota_metric)
+    VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, 2), ?)
     ON CONFLICT(guild_id, role_id) DO UPDATE SET
       label=excluded.label, position=excluded.position,
       weekly_quota=excluded.weekly_quota, monthly_quota=excluded.monthly_quota,
-      monthly_ticket_quota=excluded.monthly_ticket_quota, quota_metric=excluded.quota_metric`)
-    .run(guildId, roleId, label, position, weeklyQuota, monthlyQuota, monthlyTicketQuota, metric);
+      monthly_ticket_quota=excluded.monthly_ticket_quota,
+      weekly_invite_quota=COALESCE(?, weekly_invite_quota), quota_metric=excluded.quota_metric`)
+    .run(guildId, roleId, label, position, weeklyQuota, monthlyQuota, monthlyTicketQuota, weeklyInviteQuota ?? null, metric, weeklyInviteQuota ?? null);
   return listStaffRanks(guildId);
 }
 
@@ -157,7 +162,7 @@ export function roleAssignError(guild, role) {
   if (!role) return 'That rank role no longer exists in this server.';
   if (role.id === guild.id) return 'The @everyone role cannot be used as a staff rank.';
   if (role.managed) return `${role.name} is managed by an integration, so it cannot be assigned by hand.`;
-  if (!me?.permissions.has(PermissionsBitField.Flags.ManageRoles)) return 'I need the Manage Roles permission to promote staff.';
+  if (!me?.permissions.has(PermissionsBitField.Flags.ManageRoles)) return 'I need the Manage Roles permission to change staff roles.';
   if (me.roles.highest.comparePositionTo(role) <= 0) return `My highest role must be above ${role.name} for me to assign it.`;
   return null;
 }
@@ -179,9 +184,10 @@ export function previousRanksFor({ ranks, member, newRank }) {
 /* ------------------------------------------------------------------ Quota */
 
 /** Period bounds for quotas, using the guild's leaderboard reset rules. */
-export function quotaPeriod(guildId, period) {
+export function quotaPeriod(guildId, period, now = Date.now()) {
   const settings = getLeaderboardSettings(guildId);
   const range = leaderboardRange(period, {
+    now,
     timeZone: settings.timezone || 'UTC',
     resetHour: settings.reset_hour,
     weekStart: settings.week_start,
@@ -215,11 +221,11 @@ export function staffActivity(guildId, startDay, endDay) {
 
 /* -------------------------------------------------------------- Promotion */
 
-function recordPromotion({ guildId, userId, promotedBy, previousRoleIds, removedRoleIds, newRoleId, reason, announced, now }) {
+function recordPromotion({ guildId, userId, promotedBy, previousRoleIds, removedRoleIds, newRoleId, reason, announced, now, kind = 'promotion' }) {
   const result = getDb().prepare(`INSERT INTO staff_promotions
-    (guild_id, user_id, promoted_by, previous_role_ids, removed_role_ids, new_role_id, reason, announced, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-    .run(guildId, userId, promotedBy, JSON.stringify(previousRoleIds), JSON.stringify(removedRoleIds), newRoleId, reason || '', announced ? 1 : 0, now);
+    (guild_id, user_id, promoted_by, previous_role_ids, removed_role_ids, new_role_id, reason, announced, kind, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(guildId, userId, promotedBy, JSON.stringify(previousRoleIds), JSON.stringify(removedRoleIds), newRoleId || '', reason || '', announced ? 1 : 0, kind, now);
   return result.lastInsertRowid;
 }
 
@@ -322,4 +328,103 @@ export async function promoteMember({
   }
 
   return { promotionId, announced, warning, removed, errors, description };
+}
+
+/**
+ * Demote a staff member: remove their current rank, optionally put them on a
+ * lower rank, record the audit row and post the demotion announcement.
+ * Mirrors `promoteMember` so both commands behave the same way.
+ */
+export async function demoteMember({
+  guild, member, rankRole, newRank = null, reason = '', demotedBy,
+  announce = true, ping = false, channel = null, settings = null,
+}) {
+  const settingsValue = settings || getStaffSettings(guild.id);
+  const now = Date.now();
+  const errors = [];
+
+  if (!member.roles.cache.has(rankRole.id)) {
+    throw new Error(`${member.displayName} does not currently hold ${rankRole.name}.`);
+  }
+
+  try {
+    await member.roles.remove(rankRole, `Demoted by ${demotedBy?.user?.username || demotedBy?.id || 'staff'}`);
+  } catch (error) {
+    throw new Error(`Could not remove ${rankRole.name} from ${member.displayName}: ${error.message}`);
+  }
+
+  if (newRank) {
+    try {
+      await member.roles.add(newRank, `Demoted to ${newRank.name} by ${demotedBy?.user?.username || demotedBy?.id || 'staff'}`);
+    } catch (error) {
+      errors.push(`Could not give ${newRank.name}: ${error.message}`);
+    }
+  }
+
+  const description = [
+    '🔻 **Staff Demotion**',
+    '',
+    '👥 **Staff Member**',
+    `${member} ( ${member.id} )`,
+    '',
+    '👑 **Demoted By**',
+    demotedBy ? `${demotedBy}` : 'Unknown',
+    '',
+    '⏬ **Previous Rank**',
+    rankRole.name,
+    '',
+    '📉 **New Rank**',
+    newRank ? newRank.name : 'No staff rank',
+    '',
+    '🧑‍💼 **Reason**',
+    reason || 'No reason provided',
+  ].join('\n').slice(0, 4096);
+
+  let target = null;
+  const channelId = channel?.id || settingsValue.announcement_channel_id;
+  if (announce && channelId) target = channel || await guild.channels.fetch(channelId).catch(() => null);
+
+  let announced = false;
+  if (announce && target?.isTextBased?.()) {
+    await target.send({
+      content: ping ? `<@${member.id}>` : undefined,
+      embeds: [new EmbedBuilder()
+        .setColor(0xed4245)
+        .setDescription(description)
+        .setThumbnail(member.displayAvatarURL({ extension: 'png', size: 256 }))
+        .setFooter({ text: `${guild.name} · staff demotion` })
+        .setTimestamp(now)],
+      allowedMentions: ping ? { users: [member.id] } : { parse: [] },
+    }).then(() => { announced = true; })
+      .catch((error) => errors.push(`Announcement could not be posted: ${error.message}`));
+  }
+
+  const warning = announce && !channelId
+    ? 'No announcement channel is set — run `/staff config announcement_channel:#channel`.'
+    : null;
+
+  const demotionId = recordPromotion({
+    guildId: guild.id,
+    userId: member.id,
+    promotedBy: demotedBy?.id || 'unknown',
+    previousRoleIds: [rankRole.id],
+    removedRoleIds: [rankRole.id],
+    newRoleId: newRank?.id || '',
+    reason,
+    announced,
+    now,
+    kind: 'demotion',
+  });
+
+  if (settingsValue.log_channel_id && settingsValue.log_channel_id !== target?.id) {
+    const logChannel = await guild.channels.fetch(settingsValue.log_channel_id).catch(() => null);
+    if (logChannel?.isTextBased?.()) {
+      await logChannel.send({
+        content: `🔻 <@${member.id}>: **${rankRole.name}** → **${newRank?.name || 'no staff rank'}** · by <@${demotedBy?.id || 'unknown'}>${reason ? ` · ${reason}` : ''} · \`#${demotionId}\``,
+        allowedMentions: { parse: [] },
+      }).catch((error) => errors.push(`Log post failed: ${error.message}`));
+    }
+  }
+
+  return { demotionId, announced, warning, errors, description };
 }

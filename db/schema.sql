@@ -240,6 +240,9 @@ CREATE TABLE IF NOT EXISTS staff_settings (
   announce_default        INTEGER NOT NULL DEFAULT 1,
   ping_default            INTEGER NOT NULL DEFAULT 0,
   message_template        TEXT,
+  strikes_enabled         INTEGER NOT NULL DEFAULT 1,
+  owner_role_id           TEXT,
+  coowner_role_id         TEXT,
   updated_at              INTEGER NOT NULL DEFAULT 0
 );
 
@@ -253,6 +256,7 @@ CREATE TABLE IF NOT EXISTS staff_ranks (
   weekly_quota  INTEGER NOT NULL DEFAULT 0,
   monthly_quota INTEGER NOT NULL DEFAULT 0,
   monthly_ticket_quota INTEGER NOT NULL DEFAULT 0, -- support tickets handled per month
+  weekly_invite_quota INTEGER NOT NULL DEFAULT 2,  -- valid invites brought in per week
   quota_metric  TEXT NOT NULL DEFAULT 'messages', -- messages | xp
   PRIMARY KEY (guild_id, role_id)
 ) WITHOUT ROWID;
@@ -280,9 +284,50 @@ CREATE TABLE IF NOT EXISTS staff_promotions (
   new_role_id       TEXT NOT NULL,
   reason            TEXT NOT NULL DEFAULT '',
   announced         INTEGER NOT NULL DEFAULT 0,
+  kind              TEXT NOT NULL DEFAULT 'promotion', -- promotion | demotion
   created_at        INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_staff_promotions_guild_time ON staff_promotions (guild_id, created_at);
+
+-- Verified invite joins, one row per invitee, used by the weekly staff invite
+-- quota. Only joins the bot could attribute to exactly one changed invite are
+-- recorded here; self-invites are never recorded.
+CREATE TABLE IF NOT EXISTS staff_invites (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id    TEXT NOT NULL,
+  inviter_id  TEXT NOT NULL,
+  invitee_id  TEXT NOT NULL,
+  invite_code TEXT,
+  day         TEXT NOT NULL, -- YYYY-MM-DD (UTC)
+  created_at  INTEGER NOT NULL,
+  UNIQUE (guild_id, invitee_id)
+);
+CREATE INDEX IF NOT EXISTS idx_staff_invites_inviter ON staff_invites (guild_id, inviter_id, day);
+
+-- One strike per member per completed quota period. The UNIQUE key is what
+-- makes re-running the strike sweep safe: a period can never strike twice.
+CREATE TABLE IF NOT EXISTS staff_strikes (
+  id                INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id          TEXT NOT NULL,
+  user_id           TEXT NOT NULL,
+  role_id           TEXT,
+  period_kind       TEXT NOT NULL, -- weekly | monthly
+  period_key        TEXT NOT NULL,
+  period_start      TEXT NOT NULL,
+  period_end        TEXT NOT NULL,
+  required_messages INTEGER NOT NULL DEFAULT 0,
+  actual_messages   INTEGER NOT NULL DEFAULT 0,
+  required_tickets  INTEGER NOT NULL DEFAULT 0,
+  actual_tickets    INTEGER NOT NULL DEFAULT 0,
+  required_invites  INTEGER NOT NULL DEFAULT 0,
+  actual_invites    INTEGER NOT NULL DEFAULT 0,
+  reason            TEXT NOT NULL DEFAULT '',
+  strike_number     INTEGER NOT NULL DEFAULT 1,
+  issued_by         TEXT,
+  created_at        INTEGER NOT NULL,
+  UNIQUE (guild_id, user_id, period_kind, period_key)
+);
+CREATE INDEX IF NOT EXISTS idx_staff_strikes_user ON staff_strikes (guild_id, user_id, created_at);
 
 -- Community vouches: one row per submitted vouch, kept for the audit trail
 -- after removal (removed_at set) so deleted vouches stop counting.

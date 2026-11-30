@@ -1,5 +1,25 @@
+import { getDb } from './db.js';
+
 const snapshots = new Map();
 const vanitySnapshots = new Map();
+
+function setTrackingHealth(guildId, healthy) {
+  try {
+    getDb().prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value')
+      .run(`invite_tracking:${guildId}`, healthy ? '1' : '0');
+  } catch {
+    /* tracking health is advisory; never fail a join over it */
+  }
+}
+
+/** False when invite snapshots are currently unavailable (no Manage Server). */
+export function inviteTrackingHealthy(guildId) {
+  try {
+    return getDb().prepare('SELECT value FROM meta WHERE key=?').get(`invite_tracking:${guildId}`)?.value === '1';
+  } catch {
+    return false;
+  }
+}
 
 function inviteMap(invites) {
   return new Map([...invites.values()].map((invite) => [invite.code, {
@@ -33,10 +53,12 @@ export async function refreshInviteSnapshot(guild) {
     snapshots.set(guild.id, inviteMap(invites));
     if (vanity) vanitySnapshots.set(guild.id, vanity);
     else vanitySnapshots.delete(guild.id);
+    setTrackingHealth(guild.id, true);
     return true;
   } catch {
     snapshots.delete(guild.id);
     vanitySnapshots.delete(guild.id);
+    setTrackingHealth(guild.id, false);
     return false;
   }
 }
@@ -55,10 +77,13 @@ function vanityResult(code, invites = null) {
   if (!code) return null;
   return {
     user: null,
+    inviterId: null,
+    code: null,
     invites,
     vanityUrl: `https://discord.gg/${code}`,
     vanityCode: code,
     source: 'vanity',
+    verified: false,
   };
 }
 
@@ -83,6 +108,7 @@ export async function identifyInviteJoin(guild) {
     snapshots.set(guild.id, current);
     if (vanity) vanitySnapshots.set(guild.id, vanity);
     else vanitySnapshots.delete(guild.id);
+    setTrackingHealth(guild.id, true);
 
     const vanityUsed = Boolean(
       vanity &&
@@ -104,7 +130,11 @@ export async function identifyInviteJoin(guild) {
             .filter((entry) => entry.inviterId === inviterId)
             .reduce((total, entry) => total + entry.uses, 0);
           const user = await guild.client.users.fetch(inviterId).catch(() => null);
-          if (user) return { user, invites, vanityUrl: null, source: 'invite' };
+          if (user) {
+            return {
+              user, inviterId, code, invites, vanityUrl: null, source: 'invite', verified: true,
+            };
+          }
         }
         if (vanityUsed) return vanityResult(vanity?.code);
       }
@@ -120,6 +150,7 @@ export async function identifyInviteJoin(guild) {
   } catch {
     snapshots.delete(guild.id);
     vanitySnapshots.delete(guild.id);
+    setTrackingHealth(guild.id, false);
     return guild.vanityURLCode ? vanityResult(guild.vanityURLCode) : null;
   }
 }

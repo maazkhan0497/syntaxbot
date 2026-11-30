@@ -1,11 +1,13 @@
 /**
- * Legacy message prefixes.
+ * Text-command prefixes.
  *
- * Every guild has one configured prefix (`guilds.prefix`, default `!`). The
- * prefixes `.`, `P` and `p` are accepted everywhere as well, so `.help`,
- * `Phelp` and `phelp` work next to `!help` without changing the guild setting.
+ * The comma is the universal prefix: `,rank`, `,daily`, `,staffquota` and every
+ * other registered command always work. A guild's own configured prefix
+ * (`guilds.prefix`, default `!`) and the historical `.`, `P` and `p` prefixes
+ * keep working, so no existing muscle memory breaks.
  */
-export const EXTRA_PREFIXES = ['.', 'P', 'p'];
+export const UNIVERSAL_PREFIX = ',';
+export const EXTRA_PREFIXES = [UNIVERSAL_PREFIX, '.', 'P', 'p'];
 
 export function legacyPrefixes(configured) {
   const values = [configured, ...EXTRA_PREFIXES]

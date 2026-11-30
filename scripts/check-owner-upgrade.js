@@ -65,27 +65,27 @@ check('new owner commands are always owner-only', () => {
 check('a command can be renamed, resolved and reset', () => {
   commandNames.applyCommandRenames();
   registry.refreshCommandPayload();
-  const before = registry.commandPayload.find((entry) => entry.name === 'values');
-  assert.ok(before, 'values command missing before rename');
+  const before = registry.commandPayload.find((entry) => entry.name === 'shop');
+  assert.ok(before, 'shop command missing before rename');
 
-  commandNames.setCommandRename('values', 'prices', registry.canonicalCommandNames);
+  commandNames.setCommandRename('shop', 'bazaar', registry.canonicalCommandNames);
   registry.refreshCommandPayload();
-  assert.equal(registry.commandPayload.some((entry) => entry.name === 'values'), false);
-  assert.ok(registry.commandPayload.some((entry) => entry.name === 'prices'), 'renamed payload missing');
-  assert.equal(commandNames.canonicalCommandName('prices'), 'values');
-  assert.equal(registry.getCommand('prices').data.toJSON().name, 'values');
+  assert.equal(registry.commandPayload.some((entry) => entry.name === 'shop'), false);
+  assert.ok(registry.commandPayload.some((entry) => entry.name === 'bazaar'), 'renamed payload missing');
+  assert.equal(commandNames.canonicalCommandName('bazaar'), 'shop');
+  assert.equal(registry.getCommand('bazaar').data.toJSON().name, 'shop');
 
-  assert.equal(commandNames.clearCommandRename('values'), true);
+  assert.equal(commandNames.clearCommandRename('shop'), true);
   registry.refreshCommandPayload();
-  assert.ok(registry.commandPayload.some((entry) => entry.name === 'values'), 'original name not restored');
+  assert.ok(registry.commandPayload.some((entry) => entry.name === 'shop'), 'original name not restored');
 });
 
 check('rename validation rejects collisions, bad names and unknown commands', () => {
-  assert.throws(() => commandNames.setCommandRename('values', 'bad name', registry.canonicalCommandNames), /lowercase/);
-  assert.throws(() => commandNames.setCommandRename('values', 'help', registry.canonicalCommandNames), /another command/);
+  assert.throws(() => commandNames.setCommandRename('shop', 'bad name', registry.canonicalCommandNames), /lowercase/);
+  assert.throws(() => commandNames.setCommandRename('shop', 'help', registry.canonicalCommandNames), /another command/);
   assert.throws(() => commandNames.setCommandRename('notacommand', 'thing', registry.canonicalCommandNames), /does not exist/);
   commandNames.setCommandRename('help', 'commands', registry.canonicalCommandNames);
-  assert.throws(() => commandNames.setCommandRename('values', 'commands', registry.canonicalCommandNames), /already used/);
+  assert.throws(() => commandNames.setCommandRename('shop', 'commands', registry.canonicalCommandNames), /already used/);
   commandNames.clearCommandRename('help');
 });
 

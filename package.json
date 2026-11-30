@@ -34,7 +34,10 @@
     "generate:xp-icons": "node scripts/generate-xp-icons.js",
     "validate:xp-icons": "node scripts/validate-xp-icons.js",
     "check:verification": "node scripts/check-verification.js",
-    "check:verify": "node scripts/check-verify.js"
+    "check:verify": "node scripts/check-verify.js",
+    "check:prefix": "node scripts/check-prefix.js",
+    "check:levels": "node scripts/check-levels.js",
+    "check:staffquota": "node scripts/check-staffquota.js"
   },
   "dependencies": {
     "@napi-rs/canvas": "^0.1.80",

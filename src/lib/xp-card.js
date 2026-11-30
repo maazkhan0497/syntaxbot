@@ -154,11 +154,17 @@ export async function renderRankCard({
   totalXP = 0,
   rank = null,
   totalMembers = null,
+  cash = null,
+  shards = null,
+  voiceMinutes = null,
+  reputation = null,
+  aura = null,
   accent = '#35c1c4',
 }) {
   ensureFonts();
   const W = 960;
-  const H = 300;
+  const statStrip = [cash, shards, voiceMinutes, reputation, aura].some((value) => value !== null && value !== undefined);
+  const H = statStrip ? 340 : 300;
   const canvas = createCanvas(W, H);
   const ctx = canvas.getContext('2d');
 
@@ -208,7 +214,7 @@ export async function renderRankCard({
   const stats = [
     ['Level:', String(level)],
     ['XP:', `${compactNumber(xp)} / ${compactNumber(xpNeeded)}`],
-    ['Rank:', rank ? String(rank) : '—'],
+    ['Rank:', rank ? `${rank}${totalMembers ? ` / ${compactNumber(totalMembers)}` : ''}` : '—'],
   ];
   let cursor = textX;
   for (const [label, value] of stats) {
@@ -225,16 +231,29 @@ export async function renderRankCard({
 
   ctx.font = `20px ${REG}`;
   ctx.fillStyle = '#8b93a1';
-  ctx.fillText(`${compactNumber(Math.max(0, xpNeeded - xp))} XP to level ${Number(level) + 1}`, 56, 258);
-  if (rank && totalMembers) {
-    const trailing = `Rank ${rank} of ${compactNumber(totalMembers)}`;
-    ctx.fillStyle = '#8b93a1';
-    ctx.fillText(trailing, W - 56 - ctx.measureText(trailing).width, 258);
-  }
-  if (totalXP > 0 && !totalMembers) {
-    const trailing = `${compactNumber(totalXP)} XP total`;
-    ctx.fillStyle = '#8b93a1';
-    ctx.fillText(trailing, W - 56 - ctx.measureText(trailing).width, 258);
+  const remaining = Math.max(0, xpNeeded - xp);
+  ctx.fillText(`${compactNumber(xp)} / ${compactNumber(xpNeeded)} XP · ${compactNumber(remaining)} to level ${Number(level) + 1}`, 56, 258);
+  const trailing = `Total ${compactNumber(totalXP)} XP`;
+  ctx.fillStyle = '#8b93a1';
+  ctx.fillText(trailing, W - 56 - ctx.measureText(trailing).width, 258);
+
+  if (statStrip) {
+    // The extra data the bot already tracks: wallet, voice, reputation, aura.
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.beginPath();
+    ctx.moveTo(56, 282);
+    ctx.lineTo(W - 56, 282);
+    ctx.stroke();
+    const parts = [
+      cash !== null && cash !== undefined ? `Shards ${compactNumber(cash)}` : null,
+      shards !== null && shards !== undefined ? `Net worth ${compactNumber(shards)}` : null,
+      voiceMinutes !== null && voiceMinutes !== undefined ? `Voice ${compactNumber(voiceMinutes)}m` : null,
+      reputation !== null && reputation !== undefined ? `Rep ${compactNumber(reputation)}` : null,
+      aura !== null && aura !== undefined ? `Aura ${compactNumber(aura)}` : null,
+    ].filter(Boolean);
+    ctx.font = `20px ${BOLD}`;
+    ctx.fillStyle = '#a7aeba';
+    ctx.fillText(fitText(ctx, parts.join('  ·  '), W - 112), 56, 312);
   }
 
   return canvas.encode('png');

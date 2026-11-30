@@ -1,17 +1,15 @@
 import { ChannelType, PermissionsBitField, SlashCommandBuilder } from 'discord.js';
 import { slash, respond, safeExecute, embed } from './util.js';
 import {
-  XP_ICONS, XP_ICON_NAMES, changeXP, deleteLevelReward, getXPBalance, getXPSettings,
-  listLevelRewards, setLevelReward, updateXPSettings,
+  XP_ICONS, XP_ICON_NAMES, changeXP, deleteLevelReward, getXPSettings,
+  setLevelReward, updateXPSettings,
 } from '../lib/xp.js';
-import { buildXPEmbed, xpIconAttachment, xpIconColor } from '../lib/xp-ui.js';
+import { xpIconAttachment, xpIconColor } from '../lib/xp-ui.js';
 
 const iconChoices = XP_ICONS.map((value) => ({ name: XP_ICON_NAMES[value], value }));
 const isAdmin = (interaction) => interaction.memberPermissions?.has(PermissionsBitField.Flags.ManageGuild);
 
-export const data = slash('xp', 'View XP, configure leveling, or manage XP and rewards')
-  .addSubcommand((s) => s.setName('view').setDescription('View your or a member’s XP; Discord requires this subcommand')
-    .addUserOption((o) => o.setName('user').setDescription('Member to view (defaults to you)')))
+export const data = slash('xp', 'Configure leveling, adjust XP, or manage level rewards')
   .addSubcommand((s) => s.setName('config').setDescription('Configure XP earning and activity bonuses')
     .addBooleanOption((o) => o.setName('enabled').setDescription('Enable or pause XP earning'))
     .addIntegerOption((o) => o.setName('cooldown').setDescription('Seconds between eligible messages').setMinValue(10).setMaxValue(3600))
@@ -28,9 +26,6 @@ export const data = slash('xp', 'View XP, configure leveling, or manage XP and r
   .addSubcommand((s) => s.setName('remove').setDescription('Remove XP from a member')
     .addUserOption((o) => o.setName('user').setDescription('Member').setRequired(true))
     .addIntegerOption((o) => o.setName('amount').setDescription('XP amount').setRequired(true).setMinValue(1).setMaxValue(10000000)))
-  .addSubcommand((s) => s.setName('set').setDescription('Set a member’s total XP')
-    .addUserOption((o) => o.setName('user').setDescription('Member').setRequired(true))
-    .addIntegerOption((o) => o.setName('amount').setDescription('New total XP').setRequired(true).setMinValue(0).setMaxValue(10000000)))
   .addSubcommand((s) => s.setName('reset').setDescription('Reset a member’s XP to zero')
     .addUserOption((o) => o.setName('user').setDescription('Member').setRequired(true)))
   .addSubcommandGroup((g) => g.setName('icon').setDescription('Choose or preview the guild XP icon')
@@ -49,12 +44,6 @@ export async function execute(interaction) {
   await safeExecute(interaction, async () => {
     const group = interaction.options.getSubcommandGroup(false);
     const sub = interaction.options.getSubcommand();
-    if (!group && sub === 'view') {
-      const user = interaction.options.getUser('user') || interaction.user;
-      const settings = getXPSettings(interaction.guildId);
-      await respond(interaction, { ...buildXPEmbed({ guild: interaction.guild, user, totalXP: getXPBalance(interaction.guildId, user.id), iconType: settings.icon_type, title: 'XP' }), ephemeral: true });
-      return;
-    }
     if (!isAdmin(interaction)) {
       await respond(interaction, { content: 'You need Manage Server permission to configure XP, change balances, icons, rewards, or boosts.', ephemeral: true });
       return;
@@ -126,7 +115,7 @@ export async function execute(interaction) {
       await respond(interaction, { embeds: [settingsEmbed], files: icon ? [icon] : [], ephemeral: true });
       return;
     }
-    if (['add', 'remove', 'set', 'reset'].includes(sub)) {
+    if (['add', 'remove', 'reset'].includes(sub)) {
       const user = interaction.options.getUser('user', true);
       const amount = sub === 'reset' ? 0 : interaction.options.getInteger('amount', true);
       const total = changeXP(interaction.guildId, user.id, sub, amount);

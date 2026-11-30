@@ -1,134 +1,156 @@
-import { MessageFlags } from 'discord.js';
+/**
+ * /staffquota — public for every member, including through `,staffquota`.
+ *
+ * Members are grouped by their highest staff rank. Each line shows the three
+ * duties with their real targets and the window each target applies to:
+ * messages weekly, support tickets monthly, verified invites weekly.
+ */
 import { slash, respond, safeExecute, embed } from './util.js';
 import { config } from '../lib/config.js';
-import {
-  QUOTA_METRIC_LABELS, listStaffRanks, quotaPeriod, staffActivity, staffTicketActivity,
-} from '../lib/staff.js';
+import { quotaSnapshot } from '../lib/staff-quota.js';
 
-const MAX_LINES = 15;
+const DESCRIPTION_LIMIT = 3900;
 
-function bar(ratio) {
-  const filled = Math.max(0, Math.min(10, Math.round(ratio * 10)));
-  return `${'█'.repeat(filled)}${'░'.repeat(10 - filled)}`;
+function duty(actual, target, unit) {
+  return target > 0 ? `${actual}/${target} ${unit}` : `— ${unit}`;
 }
 
-function progress(actual, target, noun) {
-  const percent = Math.round((actual / target) * 100);
-  return [`\`${bar(actual / target)}\` ${actual}/${target} ${noun} (${percent}%)`, percent];
+function memberLine(row) {
+  const msgUnit = row.metric === 'xp' ? 'XP/wk' : 'msg/wk';
+  const parts = [
+    `<@${row.member.id}>`,
+    row.percent === null ? 'no targets' : `**${row.percent}%**`,
+    duty(row.messagesWeek, row.targets.messagesWeek, msgUnit),
+    duty(row.ticketsMonth, row.targets.ticketsMonth, 'tickets/mo'),
+    duty(row.invitesWeek, row.targets.invitesWeek, 'invites/wk'),
+    row.complete ? null : 'below',
+  ].filter(Boolean);
+  return parts.join(' · ');
 }
 
-export const data = slash('staffquota', 'Show staff activity against their monthly message and ticket quotas')
-  .addStringOption((o) => o.setName('period').setDescription('Which period to check')
-    .addChoices({ name: 'This month (messages + tickets)', value: 'monthly' }, { name: 'This week (messages)', value: 'weekly' }))
-  .addUserOption((o) => o.setName('user').setDescription('Only show this staff member'));
+function detailEmbed(guild, rows, snapshot) {
+  if (rows.length !== 1) return null;
+  const row = rows[0];
+  const rank = guild.roles.cache.get(row.rank.role_id);
+  const lines = [
+    `<@${row.member.id}> · ${rank ? rank.toString() : row.label}`,
+    '',
+    `**Messages this week:** ${row.messagesWeek}${row.targets.messagesWeek ? ` / ${row.targets.messagesWeek}` : ' (no target)'}${row.metric === 'xp' ? ' XP' : ''}`,
+    `**Messages this month:** ${row.messagesMonth}${row.targets.messagesMonth ? ` / ${row.targets.messagesMonth}` : ' (no target)'}`,
+    `**Support tickets this month:** ${row.ticketsMonth}${row.targets.ticketsMonth ? ` / ${row.targets.ticketsMonth}` : ' (no target)'}`,
+    `**Verified invites this week:** ${row.invitesWeek}${row.targets.invitesWeek ? ` / ${row.targets.invitesWeek}` : ' (no target)'}`,
+    `**Verified invites this month:** ${row.invitesMonth}`,
+    '',
+    row.complete ? '**All configured duties are complete.**' : '**Below at least one configured duty.**',
+  ].filter((line, index, all) => line !== '' || all[index - 1] !== '');
+  return embed({
+    title: 'Staff quota',
+    description: lines.join('\n').slice(0, 4096),
+    color: row.complete ? config.colors.success : config.colors.warn,
+    footer: periodFooter(snapshot),
+  });
+}
+
+function periodFooter(snapshot) {
+  const reset = Math.floor(snapshot.weekly.range.endTs / 1000);
+  return `Week ${snapshot.weekly.range.startDay} → ${snapshot.weekly.range.endDay} · month ${snapshot.monthly.range.startDay} → ${snapshot.monthly.range.endDay} · resets <t:${reset}:R> · Owner and Co-Owner are exempt`;
+}
+
+function buildEmbed(guild, snapshot, rows, { first = false, page = 1, pages = 1 } = {}) {
+  const groups = [];
+  for (const rank of snapshot.ranks) {
+    const members = rows.filter((row) => row.rank.role_id === rank.role_id);
+    if (!members.length) continue;
+    const label = rank.label || guild.roles.cache.get(rank.role_id)?.name || 'Staff';
+    const targets = [
+      `${Number(rank.weekly_quota) || 0} ${rank.quota_metric === 'xp' ? 'XP' : 'msg'}/wk`,
+      `${Number(rank.monthly_ticket_quota) || 0} tickets/mo`,
+      `${Number(rank.weekly_invite_quota) || 0} invites/wk`,
+    ].join(' · ');
+    groups.push({
+      id: rank.role_id,
+      header: `**${label}** — ${members.length} member${members.length === 1 ? '' : 's'}\nTargets: ${targets}`,
+      lines: members.map(memberLine),
+    });
+  }
+
+  const sections = [];
+  if (first) {
+    sections.push([
+      `**Week** ${snapshot.weekly.range.startDay} → ${snapshot.weekly.range.endDay} · resets <t:${Math.floor(snapshot.weekly.range.endTs / 1000)}:R>`,
+      `**Month** ${snapshot.monthly.range.startDay} → ${snapshot.monthly.range.endDay}`,
+      snapshot.inviteTracking
+        ? 'Invites are counted only when Discord attributes a join to exactly one invite.'
+        : '⚠️ Invite tracking is currently unavailable, so invite counts may be incomplete.',
+    ].join('\n'));
+  }
+  for (const group of groups) {
+    sections.push([group.header, ...group.lines].join('\n'));
+  }
+
+  let description = '';
+  for (const section of sections) {
+    if (description.length + section.length + 2 > DESCRIPTION_LIMIT) break;
+    description += `${description ? '\n\n' : ''}${section}`;
+  }
+  if (!description) description = 'No staff quota data to show.';
+
+  const shown = rows.filter((row) => description.includes(`<@${row.member.id}>`)).length;
+  const hidden = rows.length - shown;
+  if (hidden > 0) description += `\n\n…and ${hidden} more member${hidden === 1 ? '' : 's'}. Use \`/staffquota user:@member\` for one person.`;
+
+  return embed({
+    title: pages > 1 ? `Staff quota (${page}/${pages})` : 'Staff quota',
+    description: description.slice(0, 4096),
+    color: rows.every((row) => row.complete) ? config.colors.success : config.colors.warn,
+    footer: `${periodFooter(snapshot)}${snapshot.rows.some((row) => !row.complete) ? ' · “below” marks a missed duty' : ''}`,
+  });
+}
+
+export const data = slash('staffquota', 'View every staff member’s message, ticket and weekly invite progress')
+  .addUserOption((o) => o.setName('user').setDescription('Show only this staff member'));
 
 export async function execute(interaction) {
   await safeExecute(interaction, async () => {
-    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    const snapshot = await quotaSnapshot(interaction.guild);
 
-    const guildId = interaction.guildId;
-    const ranks = listStaffRanks(guildId);
-    if (!ranks.length) {
+    if (!snapshot.rows.length) {
       await respond(interaction, {
-        content: 'No staff ranks are configured yet. Add them with `/staff rank set` (role, position, monthly messages and monthly tickets), then quotas appear here.',
-        ephemeral: true,
+        content: snapshot.ranks.length
+          ? 'No eligible staff members hold a configured staff role right now.'
+          : 'No staff roles were detected yet. Give staff their moderation roles, or add a rank with `/staff rank set`.',
       });
       return;
     }
-
-    const period = interaction.options.getString('period') || 'monthly';
-    const monthly = period === 'monthly';
-    const { range } = quotaPeriod(guildId, period);
-    const activity = staffActivity(guildId, range.startDay, range.endDay);
-    const tickets = monthly ? staffTicketActivity(guildId, range.startDay, range.endDay) : new Map();
 
     const requested = interaction.options.getUser('user');
-    let members;
     if (requested) {
-      const member = await interaction.guild.members.fetch(requested.id).catch(() => null);
-      if (!member) {
-        await respond(interaction, { content: 'That member is not in this server.', ephemeral: true });
+      const rows = snapshot.rows.filter((row) => row.member.id === requested.id);
+      if (!rows.length) {
+        await respond(interaction, {
+          content: `${requested} is not on the staff quota list. Owner, Co-Owner and non-staff members are exempt.`,
+          allowedMentions: { parse: [] },
+        });
         return;
       }
-      members = [member];
-    } else {
-      const fetched = await interaction.guild.members.fetch().catch(() => interaction.guild.members.cache);
-      members = [...fetched.values()];
-    }
-
-    const rows = [];
-    for (const member of members) {
-      if (member.user.bot) continue;
-      const rank = ranks.find((entry) => member.roles.cache.has(entry.role_id));
-      if (!rank) continue;
-      const metric = rank.quota_metric === 'xp' ? 'xp' : 'messages';
-      const counts = activity.get(member.id) || { messages: 0, xp: 0 };
-      const messageTarget = Number(monthly ? rank.monthly_quota : rank.weekly_quota) || 0;
-      const messageActual = metric === 'xp' ? counts.xp : counts.messages;
-      const ticketTarget = monthly ? Number(rank.monthly_ticket_quota) || 0 : 0;
-      const ticketActual = monthly ? Number(tickets.get(member.id)) || 0 : 0;
-      const ratios = [];
-      if (messageTarget > 0) ratios.push(messageActual / messageTarget);
-      if (ticketTarget > 0) ratios.push(ticketActual / ticketTarget);
-      rows.push({
-        member,
-        rank,
-        metric,
-        messageTarget,
-        messageActual,
-        ticketTarget,
-        ticketActual,
-        ratio: ratios.length ? Math.min(...ratios) : null,
-        below: (messageTarget > 0 && messageActual < messageTarget) || (ticketTarget > 0 && ticketActual < ticketTarget),
-      });
-    }
-
-    if (!rows.length) {
       await respond(interaction, {
-        content: requested
-          ? 'That member does not hold a configured staff rank.'
-          : 'Nobody holds a configured staff rank right now.',
-        ephemeral: true,
+        embeds: [detailEmbed(interaction.guild, rows, snapshot)],
+        allowedMentions: { parse: [] },
       });
       return;
     }
 
-    // Behind-quota members first, deepest gap first; untargeted ranks last.
-    rows.sort((a, b) => {
-      if (a.ratio === null && b.ratio === null) return a.member.displayName.localeCompare(b.member.displayName);
-      if (a.ratio === null) return 1;
-      if (b.ratio === null) return -1;
-      return a.ratio - b.ratio || a.member.displayName.localeCompare(b.member.displayName);
-    });
-
-    const below = rows.filter((row) => row.below).length;
-    const lines = rows.slice(0, MAX_LINES).map((row) => {
-      const label = row.rank.label || interaction.guild.roles.cache.get(row.rank.role_id)?.name || 'Staff';
-      const head = `${row.below ? '⚠️' : '✅'} <@${row.member.id}> · **${label}**`;
-      const parts = [head];
-      if (row.messageTarget) {
-        parts.push(progress(row.messageActual, row.messageTarget, QUOTA_METRIC_LABELS[row.metric])[0]);
-      } else if (monthly) {
-        parts.push('▫️ no message target set');
-      }
-      if (row.ticketTarget) {
-        parts.push(progress(row.ticketActual, row.ticketTarget, 'tickets')[0]);
-      } else if (monthly) {
-        parts.push('▫️ no ticket target set');
-      }
-      return parts.join('\n');
-    });
-    if (rows.length > MAX_LINES) lines.push(`…and ${rows.length - MAX_LINES} more staff members.`);
-
-    const reset = Math.floor(range.endTs / 1000);
-    await respond(interaction, {
-      embeds: [embed({
-        title: monthly ? 'Monthly staff quota' : 'Weekly staff quota',
-        description: lines.join('\n').slice(0, 4096),
-        color: below ? config.colors.warn : config.colors.success,
-        footer: `${range.startDay} → ${range.endDay} · resets <t:${reset}:R>${below ? ` · ${below} below quota` : ''}${monthly ? ' · tickets logged with /ticket add' : ''}`,
-      })],
-      allowedMentions: { parse: [] },
-    });
+    // One embed holds the whole team on normal servers; if it would overflow,
+    // split into pages instead of dropping people.
+    const embeds = [];
+    const pageSize = Math.max(5, Math.ceil(snapshot.rows.length / 5));
+    for (let index = 0; index < snapshot.rows.length; index += pageSize) {
+      embeds.push({ rows: snapshot.rows.slice(index, index + pageSize) });
+    }
+    const pages = embeds.length;
+    const payload = embeds.slice(0, 10).map((page, index) => buildEmbed(interaction.guild, snapshot, page.rows, {
+      first: index === 0, page: index + 1, pages,
+    }));
+    await respond(interaction, { embeds: payload, allowedMentions: { parse: [] } });
   });
 }

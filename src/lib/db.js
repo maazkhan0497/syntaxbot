@@ -91,6 +91,23 @@ export function openDatabase(filename = config.databasePath) {
     }
     db.pragma('user_version = 12');
   }
+  // v13: weekly staff invite quotas, verified invite joins, strikes and the
+  // Owner/Co-Owner exemptions. New tables come from schema.sql; existing
+  // databases only need the added columns.
+  if (version < 13) {
+    const addColumn = (table, column, definition) => {
+      const exists = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").all(table);
+      if (!exists.length) return;
+      const columns = db.prepare(`PRAGMA table_info(${table})`).all().map((entry) => entry.name);
+      if (!columns.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    };
+    addColumn('staff_ranks', 'weekly_invite_quota', 'INTEGER NOT NULL DEFAULT 2');
+    addColumn('staff_settings', 'strikes_enabled', 'INTEGER NOT NULL DEFAULT 1');
+    addColumn('staff_settings', 'owner_role_id', 'TEXT');
+    addColumn('staff_settings', 'coowner_role_id', 'TEXT');
+    addColumn('staff_promotions', 'kind', "TEXT NOT NULL DEFAULT 'promotion'");
+    db.pragma('user_version = 13');
+  }
   log.info(`database ready at ${filename}`);
   return db;
 }

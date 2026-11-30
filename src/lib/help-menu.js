@@ -149,11 +149,12 @@ export const HELP_CATEGORIES = [
     description: 'Promotions, quotas, tickets and vouches',
     entries: [
       ['promote', 'promote a staff member and post the announcement'],
+      ['demote', 'demote a staff member and post the announcement'],
       ['staff', 'staff ranks, announcement template and rank ladder'],
       ['setupstaffroles', 'create every staff role, for AOTR Type 1 or Member Rush 1'],
       ['setupchannels', 'recreate every category and channel, for AOTR Type 1 or Member Rush 1'],
       ['setuppermissions', 'configure member and staff permissions, for AOTR Type 1 or Member Rush 1'],
-      ['staffquota', 'monthly message and ticket quota progress'],
+      ['staffquota', 'public message, ticket and weekly invite quota progress'],
       ['ticket', 'log support tickets and check monthly counts'],
       ['vouch', 'vouch for a member'],
       ['vouches', 'vouch reputation or the server vouch leaderboard'],
@@ -249,9 +250,20 @@ export function helpBackRow() {
   );
 }
 
-/** The first screen: category overview plus the category select menu. */
+/** A real link to the configured dashboard, not a placeholder. */
+export function helpDashboardRow() {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setLabel('Website Dashboard')
+      .setStyle(ButtonStyle.Link)
+      .setEmoji('🌐')
+      .setURL(`${config.publicUrl}/dashboard`),
+  );
+}
+
+/** The first screen: category overview, the category menu and the dashboard. */
 export function helpMenuPayload() {
-  return { embeds: [helpOverviewEmbed()], components: [helpSelectRow()], allowedMentions: { parse: [] } };
+  return { embeds: [helpOverviewEmbed()], components: [helpSelectRow(), helpDashboardRow()], allowedMentions: { parse: [] } };
 }
 
 /**
