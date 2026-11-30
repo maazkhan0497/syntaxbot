@@ -4,9 +4,10 @@
  * create/update/position pass, all against mocked Discord roles.
  */
 import assert from 'node:assert/strict';
+import { PermissionsBitField } from 'discord.js';
 import {
   SETUP_FAILED_MESSAGE, STAFF_ROLE_SPECS, applyStaffRolePlan, normalizeRoleName, permissionNames,
-  planStaffRoles, setupEmbedFields,
+  permissionsForRole, planStaffRoles, setupEmbedFields,
 } from '../src/lib/staff-roles.js';
 
 const EXPECTED_NAMES = [
@@ -46,6 +47,20 @@ assert.ok(
   permissionNames(STAFF_ROLE_SPECS[0]).includes('BanMembers')
     && !permissionNames(STAFF_ROLE_SPECS[12]).includes('BanMembers'),
   'moderation powers stay above ordinary staff',
+);
+
+/* --------------------------------------------------------- Administrator rule */
+
+assert.equal(permissionsForRole(STAFF_ROLE_SPECS[12]).has('Administrator'), false, 'new staff roles never get Administrator');
+assert.equal(
+  permissionsForRole(STAFF_ROLE_SPECS[0], { permissions: new PermissionsBitField(['Administrator']) }).has('Administrator'),
+  true,
+  'a senior rung that already had Administrator keeps it',
+);
+assert.equal(
+  permissionsForRole(STAFF_ROLE_SPECS[7], { permissions: new PermissionsBitField(['Administrator']) }).has('Administrator'),
+  false,
+  'an ordinary admin role loses Administrator',
 );
 
 /* --------------------------------------------------------------- name matching */

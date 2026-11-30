@@ -25,6 +25,8 @@ export const STAFF_ROLE_SPECS = [
     key: 'owner',
     name: '୧・👑 𝐎𝐖𝐍𝐄𝐑 ˎˊ˗',
     color: 0xe26a01,
+    keepAdminIfPresent: true,
+    keepAdminIfPresent: true,
     permissions: [
       ...MANAGER, 'ManageGuild', 'ManageRoles', 'ManageChannels', 'ManageWebhooks', 'ManageEvents',
       'ManageEmojisAndStickers', 'BanMembers', 'MentionEveryone', 'MuteMembers', 'DeafenMembers',
@@ -60,6 +62,7 @@ export const STAFF_ROLE_SPECS = [
     key: 'bots-only',
     name: 'Bots only',
     color: 0xa9c9ff,
+    keepAdminIfPresent: true,
     permissions: [...BASE, 'Connect', 'Speak'],
     hoist: false,
     mentionable: false,
@@ -150,6 +153,19 @@ export function permissionsFor(spec) {
   return new PermissionsBitField(permissionNames(spec));
 }
 
+/**
+ * Permissions to write onto a role. Administrator is never added by the setup;
+ * if a senior rung already had it, keeping it avoids locking the owner — or a
+ * bot — out of the server when the command runs.
+ */
+export function permissionsForRole(spec, existingRole = null) {
+  const permissions = permissionsFor(spec);
+  if (spec.keepAdminIfPresent && existingRole?.permissions?.has?.(PermissionsBitField.Flags.Administrator)) {
+    permissions.add(PermissionsBitField.Flags.Administrator);
+  }
+  return permissions;
+}
+
 /** Suffix smaller than the bot's own role must be for the ladder to fit. */
 export function ladderSpaceNeeded() {
   return STAFF_ROLE_SPECS.length + 1;
@@ -231,7 +247,7 @@ export async function applyStaffRolePlan(guild, plan, { onProgress = () => {}, r
     const payload = {
       name: action.spec.name,
       color: action.spec.color,
-      permissions: permissionsFor(action.spec),
+      permissions: permissionsForRole(action.spec, role),
       hoist: action.spec.hoist,
       mentionable: action.spec.mentionable,
       reason,
