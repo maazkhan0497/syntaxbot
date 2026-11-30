@@ -32,7 +32,7 @@ export function getXPSettings(guildId) {
 }
 
 export function updateXPSettings(guildId, patch) {
-  const allowed = new Set(['enabled', 'cooldown_seconds', 'min_xp', 'max_xp', 'daily_goal', 'daily_bonus', 'icon_type']);
+  const allowed = new Set(['enabled', 'cooldown_seconds', 'min_xp', 'max_xp', 'daily_goal', 'daily_bonus', 'icon_type', 'level_channel_id']);
   const entries = Object.entries(patch).filter(([key]) => allowed.has(key));
   if (!entries.length) return getXPSettings(guildId);
   getXPSettings(guildId);

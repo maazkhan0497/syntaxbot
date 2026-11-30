@@ -4,10 +4,17 @@
  * Category and channel names are reproduced verbatim from the reference server
  * (decorative Unicode, emojis, pipes and spacing preserved). Types follow
  * Discord's channel kinds: 0 = text, 5 = announcement, 15 = forum (threads).
+ *
+ * Two independent templates:
+ *   - 'aotr'        -> AOTR Type 1 (CATEGORY_SPECS)
+ *   - 'member_rush' -> Member Rush 1 (MEMBER_RUSH_CATEGORY_SPECS)
  */
 import { ChannelType } from 'discord.js';
 
-export const CATEGORY_SPECS = [
+export const TEMPLATE_AOTR = 'aotr';
+export const TEMPLATE_MEMBER_RUSH = 'member_rush';
+
+export const AOTR_CATEGORY_SPECS = [
   {
     name: '━━「✦ START HERE ✦」━━',
     channels: [
@@ -90,8 +97,134 @@ export const CATEGORY_SPECS = [
   },
 ];
 
+// Member Rush 1 channel structure, transcribed from the supplied prompt.
+// Exact decorative separators/Unicode must be verified against source files;
+// the transcription below uses the names as listed in the prompt.
+export const MEMBER_RUSH_CATEGORY_SPECS = [
+  {
+    name: '「 GET STARTED 」',
+    channels: [
+      { name: '👋 welcome', type: ChannelType.GuildText },
+      { name: '📚 lawz', type: ChannelType.GuildText },
+      { name: '☑️ verification', type: ChannelType.GuildText },
+    ],
+  },
+  {
+    name: '「 IMPORTANT 」',
+    channels: [
+      { name: '🚫 do-not-type', type: ChannelType.GuildText },
+      { name: '📢 announcement', type: ChannelType.GuildText },
+      { name: '🚀 boosters', type: ChannelType.GuildText },
+      { name: '🎉 giveaways', type: ChannelType.GuildText },
+      { name: '📝 applications', type: ChannelType.GuildText },
+      { name: '📢 gg / mr', type: ChannelType.GuildText },
+      { name: '🤝 partner-reqs', type: ChannelType.GuildText },
+      { name: '🤝 partners', type: ChannelType.GuildText },
+    ],
+  },
+  {
+    name: '「 COMMUNITY 」',
+    channels: [
+      { name: '💬 general', type: ChannelType.GuildText },
+      { name: '💬 inter-chat', type: ChannelType.GuildText },
+      { name: '📸 media-posts', type: ChannelType.GuildText },
+      { name: '⚡ commands', type: ChannelType.GuildText },
+      { name: '🔑 invite-logs', type: ChannelType.GuildText },
+      { name: '🤖 chat-with-ai', type: ChannelType.GuildText },
+      { name: '✅ are-we-legit', type: ChannelType.GuildText },
+    ],
+  },
+  {
+    name: '「 FREE MEMBERS 」',
+    channels: [
+      { name: '📚 tutorial', type: ChannelType.GuildText },
+      { name: '🔗 add-bot', type: ChannelType.GuildText },
+      { name: '🔐 authorize', type: ChannelType.GuildText },
+      { name: '🌾 f4rm-here', type: ChannelType.GuildText },
+      { name: '📦 restocks', type: ChannelType.GuildText },
+      { name: '⭐ vouches', type: ChannelType.GuildText },
+      { name: '🛒 plans', type: ChannelType.GuildText },
+      { name: '🎁 invite-rewards', type: ChannelType.GuildText },
+      { name: '🥉 free-bronze', type: ChannelType.GuildText },
+      { name: '🏷️ server-tag', type: ChannelType.GuildText },
+      { name: '🔑 bronze-logs', type: ChannelType.GuildText },
+    ],
+  },
+  {
+    name: '「 SERVICES 」',
+    channels: [
+      { name: '🛍️ m3mb3rs', type: ChannelType.GuildText },
+      { name: '🛍️ nitro-shop', type: ChannelType.GuildText },
+      { name: '🛍️ insta-service', type: ChannelType.GuildText },
+    ],
+  },
+  {
+    name: '「 AUTO QUEST 」',
+    channels: [
+      { name: '🧩 quest-logs', type: ChannelType.GuildText },
+      { name: '🔑 help-token', type: ChannelType.GuildText },
+      { name: '🎯 auto-quest', type: ChannelType.GuildText },
+    ],
+  },
+  {
+    name: '「 SUPPORT 」',
+    channels: [
+      { name: '🎟️ support', type: ChannelType.GuildText },
+      { name: '🌵 bump-us', type: ChannelType.GuildText },
+    ],
+  },
+  {
+    name: '「 LOGS 」',
+    channels: [
+      { name: 'staff-logs', type: ChannelType.GuildText },
+      { name: '📋 ticket-logs', type: ChannelType.GuildText },
+    ],
+  },
+  {
+    name: '「 STAFF INFORMATION 」',
+    channels: [
+      { name: '📣 staff-annc', type: ChannelType.GuildText },
+      { name: '⚜️ staff-rules', type: ChannelType.GuildText },
+      { name: '📋 staff-tasks', type: ChannelType.GuildText },
+      { name: '💸 staff-salary', type: ChannelType.GuildText },
+      { name: '📊 staff-quota', type: ChannelType.GuildText },
+      { name: '⛓️ staff-chain', type: ChannelType.GuildText },
+    ],
+  },
+  {
+    name: '「 STAFF MANAGEMENT 」',
+    channels: [
+      { name: '📊 activity-check', type: ChannelType.GuildText },
+      { name: '📈 staff-promos', type: ChannelType.GuildText },
+      { name: '📉 staff-demos', type: ChannelType.GuildText },
+      { name: '💀 staff-punishments', type: ChannelType.GuildText },
+    ],
+  },
+  {
+    name: '「 STAFF LOUNGE 」',
+    channels: [
+      { name: '💬 staff-chat', type: ChannelType.GuildText },
+      { name: '⚙️ staff-cmds', type: ChannelType.GuildText },
+      { name: '🌴 staff-leave-reqs', type: ChannelType.GuildText },
+    ],
+  },
+];
+
+// Backward-compatible default (AOTR).
+export const CATEGORY_SPECS = AOTR_CATEGORY_SPECS;
+
+export function getCategorySpecs(template = TEMPLATE_AOTR) {
+  if (template === TEMPLATE_MEMBER_RUSH) return MEMBER_RUSH_CATEGORY_SPECS;
+  return AOTR_CATEGORY_SPECS;
+}
+
 export const CATEGORY_COUNT = CATEGORY_SPECS.length;
 export const CHANNEL_COUNT = CATEGORY_SPECS.reduce((n, c) => n + c.channels.length, 0);
+
+export function countsFor(template = TEMPLATE_AOTR) {
+  const specs = getCategorySpecs(template);
+  return { categories: specs.length, channels: specs.reduce((n, c) => n + c.channels.length, 0) };
+}
 
 export function findCategory(guild, name) {
   return guild.channels.cache.find((ch) => ch.type === ChannelType.GuildCategory && ch.name === name) || null;
@@ -105,7 +238,8 @@ export function findChannel(guild, name) {
  * Apply the full structure. Never deletes anything; reuses existing categories
  * and channels by exact name, updating their parent where needed.
  */
-export async function applyServerStructure(guild, { onProgress } = {}) {
+export async function applyServerStructure(guild, { onProgress, template = TEMPLATE_AOTR } = {}) {
+  const specs = getCategorySpecs(template);
   const results = {
     categoriesCreated: 0,
     categoriesUpdated: 0,
@@ -114,10 +248,10 @@ export async function applyServerStructure(guild, { onProgress } = {}) {
     failed: 0,
     details: [],
   };
-  const total = CATEGORY_COUNT + CHANNEL_COUNT;
+  const total = specs.length + specs.reduce((n, c) => n + c.channels.length, 0);
   let done = 0;
 
-  for (const catSpec of CATEGORY_SPECS) {
+  for (const catSpec of specs) {
     let category = findCategory(guild, catSpec.name);
     let catStatus = 'updated';
     if (!category) {
@@ -156,7 +290,6 @@ export async function applyServerStructure(guild, { onProgress } = {}) {
         }
       } else {
         results.channelsUpdated += 1;
-        // move into the right category if needed
         if (channel.parentId !== category.id) {
           try { await channel.setParent(category.id); } catch { /* ignore */ }
         }
@@ -170,4 +303,4 @@ export async function applyServerStructure(guild, { onProgress } = {}) {
   return results;
 }
 
-export const __testing = { CATEGORY_SPECS, CATEGORY_COUNT, CHANNEL_COUNT, findCategory, findChannel };
+export const __testing = { CATEGORY_SPECS, MEMBER_RUSH_CATEGORY_SPECS, countsFor, findCategory, findChannel, getCategorySpecs };

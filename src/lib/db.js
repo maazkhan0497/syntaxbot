@@ -71,6 +71,15 @@ export function openDatabase(filename = config.databasePath) {
   if (version < 9) db.pragma('user_version = 9');
   // v10: guild-configured automatic replies and reactions.
   if (version < 10) db.pragma('user_version = 10');
+  // v11: the channel level-up announcements are posted in.
+  if (version < 11) {
+    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='xp_settings'").all();
+    if (tables.length) {
+      const columns = db.prepare('PRAGMA table_info(xp_settings)').all().map((column) => column.name);
+      if (!columns.includes('level_channel_id')) db.exec('ALTER TABLE xp_settings ADD COLUMN level_channel_id TEXT');
+    }
+    db.pragma('user_version = 11');
+  }
   log.info(`database ready at ${filename}`);
   return db;
 }

@@ -51,7 +51,7 @@ import { applyUwuRewrite } from './lib/uwu-lock.js';
 import { identifyInviteJoin, noteInviteCreated, noteInviteDeleted, refreshInviteSnapshot } from './lib/invites.js';
 import { applyCommandRenames, canonicalCommandName } from './lib/command-names.js';
 import { allowedGuildIds, isGuildAllowed } from './lib/guild-access.js';
-import { awardMessageXP, rewardsBetweenLevels } from './lib/xp.js';
+import { awardMessageXP, getXPSettings, rewardsBetweenLevels } from './lib/xp.js';
 import { langOf, respond } from './commands/util.js';
 
 const log = logger.child('bot');
@@ -325,6 +325,16 @@ async function main() {
 
       const xpAward = awardMessageXP({ guildId: message.guild.id, userId: message.author.id, content: message.content, now: message.createdTimestamp });
       if (xpAward.awarded && xpAward.leveledUp) {
+        const xpSettings = getXPSettings(message.guild.id);
+        if (xpSettings.level_channel_id) {
+          const levelChannel = await message.guild.channels.fetch(xpSettings.level_channel_id).catch(() => null);
+          if (levelChannel?.isTextBased?.()) {
+            await levelChannel.send({
+              content: `🎉 ${message.author} reached **level ${xpAward.level}**!`,
+              allowedMentions: { parse: [] },
+            }).catch((error) => log.warn(`could not post the level-up message in ${message.guild.name}`, error.message));
+          }
+        }
         const member = message.member || await message.guild.members.fetch(message.author.id).catch(() => null);
         if (member) {
           for (const reward of rewardsBetweenLevels(message.guild.id, xpAward.previousLevel, xpAward.level)) {

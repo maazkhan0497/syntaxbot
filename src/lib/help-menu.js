@@ -161,9 +161,9 @@ export const HELP_CATEGORIES = [
     entries: [
       ['promote', 'promote a staff member and post the announcement'],
       ['staff', 'staff ranks, announcement template and rank ladder'],
-      ['setupstaffroles', 'create and arrange every staff role automatically'],
-      ['setupchannels', 'recreate the full server category and channel structure'],
-      ['setuppermissions', 'configure category and channel permissions for members and staff'],
+      ['setupstaffroles', 'create every staff role, for AOTR Type 1 or Member Rush 1'],
+      ['setupchannels', 'recreate every category and channel, for AOTR Type 1 or Member Rush 1'],
+      ['setuppermissions', 'configure member and staff permissions, for AOTR Type 1 or Member Rush 1'],
       ['staffquota', 'monthly message and ticket quota progress'],
       ['ticket', 'log support tickets and check monthly counts'],
       ['vouch', 'vouch for a member'],

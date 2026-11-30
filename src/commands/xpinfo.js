@@ -15,6 +15,7 @@ export async function execute(interaction) {
       `Daily activity: **${settings.daily_goal} eligible messages** gives **${settings.daily_bonus} bonus XP** once per day.`,
       `Level formula: **100 × level² XP**.`,
       `Current icon: **${XP_ICON_NAMES[settings.icon_type]}**.`,
+      settings.level_channel_id ? `Level-up messages are posted in <#${settings.level_channel_id}>.` : 'Level-up messages are off (`/xp config level_channel:` to pick a channel).',
       activeBoost ? `Active server boost: **${settings.boost_multiplier}×** until <t:${settings.boost_until}:R>.` : 'No temporary XP boost is active.',
     ].join('\n');
     await respond(interaction, { embeds: [embed({

@@ -1,4 +1,4 @@
-import { PermissionsBitField, SlashCommandBuilder } from 'discord.js';
+import { ChannelType, PermissionsBitField, SlashCommandBuilder } from 'discord.js';
 import { slash, respond, safeExecute, embed } from './util.js';
 import {
   XP_ICONS, XP_ICON_NAMES, changeXP, deleteLevelReward, getXPBalance, getXPSettings,
@@ -18,7 +18,10 @@ export const data = slash('xp', 'View XP, configure leveling, or manage XP and r
     .addIntegerOption((o) => o.setName('min_xp').setDescription('Minimum random XP per eligible message').setMinValue(1).setMaxValue(1000))
     .addIntegerOption((o) => o.setName('max_xp').setDescription('Maximum random XP per eligible message').setMinValue(1).setMaxValue(1000))
     .addIntegerOption((o) => o.setName('daily_goal').setDescription('Eligible messages needed for the daily bonus').setMinValue(1).setMaxValue(100))
-    .addIntegerOption((o) => o.setName('daily_bonus').setDescription('Bonus XP for reaching the daily goal').setMinValue(0).setMaxValue(10000)))
+    .addIntegerOption((o) => o.setName('daily_bonus').setDescription('Bonus XP for reaching the daily goal').setMinValue(0).setMaxValue(10000))
+    .addChannelOption((o) => o.setName('level_channel').setDescription('Channel where level-up messages are posted')
+      .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
+    .addBooleanOption((o) => o.setName('level_channel_off').setDescription('Stop posting level-up messages')))
   .addSubcommand((s) => s.setName('add').setDescription('Add XP to a member')
     .addUserOption((o) => o.setName('user').setDescription('Member').setRequired(true))
     .addIntegerOption((o) => o.setName('amount').setDescription('XP amount').setRequired(true).setMinValue(1).setMaxValue(10000000)))
@@ -103,18 +106,23 @@ export async function execute(interaction) {
       const maxXP = interaction.options.getInteger('max_xp');
       const dailyGoal = interaction.options.getInteger('daily_goal');
       const dailyBonus = interaction.options.getInteger('daily_bonus');
+      const levelChannel = interaction.options.getChannel('level_channel');
+      const levelChannelOff = interaction.options.getBoolean('level_channel_off');
       if (enabled !== null) patch.enabled = enabled ? 1 : 0;
       if (cooldown !== null) patch.cooldown_seconds = cooldown;
       if (minXP !== null) patch.min_xp = minXP;
       if (maxXP !== null) patch.max_xp = maxXP;
       if (dailyGoal !== null) patch.daily_goal = dailyGoal;
       if (dailyBonus !== null) patch.daily_bonus = dailyBonus;
+      if (levelChannel) patch.level_channel_id = levelChannel.id;
+      if (levelChannelOff) patch.level_channel_id = null;
       if ((patch.min_xp ?? settings.min_xp) > (patch.max_xp ?? settings.max_xp)) {
         await respond(interaction, { content: 'Minimum XP cannot be greater than maximum XP.', ephemeral: true }); return;
       }
       const saved = Object.keys(patch).length ? updateXPSettings(interaction.guildId, patch) : settings;
       const icon = xpIconAttachment(saved.icon_type);
-      const settingsEmbed = embed({ title: 'XP settings', description: `XP ${saved.enabled ? 'enabled' : 'paused'} · ${saved.min_xp}–${saved.max_xp} XP · ${saved.cooldown_seconds}s cooldown · daily goal ${saved.daily_goal} messages for +${saved.daily_bonus} XP. Icon: ${XP_ICON_NAMES[saved.icon_type]}.${icon ? '' : '\nCustom icon images are not installed yet.'}`, color: xpIconColor(saved.icon_type), author: XP_ICON_NAMES[saved.icon_type], thumbnail: icon ? 'attachment://xp-icon.png' : null });
+      const levelChannelLabel = saved.level_channel_id ? `Level-up messages: <#${saved.level_channel_id}>.` : 'Level-up messages are off.';
+      const settingsEmbed = embed({ title: 'XP settings', description: `XP ${saved.enabled ? 'enabled' : 'paused'} · ${saved.min_xp}–${saved.max_xp} XP · ${saved.cooldown_seconds}s cooldown · daily goal ${saved.daily_goal} messages for +${saved.daily_bonus} XP. Icon: ${XP_ICON_NAMES[saved.icon_type]}.\n${levelChannelLabel}${icon ? '' : '\nCustom icon images are not installed yet.'}`, color: xpIconColor(saved.icon_type), author: XP_ICON_NAMES[saved.icon_type], thumbnail: icon ? 'attachment://xp-icon.png' : null });
       await respond(interaction, { embeds: [settingsEmbed], files: icon ? [icon] : [], ephemeral: true });
       return;
     }

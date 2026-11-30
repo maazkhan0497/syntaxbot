@@ -120,6 +120,7 @@ CREATE TABLE IF NOT EXISTS xp_settings (
   daily_goal INTEGER NOT NULL DEFAULT 10,
   daily_bonus INTEGER NOT NULL DEFAULT 50,
   icon_type TEXT NOT NULL DEFAULT 'star',
+  level_channel_id TEXT,
   boost_multiplier REAL NOT NULL DEFAULT 1,
   boost_until INTEGER NOT NULL DEFAULT 0
 );

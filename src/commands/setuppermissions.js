@@ -5,38 +5,57 @@ import { slash, respond, safeExecute, embed, canManageGuild } from './util.js';
 import { config } from '../lib/config.js';
 import { logger } from '../lib/logger.js';
 import {
-  applyServerPermissions, STAFF_RANKS,
+  TEMPLATE_AOTR, TEMPLATE_MEMBER_RUSH,
+} from '../lib/server-structure.js';
+import { TEMPLATE_LABELS } from '../lib/staff-roles.js';
+import {
+  applyServerPermissions, getStaffRanks, getStaffOnlyCategories,
 } from '../lib/server-permissions.js';
 
 const log = logger.child('setuppermissions');
 const PREFIX = 'setuppermissions:';
 
-export const data = slash('setuppermissions', 'Configure category and channel permissions for members and staff');
+export const data = slash('setuppermissions', 'Configure category and channel permissions for members and staff')
+  .addStringOption((o) => o
+    .setName('template')
+    .setDescription('Server template to configure')
+    .setRequired(false)
+    .addChoices(
+      { name: '⚔️ AOTR Type 1', value: TEMPLATE_AOTR },
+      { name: '🌊 Member Rush 1', value: TEMPLATE_MEMBER_RUSH },
+    ));
 
-function previewEmbed() {
+function templateLabel(template) { return TEMPLATE_LABELS[template] || template; }
+
+function previewEmbed(template = TEMPLATE_AOTR) {
+  const ranks = getStaffRanks(template);
+  const privateCats = [...getStaffOnlyCategories(template)];
   return embed({
     title: '🔐 Permission setup',
-    description: 'Applies permission overwrites to every category and channel: public areas stay visible to members, Staff Central becomes staff-only, and staff channels are restricted by rank.',
+    description: `Template: **${templateLabel(template)}**\n\nApplies permission overwrites to every category and channel: public areas stay visible to members, private staff categories become staff-only, and staff channels are restricted by rank.`,
     fields: [
-      { name: 'Staff ranks', value: `${STAFF_RANKS.length}`, inline: true },
+      { name: 'Staff ranks', value: `${ranks.length}`, inline: true },
+      { name: 'Staff-only categories', value: `${privateCats.length}`, inline: true },
+      { name: 'Private categories', value: privateCats.join('\n').slice(0, 1024) || '—' },
     ],
     color: config.colors.brand,
     footer: 'Confirm to apply. Nothing is deleted.',
   });
 }
 
-function confirmRow(userId) {
+function confirmRow(userId, template = TEMPLATE_AOTR) {
   return new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId(`${PREFIX}confirm:${userId}`).setLabel('Confirm').setEmoji('✅').setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId(`${PREFIX}cancel:${userId}`).setLabel('Cancel').setEmoji('✖️').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(`${PREFIX}confirm:${userId}:${template}`).setLabel('Confirm').setEmoji('✅').setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId(`${PREFIX}cancel:${userId}:${template}`).setLabel('Cancel').setEmoji('✖️').setStyle(ButtonStyle.Secondary),
   );
 }
 
-function successEmbed(results) {
+function successEmbed(results, template = TEMPLATE_AOTR) {
   return new EmbedBuilder()
     .setColor(results.failed ? config.colors.warn : config.colors.success)
     .setTitle('✅ Permissions Configured!')
     .setDescription([
+      `📂 Template: **${templateLabel(template)}**`,
       '🔐 Permissions: Configured',
       '🛡️ Staff Visibility: Configured',
       '👥 Member Visibility: Configured',
@@ -54,6 +73,9 @@ export async function execute(interaction) {
       return;
     }
     if (!interaction.guild) return;
+    const templateOption = interaction.options?.getString?.('template');
+    const template = templateOption === TEMPLATE_MEMBER_RUSH ? TEMPLATE_MEMBER_RUSH : TEMPLATE_AOTR;
+
     const me = interaction.guild.members.me || (await interaction.guild.members.fetchMe().catch(() => null));
     if (!me?.permissions?.has?.(PermissionsBitField.Flags.ManageChannels)) {
       await respond(interaction, {
@@ -63,8 +85,8 @@ export async function execute(interaction) {
       return;
     }
     await respond(interaction, {
-      embeds: [previewEmbed()],
-      components: [confirmRow(interaction.user.id)],
+      embeds: [previewEmbed(template)],
+      components: [confirmRow(interaction.user.id, template)],
       ephemeral: true,
     });
   });
@@ -72,7 +94,8 @@ export async function execute(interaction) {
 
 export async function handleSetupPermissionsComponent(interaction) {
   if (!interaction.isButton() || !interaction.customId.startsWith(PREFIX)) return false;
-  const [action, userId] = interaction.customId.slice(PREFIX.length).split(':');
+  const [action, userId, templatePart] = interaction.customId.slice(PREFIX.length).split(':');
+  const template = templatePart === TEMPLATE_MEMBER_RUSH ? TEMPLATE_MEMBER_RUSH : TEMPLATE_AOTR;
   if (userId !== interaction.user.id) {
     await interaction.reply({ content: 'Run `/setuppermissions` yourself.', ephemeral: true }).catch(() => {});
     return true;
@@ -86,15 +109,25 @@ export async function handleSetupPermissionsComponent(interaction) {
   try { await interaction.deferUpdate(); } catch (e) { log.warn('defer failed', e); return true; }
 
   try {
-    const progress = new EmbedBuilder().setColor(config.colors.brand).setTitle('🔐 Configuring permissions…').setDescription('Starting…').setTimestamp();
+    const progress = new EmbedBuilder()
+      .setColor(config.colors.brand)
+      .setTitle('🔐 Configuring permissions…')
+      .setDescription(`Template: **${templateLabel(template)}**\nStarting…`)
+      .setTimestamp();
     const results = await applyServerPermissions(interaction.guild, {
+      template,
       onProgress: ({ done, total, result }) => {
         const bar = '`' + '█'.repeat(Math.round((done / total) * 10)) + '░'.repeat(10 - Math.round((done / total) * 10)) + '`';
-        progress.setDescription([`${bar} **${done}/${total}**`, '', `${result.status === 'failed' ? '⚠️' : '✅'} **${result.name}**`].join('\n'));
+        progress.setDescription([
+          `Template: **${templateLabel(template)}**`,
+          `${bar} **${done}/${total}**`,
+          '',
+          `${result.status === 'failed' ? '⚠️' : '✅'} **${result.name}**`,
+        ].join('\n'));
         interaction.editReply({ embeds: [progress] }).catch(() => {});
       },
     });
-    await interaction.editReply({ embeds: [successEmbed(results)], components: [] });
+    await interaction.editReply({ embeds: [successEmbed(results, template)], components: [] });
   } catch (error) {
     log.error('permission setup failed', error);
     await interaction.editReply({ content: `❌ Setup Failed! ${error.message || 'Discord rejected the request.'}`, embeds: [], components: [] }).catch(() => {});
@@ -102,4 +135,4 @@ export async function handleSetupPermissionsComponent(interaction) {
   return true;
 }
 
-export const __testing = { previewEmbed, confirmRow, successEmbed, PREFIX };
+export const __testing = { previewEmbed, confirmRow, successEmbed, PREFIX, templateLabel };
