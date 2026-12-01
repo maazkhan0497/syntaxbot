@@ -129,31 +129,32 @@ export function buildHumanReply({ guildId, channelId, content, random = Math.ran
 
   const lower = text.toLowerCase();
   const key = `${guildId}:${channelId}`;
+  const short = text.split(/\s+/).length <= 6;
 
-  if (IDENTITY_QUESTION.test(lower)) return randomFrom(IDENTITY, random, key);
-  if (NAME_QUESTION.test(lower)) return randomFrom(NAMES, random, key);
-  if (AGE_QUESTION.test(lower)) return randomFrom(AGES, random, key);
-  if (/^(hi|hey|hello|yo|sup|heya|hiya|good (morning|afternoon|evening)|gm)\b/i.test(lower)) {
+  if (IDENTITY_QUESTION.test(lower) && short) return randomFrom(IDENTITY, random, key);
+  if (NAME_QUESTION.test(lower) && short) return randomFrom(NAMES, random, key);
+  if (AGE_QUESTION.test(lower) && short) return randomFrom(AGES, random, key);
+  if (short && /^(hi|hey|hello|yo|sup|heya|hiya|good (morning|afternoon|evening)|gm)[\s!.]*$/i.test(lower)) {
     return randomFrom(GREETINGS, random, key);
   }
-  if (HOW_ARE_YOU_QUESTION.test(lower)) return randomFrom(HOW_ARE_YOU, random, key);
-  if (THANKS_MESSAGE.test(lower)) return randomFrom(THANKS, random, key);
-  if (GOODNIGHT_MESSAGE.test(lower)) return randomFrom(GOODNIGHTS, random, key);
-  if (GOODBYE_MESSAGE.test(lower)) return randomFrom(GOODBYES, random, key);
-  if (LAUGH_MESSAGE.test(lower)) return randomFrom(LAUGHS, random, key);
-  if (CHUCKLE_MESSAGE.test(lower)) return randomFrom(CHUCKLES, random, key);
-  if (COMPLIMENT_MESSAGE.test(lower)) return randomFrom(COMPLIMENTS, random, key);
-  if (INSULT_MESSAGE.test(lower)) return randomFrom(INSULTS, random, key);
-  if (AGREEMENT_MESSAGE.test(lower)) return randomFrom(AGREEMENTS, random, key);
-  if (CONFUSION_MESSAGE.test(lower)) return randomFrom(CONFUSION_REPLIES, random, key);
+  if (HOW_ARE_YOU_QUESTION.test(lower) && short) return randomFrom(HOW_ARE_YOU, random, key);
+  if (THANKS_MESSAGE.test(lower) && short) return randomFrom(THANKS, random, key);
+  if (GOODNIGHT_MESSAGE.test(lower) && short) return randomFrom(GOODNIGHTS, random, key);
+  if (GOODBYE_MESSAGE.test(lower) && short) return randomFrom(GOODBYES, random, key);
+  if (LAUGH_MESSAGE.test(lower) && short) return randomFrom(LAUGHS, random, key);
+  if (CHUCKLE_MESSAGE.test(lower) && short) return randomFrom(CHUCKLES, random, key);
+  if (COMPLIMENT_MESSAGE.test(lower) && short) return randomFrom(COMPLIMENTS, random, key);
+  if (INSULT_MESSAGE.test(lower) && short) return randomFrom(INSULTS, random, key);
+  if (AGREEMENT_MESSAGE.test(lower) && short) return randomFrom(AGREEMENTS, random, key);
+  if (CONFUSION_MESSAGE.test(lower) && short) return randomFrom(CONFUSION_REPLIES, random, key);
 
   // Do not answer a question with a random Markov sentence: a short honest
   // "not sure" is more accurate than inventing an answer. Any question mark
   // counts, not just a message that starts with a question word.
   if (isQuestion(lower) || lower.includes('?')) return randomFrom(QUESTION_REPLIES, random, key);
-  if (POSITIVE_MESSAGE.test(lower)) return randomFrom(POSITIVE_REPLIES, random, key);
-  if (NEGATIVE_MESSAGE.test(lower)) return randomFrom(NEGATIVE_REPLIES, random, key);
-  if (/\bbored\b/i.test(lower)) return randomFrom(BORED_REPLIES, random, key);
+  if (short && POSITIVE_MESSAGE.test(lower)) return randomFrom(POSITIVE_REPLIES, random, key);
+  if (short && NEGATIVE_MESSAGE.test(lower)) return randomFrom(NEGATIVE_REPLIES, random, key);
+  if (short && /\bbored\b/i.test(lower)) return randomFrom(BORED_REPLIES, random, key);
 
   const generated = generatedReply({ guildId, channelId, content: text });
   if (generated) return generated;
