@@ -359,6 +359,27 @@ CREATE TABLE IF NOT EXISTS vouches (
 CREATE INDEX IF NOT EXISTS idx_vouches_target ON vouches (guild_id, target_id, removed_at);
 CREATE INDEX IF NOT EXISTS idx_vouches_author ON vouches (guild_id, author_id, created_at);
 
+-- Member-to-member reputation points (rep+ / rep-): a running score per
+-- member, and how much of each giver's daily allowance they have spent.
+CREATE TABLE IF NOT EXISTS rep_scores (
+  guild_id   TEXT NOT NULL,
+  user_id    TEXT NOT NULL,
+  score      INTEGER NOT NULL DEFAULT 0,
+  positive   INTEGER NOT NULL DEFAULT 0,
+  negative   INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (guild_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS rep_points (
+  guild_id      TEXT NOT NULL,
+  user_id       TEXT NOT NULL,
+  day           TEXT NOT NULL,
+  positive_used INTEGER NOT NULL DEFAULT 0,
+  negative_used INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (guild_id, user_id, day)
+);
+
 -- Extra bot owners on top of BOT_OWNER_IDS, managed with /botowner.
 CREATE TABLE IF NOT EXISTS bot_owners (
   user_id    TEXT PRIMARY KEY,

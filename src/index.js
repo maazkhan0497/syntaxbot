@@ -301,7 +301,7 @@ async function main() {
       }
             // rep / aura live in their own modules so the card layout and the
       // good/bad reaction GIFs stay identical everywhere.
-      if (/^rep(?:\s|$)/i.test(message.content.trim())) {
+      if (/^rep(?:[+-]|\s|$)/i.test(message.content.trim())) {
         if (!(await enforceMessageCommandChannel(message))) return;
         await handleRepCommand(message);
         return;

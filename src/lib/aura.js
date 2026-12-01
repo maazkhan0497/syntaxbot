@@ -15,6 +15,8 @@ const BAD_AURA_GIFS = [
   'https://media.giphy.com/media/l0HlBO7eyXzSZkJri/giphy.gif',
 ];
 
+const PLUS = '➕';
+const MINUS = '➖';
 const GOOD_COLOR = 0x9b59b6;
 const BAD_COLOR = 0xed4245;
 const NEUTRAL_COLOR = 0x95a5a6;
@@ -65,7 +67,7 @@ export async function handleAuraCommand(message) {
       const user = grantAura(guildId, target.id, amount);
       const embed = auraCard(target, {
         color: GOOD_COLOR,
-        headline: '✨ Aura added',
+        headline: `${PLUS} Aura added`,
         description: `Added **${num(amount)}** XP to **${target}**.`,
         fields: [
           { name: '👤 Member', value: `${target}`, inline: true },
@@ -103,7 +105,7 @@ export async function handleAuraCommand(message) {
       const user = removeAura(guildId, target.id, amount);
       const embed = auraCard(target, {
         color: BAD_COLOR,
-        headline: '🗑️ Aura removed',
+        headline: `${MINUS} Aura removed`,
         description: `Removed **${num(amount)}** XP from **${target}**.`,
         fields: [
           { name: '👤 Member', value: `${target}`, inline: true },
@@ -126,18 +128,22 @@ export async function handleAuraCommand(message) {
   const xp = worth.xp ?? 0;
   const level = worth.level ?? 1;
   const balance = worth.balance ?? 0;
-  const embed = auraCard(target, {
-    color: GOOD_COLOR,
-    headline: '✨ Aura',
-    description:
-      `**${target}** radiates an aura of **level ${level}**.\n` +
-      `> **${num(xp)}** XP · **${num(balance)}** ${RPG.currency.emoji} ${RPG.currency.name}`,
-    fields: [
-      { name: '🎚 Level', value: `**${level}**`, inline: true },
-      { name: '✨ XP', value: `**${num(xp)}**`, inline: true },
-      { name: `${RPG.currency.emoji} ${RPG.currency.name}`, value: `**${num(balance)}**`, inline: true },
-    ],
-    gif: pick(AURA_GIFS),
-  });
+  const embed = new EmbedBuilder()
+    .setColor(GOOD_COLOR)
+    .setThumbnail(avatarOf(target, 256))
+    .setDescription(`### ✨ Aura\n${target} · Level **${num(level)}**`)
+    .addFields(
+      {
+        name: 'Aura points',
+        value: `✨ **${num(xp)}** XP · ${RPG.currency.emoji} **${num(balance)}** ${RPG.currency.name}`,
+      },
+      {
+        name: 'Staff tools',
+        value: '`aura add @member amount` · `aura remove @member amount`',
+      },
+    )
+    .setFooter({ text: 'Aura grows with XP and level' })
+    .setTimestamp()
+    .setImage(pick(AURA_GIFS));
   await message.reply({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => {});
 }

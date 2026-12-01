@@ -141,6 +141,9 @@ export function openDatabase(filename = config.databasePath) {
     addColumn('giveaway_entries', 'bonus', 'bonus INTEGER NOT NULL DEFAULT 0');
     db.pragma('user_version = 20');
   }
+  // v21: reputation scores and daily rep+ / rep- allowances. Both tables come
+  // from schema.sql above.
+  if (version < 21) db.pragma('user_version = 21');
   log.info(`database ready at ${filename}`);
   return db;
 }

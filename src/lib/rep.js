@@ -1,6 +1,7 @@
 import { EmbedBuilder, PermissionFlagsBits } from 'discord.js';
 import { countVouches, vouchStats, insertVouch, recentVouches, markVouchRemoved } from './vouches.js';
 import { isBotOwner } from './owners.js';
+import { DEFAULT_REP_AMOUNT, repAllowance, repScore, giveRep, adjustRepScore } from './rep-score.js';
 
 const GOOD_REP_GIFS = [
   'https://media.giphy.com/media/3o7TKSjRrfIPjeiVyM/giphy.gif',
@@ -19,6 +20,8 @@ const BAD_REP_GIFS = [
   'https://media.giphy.com/media/3o7TKVUn7iM8FkZx6E/giphy.gif',
 ];
 
+const PLUS = '➕';
+const MINUS = '➖';
 const GOOD_COLOR = 0x57f287;
 const BAD_COLOR = 0xed4245;
 const NEUTRAL_COLOR = 0x95a5a6;
@@ -46,12 +49,132 @@ function repCard(target, { color, headline, description, fields = [], gif }) {
   return embed;
 }
 
+/**
+ * The reply for `rep+` / `rep-`: who was given what, by whom, and how much of
+ * the giver's daily allowance is left, with a fitting reaction GIF below.
+ */
+function repResultCard({ color, headline, sign, target, amount, author, remaining, gif }) {
+  return new EmbedBuilder()
+    .setColor(color)
+    .setDescription(
+      `**${headline}**\n\n` +
+      `${sign} ${target} **${sign === PLUS ? '+' : '−'}${num(amount)} reputation**\n\n` +
+      `Given by ${author} · **${num(remaining)}** ${sign === PLUS ? 'positive' : 'negative'} points remaining`,
+    )
+    .setImage(gif);
+}
+
+/** `rep` profile card: score, the viewer's daily points and how to give them. */
+function repProfileCard(target, { color, score, allowance, gif }) {
+  return new EmbedBuilder()
+    .setColor(color)
+    .setThumbnail(avatarOf(target, 256))
+    .setDescription(`### ⭐ Reputation\n${target} · **${num(score)}** rep`)
+    .addFields(
+      {
+        name: 'Available points',
+        value: `${PLUS} **${num(allowance.positive)}** positive · ${MINUS} **${num(allowance.negative)}** negative`,
+      },
+      {
+        name: 'Give reputation',
+        value: '`rep+ @user amount` · `rep- @user amount`',
+      },
+    )
+    .setFooter({ text: 'Points refresh every day' })
+    .setTimestamp()
+    .setImage(gif);
+}
+
 export async function handleRepCommand(message) {
   const content = message.content.trim();
-  if (!/^rep(?:\s|$)/i.test(content)) return;
+  if (!/^rep(?:[+-]|\s|$)/i.test(content)) return;
   const guildId = message.guild.id;
   const canManage = isBotOwner(message.author.id)
     || Boolean(message.member?.permissions?.has?.(PermissionFlagsBits.ManageGuild));
+
+  // rep+ @member [amount]
+  if (/^rep\+/i.test(content)) {
+    const target = message.mentions.users.first();
+    if (!target) {
+      await message.reply({ content: 'Usage: `rep+ @member [amount]`', allowedMentions: { parse: [] } }).catch(() => {});
+      return;
+    }
+    if (target.id === message.author.id) {
+      await message.reply({ content: 'You cannot give reputation to yourself.', allowedMentions: { parse: [] } }).catch(() => {});
+      return;
+    }
+    if (target.bot) {
+      await message.reply({ content: 'Bots cannot collect reputation.', allowedMentions: { parse: [] } }).catch(() => {});
+      return;
+    }
+    const amountMatch = content.replace(/<@!?\d+>/g, ' ').match(/\b(\d+)\b/);
+    const requested = amountMatch ? Number(amountMatch[1]) : DEFAULT_REP_AMOUNT;
+    if (!Number.isFinite(requested) || requested <= 0) {
+      await message.reply({ content: 'Usage: `rep+ @member [amount]`', allowedMentions: { parse: [] } }).catch(() => {});
+      return;
+    }
+    const allowance = repAllowance(guildId, message.author.id);
+    if (allowance.positive <= 0) {
+      await message.reply({ content: 'You have no positive reputation points left today.', allowedMentions: { parse: [] } }).catch(() => {});
+      return;
+    }
+    const amount = Math.min(requested, allowance.positive);
+    const result = giveRep({ guildId, authorId: message.author.id, targetId: target.id, amount, positive: true });
+    const embed = repResultCard({
+      color: GOOD_COLOR,
+      headline: 'Reputation given',
+      sign: PLUS,
+      target,
+      amount,
+      author: message.author,
+      remaining: result.remaining.positive,
+      gif: isBotOwner(target.id) ? pick(CAR_REP_GIFS) : pick(GOOD_REP_GIFS),
+    });
+    await message.reply({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => {});
+    return;
+  }
+
+  // rep- @member [amount]
+  if (/^rep-/i.test(content)) {
+    const target = message.mentions.users.first();
+    if (!target) {
+      await message.reply({ content: 'Usage: `rep- @member [amount]`', allowedMentions: { parse: [] } }).catch(() => {});
+      return;
+    }
+    if (target.id === message.author.id) {
+      await message.reply({ content: 'You cannot give reputation to yourself.', allowedMentions: { parse: [] } }).catch(() => {});
+      return;
+    }
+    if (target.bot) {
+      await message.reply({ content: 'Bots cannot collect reputation.', allowedMentions: { parse: [] } }).catch(() => {});
+      return;
+    }
+    const amountMatch = content.replace(/<@!?\d+>/g, ' ').match(/\b(\d+)\b/);
+    const requested = amountMatch ? Number(amountMatch[1]) : DEFAULT_REP_AMOUNT;
+    if (!Number.isFinite(requested) || requested <= 0) {
+      await message.reply({ content: 'Usage: `rep- @member [amount]`', allowedMentions: { parse: [] } }).catch(() => {});
+      return;
+    }
+    const allowance = repAllowance(guildId, message.author.id);
+    if (allowance.negative <= 0) {
+      await message.reply({ content: 'You have no negative reputation points left today.', allowedMentions: { parse: [] } }).catch(() => {});
+      return;
+    }
+    const amount = Math.min(requested, allowance.negative);
+    const result = giveRep({ guildId, authorId: message.author.id, targetId: target.id, amount, positive: false });
+    const embed = repResultCard({
+      color: BAD_COLOR,
+      headline: 'Reputation removed',
+      sign: MINUS,
+      target,
+      amount,
+      author: message.author,
+      remaining: result.remaining.negative,
+      gif: isBotOwner(target.id) ? pick(CAR_REP_GIFS) : pick(BAD_REP_GIFS),
+    });
+    await message.reply({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => {});
+    return;
+  }
 
   // rep add @member [reason]
   if (/^rep\s+add\b/i.test(content)) {
@@ -82,10 +205,11 @@ export async function handleRepCommand(message) {
         messageId: message.id,
       });
       const total = countVouches(guildId, target.id);
+      adjustRepScore(guildId, target.id, 1, true);
       const embed = repCard(target, {
         color: GOOD_COLOR,
-        headline: '✅ Reputation added',
-        description: `**${target}** now holds **${num(total)}** vouch${total === 1 ? '' : 'es'}.`,
+        headline: `${PLUS} Reputation added`,
+        description: `**${target}** now holds **${num(total)}** vouch${total === 1 ? '' : 'es'} and **${num(repScore(guildId, target.id))}** rep.`,
         fields: [
           { name: '👤 Member', value: `${target}`, inline: true },
           { name: '🖋️ Added by', value: `${message.author}`, inline: true },
@@ -116,7 +240,7 @@ export async function handleRepCommand(message) {
       const removed = markVouchRemoved(guildId, vouchId, message.author.id, 'Removed via rep remove');
       const embed = new EmbedBuilder()
         .setColor(removed ? BAD_COLOR : NEUTRAL_COLOR)
-        .setTitle(removed ? '🗑️ Reputation removed' : 'Nothing removed')
+        .setTitle(removed ? `${MINUS} Reputation removed` : 'Nothing removed')
         .setDescription(
           removed
             ? `Vouch \`#${vouchId}\` was taken down.`
@@ -141,10 +265,11 @@ export async function handleRepCommand(message) {
     const removedId = recent[0].id;
     markVouchRemoved(guildId, removedId, message.author.id, 'Removed via rep remove');
     const total = countVouches(guildId, target.id);
+    adjustRepScore(guildId, target.id, 1, false);
     const embed = repCard(target, {
       color: BAD_COLOR,
-      headline: '🗑️ Reputation removed',
-      description: `The latest vouch for **${target}** was taken down — **${num(total)}** left.`,
+      headline: `${MINUS} Reputation removed`,
+      description: `The latest vouch for **${target}** was taken down — **${num(total)}** left · **${num(repScore(guildId, target.id))}** rep.`,
       fields: [
         { name: '🆔 Vouch', value: `\`#${removedId}\``, inline: true },
         { name: '🛡️ Removed by', value: `${message.author}`, inline: true },
@@ -158,19 +283,12 @@ export async function handleRepCommand(message) {
 
   // rep [@member]
   const target = message.mentions.users.first() || message.author;
-  const total = countVouches(guildId, target.id);
-  const stats = vouchStats(guildId, target.id);
-  const embed = repCard(target, {
-    color: total > 0 ? GOOD_COLOR : NEUTRAL_COLOR,
-    headline: '🏅 Reputation',
-    description:
-      `**${target}** has been vouched **${num(total)}** time${total === 1 ? '' : 's'}.\n` +
-      '> Reputation is earned from other members, never from yourself.',
-    fields: [
-      { name: '📥 Received', value: `**${num(stats.received)}**`, inline: true },
-      { name: '📤 Given', value: `**${num(stats.given)}**`, inline: true },
-      { name: '🧮 Total', value: `**${num(total)}**`, inline: true },
-    ],
+  const score = repScore(guildId, target.id);
+  const allowance = repAllowance(guildId, message.author.id);
+  const embed = repProfileCard(target, {
+    color: score > 0 ? GOOD_COLOR : score < 0 ? BAD_COLOR : NEUTRAL_COLOR,
+    score,
+    allowance,
     gif: isBotOwner(target.id) ? pick(CAR_REP_GIFS) : undefined,
   });
   await message.reply({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => {});
