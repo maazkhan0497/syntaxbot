@@ -13,6 +13,7 @@
  */
 import { logger } from './logger.js';
 import { guildSummary } from './server-facts.js';
+import { webSearch, webSearchEnabled, formatSearchContext } from './web-search.js';
 import { AOT_LORE_FACTS, AOTR_GAME_FACTS } from './aotr-knowledge.js';
 import { commandPayload } from '../commands/index.js';
 
@@ -117,10 +118,25 @@ export async function aiChatReply({
   const text = String(content || '').trim().slice(0, 1200);
   if (!text) return null;
 
+  // Optionally pull live web context for questions.
+  let searchContext = '';
+  const looksLikeQuestion = /\?/.test(text) || /\b(what|who|when|where|why|how|is|are|does|do|can|tell me|explain)\b/i.test(text);
+  if (webSearchEnabled(env) && looksLikeQuestion) {
+    try {
+      const result = await webSearch(text, env);
+      searchContext = formatSearchContext(result);
+    } catch {
+      searchContext = '';
+    }
+  }
+
+  const userContent = searchContext
+    ? `${text}\n\n[Web search results]\n${searchContext}`
+    : text;
   const messages = [
     { role: 'system', content: systemPrompt(guild) },
     ...history.slice(-HISTORY_LIMIT),
-    { role: 'user', content: text },
+    { role: 'user', content: userContent },
   ];
 
   const controller = new AbortController();
