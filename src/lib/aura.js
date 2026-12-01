@@ -1,4 +1,14 @@
-import { EmbedBuilder, PermissionFlagsBits } from 'discord.js';
+import {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  EmbedBuilder,
+  ModalBuilder,
+  PermissionFlagsBits,
+  TextInputBuilder,
+  TextInputStyle,
+  UserSelectMenuBuilder,
+} from 'discord.js';
 import { netWorth, grantAura, removeAura } from './rpg-db.js';
 import { RPG } from './rpg-config.js';
 import { isBotOwner } from './owners.js';
@@ -21,6 +31,15 @@ const MINUS = '➖';
 const GOOD_COLOR = 0x9b59b6;
 const BAD_COLOR = 0xed4245;
 const NEUTRAL_COLOR = 0x95a5a6;
+const MENU_COLOR = 0x5865f2;
+
+const BUTTON_ADD = 'aura:add';
+const BUTTON_REMOVE = 'aura:remove';
+const BUTTON_STATS = 'aura:stats';
+const SELECT_TARGET = 'aura:target';
+const MODAL_AMOUNT = 'aura:amount';
+const MAX_AURA_AMOUNT = 1_000_000;
+const DEFAULT_AURA_AMOUNT = 100;
 
 function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 function num(value) { return Number(value || 0).toLocaleString('en-US'); }
@@ -38,6 +57,192 @@ function auraCard(target, { color, headline, description, fields = [], gif }) {
   if (fields.length) embed.addFields(fields);
   if (gif) embed.setImage(gif);
   return embed;
+}
+
+/** The card posted by `aura`: a GIF banner with Aura + / Aura - controls. */
+function auraMenuCard(target, { level, gif }) {
+  return new EmbedBuilder()
+    .setColor(MENU_COLOR)
+    .setDescription(
+      '## ✨ Aura\n' +
+      `${target} · Level **${num(level)}**\n` +
+      'Add or remove aura from members with simple controls.',
+    )
+    .setImage(gif);
+}
+
+function auraMenuRow() {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId(BUTTON_ADD).setLabel('Aura +').setEmoji(PLUS).setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId(BUTTON_REMOVE).setLabel('Aura -').setEmoji(MINUS).setStyle(ButtonStyle.Danger),
+    new ButtonBuilder().setCustomId(BUTTON_STATS).setLabel('Stats').setEmoji('📊').setStyle(ButtonStyle.Secondary),
+  );
+}
+
+/** The aura profile card: level, XP and the shard balance. */
+function auraProfileCard(target, { level, xp, balance, gif }) {
+  return new EmbedBuilder()
+    .setColor(GOOD_COLOR)
+    .setThumbnail(avatarOf(target, 256))
+    .setDescription(`### ✨ Aura\n${target} · Level **${num(level)}**`)
+    .addFields(
+      {
+        name: 'Aura points',
+        value: `✨ **${num(xp)}** XP · ${RPG.currency.emoji} **${num(balance)}** ${RPG.currency.name}`,
+      },
+      {
+        name: 'Staff tools',
+        value: '`aura add @member amount` · `aura remove @member amount` · or press the buttons on `aura`',
+      },
+    )
+    .setFooter({ text: 'Aura grows with XP and level' })
+    .setTimestamp()
+    .setImage(gif);
+}
+
+/** Grant or take aura and reply with the result card. */
+async function applyAura({ guildId, author, target, positive, amount, reply }) {
+  if (target.bot) {
+    await reply({ content: 'Bots cannot hold aura.' });
+    return;
+  }
+  const value = Math.min(Math.max(1, amount || DEFAULT_AURA_AMOUNT), MAX_AURA_AMOUNT);
+  try {
+    const user = positive
+      ? grantAura(guildId, target.id, value)
+      : removeAura(guildId, target.id, value);
+    const embed = auraCard(target, {
+      color: positive ? GOOD_COLOR : BAD_COLOR,
+      headline: `${positive ? PLUS : MINUS} Aura ${positive ? 'added' : 'removed'}`,
+      description: `${positive ? 'Added' : 'Removed'} **${num(value)}** XP ${positive ? 'to' : 'from'} **${target}**.`,
+      fields: [
+        { name: '👤 Member', value: `${target}`, inline: true },
+        { name: positive ? '🖋️ Added by' : '🖋️ Removed by', value: `${author}`, inline: true },
+        { name: '📈 Level', value: `**${num(user.level)}**`, inline: true },
+        { name: '💫 XP', value: `**${num(user.xp)}**`, inline: true },
+      ],
+      gif: pick(positive ? GOOD_AURA_GIFS : BAD_AURA_GIFS),
+    });
+    await reply({ embeds: [embed] });
+  } catch (error) {
+    await reply({ content: `Could not ${positive ? 'add' : 'remove'} aura: ${error.message || 'unknown error'}` });
+  }
+}
+
+/** Buttons -> member picker -> amount prompt, scoped to the member who ran `aura`. */
+async function runAuraMenu({ message, guildId, target, level }) {
+  const reply = await message
+    .reply({
+      embeds: [auraMenuCard(target, { level, gif: pick(AURA_GIFS) })],
+      components: [auraMenuRow()],
+      allowedMentions: { parse: [] },
+    })
+    .catch(() => null);
+  if (!reply) return;
+
+  let press;
+  try {
+    press = await reply.awaitMessageComponent({
+      filter: (component) => component.user.id === message.author.id,
+      time: 90_000,
+    });
+  } catch {
+    await reply.edit({ components: [] }).catch(() => {});
+    return;
+  }
+
+  if (press.customId === BUTTON_STATS) {
+    const worth = netWorth(guildId, message.author.id);
+    await press.reply({
+      embeds: [auraProfileCard(message.author, {
+        level: worth.level ?? 1,
+        xp: worth.xp ?? 0,
+        balance: worth.balance ?? 0,
+        gif: pick(AURA_GIFS),
+      })],
+      ephemeral: true,
+    }).catch(() => {});
+    return;
+  }
+
+  const positive = press.customId === BUTTON_ADD;
+  const selectRow = new ActionRowBuilder().addComponents(
+    new UserSelectMenuBuilder()
+      .setCustomId(SELECT_TARGET)
+      .setPlaceholder(positive ? 'Choose a member to add aura to' : 'Choose a member to remove aura from')
+      .setMinValues(1)
+      .setMaxValues(1),
+  );
+  await press.reply({
+    content: `${positive ? PLUS : MINUS} Pick the member whose aura you want to ${positive ? 'raise' : 'lower'}, then type the amount.`,
+    components: [selectRow],
+    ephemeral: true,
+  }).catch(() => {});
+
+  let picked;
+  try {
+    const picker = await press.fetchReply();
+    picked = await picker.awaitMessageComponent({
+      filter: (component) => component.user.id === message.author.id && component.isUserSelectMenu(),
+      time: 90_000,
+    });
+  } catch {
+    return;
+  }
+
+  const targetId = picked.values?.[0];
+  const member = await message.client.users.fetch(targetId).catch(() => null);
+  if (!member) {
+    await picked.update({ content: 'That member could not be found.', components: [] }).catch(() => {});
+    return;
+  }
+  if (member.bot) {
+    await picked.update({ content: 'Bots cannot hold aura.', components: [] }).catch(() => {});
+    return;
+  }
+
+  const modal = new ModalBuilder()
+    .setCustomId(MODAL_AMOUNT)
+    .setTitle(positive ? 'Add aura' : 'Remove aura')
+    .addComponents(
+      new ActionRowBuilder().addComponents(
+        new TextInputBuilder()
+          .setCustomId('amount')
+          .setLabel('XP amount (max 1,000,000)')
+          .setPlaceholder(`Leave empty for ${DEFAULT_AURA_AMOUNT}`)
+          .setStyle(TextInputStyle.Short)
+          .setRequired(false)
+          .setMaxLength(7),
+      ),
+    );
+  await picked.showModal(modal).catch(() => {});
+
+  let submitted;
+  try {
+    submitted = await picked.channel.awaitModalSubmit({
+      filter: (component) => component.user.id === message.author.id && component.customId === MODAL_AMOUNT,
+      time: 90_000,
+    });
+  } catch {
+    return;
+  }
+
+  const typed = submitted.fields.getTextInputValue('amount').trim();
+  const amount = typed ? Number(typed) : DEFAULT_AURA_AMOUNT;
+  if (!Number.isFinite(amount) || amount <= 0) {
+    await submitted.reply({ content: 'Enter a whole number above 0.', ephemeral: true }).catch(() => {});
+    return;
+  }
+
+  await press.editReply({ components: [] }).catch(() => {});
+  await applyAura({
+    guildId,
+    author: message.author,
+    target: member,
+    positive,
+    amount,
+    reply: (payload) => submitted.reply({ ...payload, ephemeral: true }),
+  });
 }
 
 export async function handleAuraCommand(message) {
@@ -63,33 +268,19 @@ export async function handleAuraCommand(message) {
     const target = message.mentions.users.first();
     const amountMatch = content.match(/(\d+)/g);
     const parsed = amountMatch ? Number(amountMatch[amountMatch.length - 1]) : NaN;
-    const amount = Math.min(parsed, 1_000_000);
+    const amount = Math.min(parsed, MAX_AURA_AMOUNT);
     if (!target || !Number.isFinite(amount) || amount <= 0) {
       await message.reply({ content: 'Usage: `aura add @member <amount>`', allowedMentions: { parse: [] } }).catch(() => {});
       return;
     }
-    if (target.bot) {
-      await message.reply({ content: 'Bots cannot hold aura.', allowedMentions: { parse: [] } }).catch(() => {});
-      return;
-    }
-    try {
-      const user = grantAura(guildId, target.id, amount);
-      const embed = auraCard(target, {
-        color: GOOD_COLOR,
-        headline: `${PLUS} Aura added`,
-        description: `Added **${num(amount)}** XP to **${target}**.`,
-        fields: [
-          { name: '👤 Member', value: `${target}`, inline: true },
-          { name: '🖋️ Added by', value: `${message.author}`, inline: true },
-          { name: '📈 Level', value: `**${num(user.level)}**`, inline: true },
-          { name: '💫 XP', value: `**${num(user.xp)}**`, inline: true },
-        ],
-        gif: pick(GOOD_AURA_GIFS),
-      });
-      await message.reply({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => {});
-    } catch (error) {
-      await message.reply({ content: `Could not add aura: ${error.message || 'unknown error'}`, allowedMentions: { parse: [] } }).catch(() => {});
-    }
+    await applyAura({
+      guildId,
+      author: message.author,
+      target,
+      positive: true,
+      amount,
+      reply: (payload) => message.reply({ ...payload, allowedMentions: { parse: [] } }),
+    });
     return;
   }
 
@@ -102,58 +293,34 @@ export async function handleAuraCommand(message) {
     const target = message.mentions.users.first();
     const amountMatch = content.match(/(\d+)/g);
     const parsed = amountMatch ? Number(amountMatch[amountMatch.length - 1]) : NaN;
-    const amount = Math.min(parsed, 1_000_000);
+    const amount = Math.min(parsed, MAX_AURA_AMOUNT);
     if (!target || !Number.isFinite(amount) || amount <= 0) {
       await message.reply({ content: 'Usage: `aura remove @member <amount>`', allowedMentions: { parse: [] } }).catch(() => {});
       return;
     }
-    if (target.bot) {
-      await message.reply({ content: 'Bots cannot hold aura.', allowedMentions: { parse: [] } }).catch(() => {});
-      return;
-    }
-    try {
-      const user = removeAura(guildId, target.id, amount);
-      const embed = auraCard(target, {
-        color: BAD_COLOR,
-        headline: `${MINUS} Aura removed`,
-        description: `Removed **${num(amount)}** XP from **${target}**.`,
-        fields: [
-          { name: '👤 Member', value: `${target}`, inline: true },
-          { name: '🖋️ Removed by', value: `${message.author}`, inline: true },
-          { name: '📈 Level', value: `**${num(user.level)}**`, inline: true },
-          { name: '💫 XP', value: `**${num(user.xp)}**`, inline: true },
-        ],
-        gif: pick(BAD_AURA_GIFS),
-      });
-      await message.reply({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => {});
-    } catch (error) {
-      await message.reply({ content: `Could not remove aura: ${error.message || 'unknown error'}`, allowedMentions: { parse: [] } }).catch(() => {});
-    }
+    await applyAura({
+      guildId,
+      author: message.author,
+      target,
+      positive: false,
+      amount,
+      reply: (payload) => message.reply({ ...payload, allowedMentions: { parse: [] } }),
+    });
     return;
   }
 
   // aura [@member]
   const target = message.mentions.users.first() || message.author;
   const worth = netWorth(guildId, target.id);
-  const xp = worth.xp ?? 0;
-  const level = worth.level ?? 1;
-  const balance = worth.balance ?? 0;
-  const embed = new EmbedBuilder()
-    .setColor(GOOD_COLOR)
-    .setThumbnail(avatarOf(target, 256))
-    .setDescription(`### ✨ Aura\n${target} · Level **${num(level)}**`)
-    .addFields(
-      {
-        name: 'Aura points',
-        value: `✨ **${num(xp)}** XP · ${RPG.currency.emoji} **${num(balance)}** ${RPG.currency.name}`,
-      },
-      {
-        name: 'Staff tools',
-        value: '`aura add @member amount` · `aura remove @member amount`',
-      },
-    )
-    .setFooter({ text: 'Aura grows with XP and level' })
-    .setTimestamp()
-    .setImage(pick(AURA_GIFS));
+  if (canManage) {
+    await runAuraMenu({ message, guildId, target, level: worth.level ?? 1 });
+    return;
+  }
+  const embed = auraProfileCard(target, {
+    level: worth.level ?? 1,
+    xp: worth.xp ?? 0,
+    balance: worth.balance ?? 0,
+    gif: pick(AURA_GIFS),
+  });
   await message.reply({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => {});
 }
