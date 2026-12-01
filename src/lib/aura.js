@@ -4,10 +4,7 @@ import { RPG } from './rpg-config.js';
 import { isBotOwner } from './owners.js';
 
 const AURA_GIFS = [
-  'https://media.giphy.com/media/3o7TKMt1VVNkHV2PaE/giphy.gif',
-  'https://media.giphy.com/media/l0MYEqEzwMWFCg8rm/giphy.gif',
-  'https://media.giphy.com/media/26ufdipQqU2lhNA4g/giphy.gif',
-  'https://media.giphy.com/media/l0MYEqEzwMWFCg8rm/giphy.gif',
+  'https://media.giphy.com/media/DPkqzw5gYlhb5RyQzg/giphy.gif',
 ];
 const GOOD_AURA_GIFS = [
   'https://media.giphy.com/media/3o7TKSjRrfIPjeiVyM/giphy.gif',
