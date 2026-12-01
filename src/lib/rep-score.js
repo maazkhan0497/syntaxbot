@@ -59,11 +59,13 @@ export function adjustRepScore(guildId, userId, amount, positive = true, now = D
  * Spend part of the author's daily allowance and move the target's score.
  * Returns the target's new score and the author's remaining allowance.
  */
-export function giveRep({ guildId, authorId, targetId, amount, positive = true, now = Date.now() }) {
+export function giveRep({
+  guildId, authorId, targetId, amount, positive = true, unlimited = false, now = Date.now(),
+}) {
   const value = Math.max(0, Math.floor(Number(amount) || 0));
   adjustRepScore(guildId, targetId, value, positive, now);
 
-  if (value > 0) {
+  if (value > 0 && !unlimited) {
     const column = positive ? 'positive_used' : 'negative_used';
     getDb().prepare(`UPDATE rep_points SET ${column} = ${column} + ?
       WHERE guild_id=? AND user_id=? AND day=?`)

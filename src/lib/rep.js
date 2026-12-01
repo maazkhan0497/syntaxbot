@@ -44,6 +44,13 @@ const BUTTON_STATS = 'rep:stats';
 const SELECT_TARGET = 'rep:target';
 
 function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+/** Amount typed after the mention, e.g. `rep+ @Ghost 25`. */
+function amountFrom(content) {
+  const match = content.replace(/<@!?\d+>/g, ' ').match(/\b(\d+)\b/);
+  const value = match ? Number(match[1]) : DEFAULT_REP_AMOUNT;
+  return Number.isFinite(value) && value > 0 ? value : DEFAULT_REP_AMOUNT;
+}
 function num(value) { return Number(value || 0).toLocaleString('en-US'); }
 function avatarOf(user, size) { return user.displayAvatarURL({ extension: 'png', size }); }
 function nameOf(target) { return target.globalName || target.username; }
@@ -76,7 +83,7 @@ function repProfileCard(target, { color, score, allowance, gif }) {
     .addFields(
       {
         name: 'Available points',
-        value: `${PLUS} **${num(allowance.positive)}** positive · ${MINUS} **${num(allowance.negative)}** negative`,
+        value: `${PLUS} **${allowance.positive === null ? '∞' : num(allowance.positive)}** positive · ${MINUS} **${allowance.negative === null ? '∞' : num(allowance.negative)}** negative`,
       },
       {
         name: 'Give reputation',
@@ -95,13 +102,16 @@ function repResultCard({ color, headline, sign, target, amount, author, remainin
     .setDescription(
       `**${headline}**\n\n` +
       `${sign} ${target} **${sign === PLUS ? '+' : '−'}${num(amount)} reputation**\n\n` +
-      `Given by ${author} · **${num(remaining)}** ${sign === PLUS ? 'positive' : 'negative'} points remaining`,
+      `Given by ${author} · **${remaining === null ? '∞' : num(remaining)}** ${sign === PLUS ? 'positive' : 'negative'} points remaining`,
     )
     .setImage(gif);
 }
 
+/** The bot owner gives and takes reputation without any daily limit. */
+const OWNER_MAX_AMOUNT = 1_000_000;
+
 /** Apply one give/take action and reply with the result card. */
-async function applyRep({ guildId, author, target, positive, reply }) {
+async function applyRep({ guildId, author, target, positive, requestedAmount, reply }) {
   if (target.id === author.id) {
     await reply({ content: 'You cannot give reputation to yourself.' });
     return;
@@ -110,14 +120,24 @@ async function applyRep({ guildId, author, target, positive, reply }) {
     await reply({ content: 'Bots cannot collect reputation.' });
     return;
   }
+  const owner = isBotOwner(author.id);
   const allowance = repAllowance(guildId, author.id);
   const left = positive ? allowance.positive : allowance.negative;
-  if (left <= 0) {
+  if (!owner && left <= 0) {
     await reply({ content: `You have no ${positive ? 'positive' : 'negative'} reputation points left today.` });
     return;
   }
-  const amount = Math.min(DEFAULT_REP_AMOUNT, left);
-  const result = giveRep({ guildId, authorId: author.id, targetId: target.id, amount, positive });
+  const amount = owner
+    ? Math.min(Math.max(1, requestedAmount || DEFAULT_REP_AMOUNT), OWNER_MAX_AMOUNT)
+    : Math.min(DEFAULT_REP_AMOUNT, left);
+  const result = giveRep({
+    guildId,
+    authorId: author.id,
+    targetId: target.id,
+    amount,
+    positive,
+    unlimited: owner,
+  });
   const embed = repResultCard({
     color: positive ? GOOD_COLOR : BAD_COLOR,
     headline: positive ? 'Reputation given' : 'Reputation removed',
@@ -125,7 +145,7 @@ async function applyRep({ guildId, author, target, positive, reply }) {
     target,
     amount,
     author,
-    remaining: positive ? result.remaining.positive : result.remaining.negative,
+    remaining: owner ? null : (positive ? result.remaining.positive : result.remaining.negative),
     gif: isBotOwner(target.id) ? pick(CAR_REP_GIFS) : pick(positive ? GOOD_REP_GIFS : BAD_REP_GIFS),
   });
   await reply({ embeds: [embed] });
@@ -211,6 +231,7 @@ async function runRepMenu({ message, guildId }) {
     author: message.author,
     target,
     positive,
+    requestedAmount: DEFAULT_REP_AMOUNT,
     reply: (payload) => picked.editReply({ components: [], ...payload }),
   });
 }
@@ -239,6 +260,7 @@ export async function handleRepCommand(message) {
       author: message.author,
       target,
       positive: true,
+      requestedAmount: amountFrom(content),
       reply: (payload) => message.reply({ ...payload, allowedMentions: { parse: [] } }),
     });
     return;
@@ -256,6 +278,7 @@ export async function handleRepCommand(message) {
       author: message.author,
       target,
       positive: false,
+      requestedAmount: amountFrom(content),
       reply: (payload) => message.reply({ ...payload, allowedMentions: { parse: [] } }),
     });
     return;
@@ -265,10 +288,11 @@ export async function handleRepCommand(message) {
   const mentioned = message.mentions.users.first();
   if (mentioned) {
     const score = repScore(guildId, mentioned.id);
+    const owner = isBotOwner(message.author.id);
     const embed = repProfileCard(mentioned, {
       color: score > 0 ? GOOD_COLOR : score < 0 ? BAD_COLOR : NEUTRAL_COLOR,
       score,
-      allowance: repAllowance(guildId, message.author.id),
+      allowance: owner ? { positive: null, negative: null } : repAllowance(guildId, message.author.id),
       gif: isBotOwner(mentioned.id) ? pick(CAR_REP_GIFS) : undefined,
     });
     await message.reply({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => {});

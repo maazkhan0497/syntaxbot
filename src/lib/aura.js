@@ -62,7 +62,8 @@ export async function handleAuraCommand(message) {
     }
     const target = message.mentions.users.first();
     const amountMatch = content.match(/(\d+)/g);
-    const amount = amountMatch ? Number(amountMatch[amountMatch.length - 1]) : NaN;
+    const parsed = amountMatch ? Number(amountMatch[amountMatch.length - 1]) : NaN;
+    const amount = Math.min(parsed, 1_000_000);
     if (!target || !Number.isFinite(amount) || amount <= 0) {
       await message.reply({ content: 'Usage: `aura add @member <amount>`', allowedMentions: { parse: [] } }).catch(() => {});
       return;
@@ -100,7 +101,8 @@ export async function handleAuraCommand(message) {
     }
     const target = message.mentions.users.first();
     const amountMatch = content.match(/(\d+)/g);
-    const amount = amountMatch ? Number(amountMatch[amountMatch.length - 1]) : NaN;
+    const parsed = amountMatch ? Number(amountMatch[amountMatch.length - 1]) : NaN;
+    const amount = Math.min(parsed, 1_000_000);
     if (!target || !Number.isFinite(amount) || amount <= 0) {
       await message.reply({ content: 'Usage: `aura remove @member <amount>`', allowedMentions: { parse: [] } }).catch(() => {});
       return;
