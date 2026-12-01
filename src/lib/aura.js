@@ -5,15 +5,15 @@ const AURA_GIFS = [
   'https://media.giphy.com/media/3o7TKMt1VVNkHV2PaE/giphy.gif',
   'https://media.giphy.com/media/l0MYEqEzwMWFCg8rm/giphy.gif',
   'https://media.giphy.com/media/26ufdipQqU2lhNA4g/giphy.gif',
-  'https://media.giphy.com/media/3o7TKVUn7iM8FkZx6E/giphy.gif',
+  'https://media.giphy.com/media/l0MYt5jPR6QX5pnqM/giphy.gif',
 ];
 const GOOD_AURA_GIFS = [
   'https://media.giphy.com/media/3o7TKSjRrfIPjeiVyM/giphy.gif',
   'https://media.giphy.com/media/l0MYt5jPR6QX5pnqM/giphy.gif',
 ];
 const BAD_AURA_GIFS = [
-  'https://media.giphy.com/media/3o7TKr3nzbh5WgCFuE/giphy.gif',
   'https://media.giphy.com/media/l0HlBO7eyXzSZkJri/giphy.gif',
+  'https://media.giphy.com/media/l0MYt5jPR6QX5pnqM/giphy.gif',
 ];
 
 function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
@@ -36,8 +36,9 @@ export async function handleAuraCommand(message) {
   const content = message.content.trim();
   if (!/^aura(?:\s|$)/i.test(content)) return;
   const guildId = message.guild.id;
-  const canManage = Boolean(message.member?.permissions?.has?.('ManageGuild'));
+  const canManage = message.member?.permissions?.has?.('ManageGuild') || false;
 
+  // aura add @member <amount>
   if (/^aura\s+add\b/i.test(content)) {
     if (!canManage) {
       await message.reply({ content: 'You need Manage Server to add aura.', allowedMentions: { parse: [] } }).catch(() => {});
@@ -74,6 +75,7 @@ export async function handleAuraCommand(message) {
     return;
   }
 
+  // aura remove @member <amount>
   if (/^aura\s+remove\b/i.test(content)) {
     if (!canManage) {
       await message.reply({ content: 'You need Manage Server to remove aura.', allowedMentions: { parse: [] } }).catch(() => {});
@@ -105,11 +107,12 @@ export async function handleAuraCommand(message) {
       );
       await message.reply({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => {});
     } catch (error) {
-      await message.reply({ content: `Could not remove aura: ${error.message || 'unknown error'}`, allowedMentions: { parse: [] } }).catch(() => {});
+      await message.reply({ content: `Could not add aura: ${error.message || 'unknown error'}`, allowedMentions: { parse: [] } }).catch(() => {});
     }
     return;
   }
 
+  // aura [@member]
   const target = message.mentions.users.first() || message.author;
   const worth = netWorth(guildId, target.id);
   const xp = worth.xp ?? 0;

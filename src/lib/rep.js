@@ -7,8 +7,8 @@ const GOOD_REP_GIFS = [
   'https://media.giphy.com/media/111ebonMs90YLu/giphy.gif',
 ];
 const BAD_REP_GIFS = [
-  'https://media.giphy.com/media/3o7TKr3nzbh5WgCFuE/giphy.gif',
   'https://media.giphy.com/media/l0HlBO7eyXzSZkJri/giphy.gif',
+  'https://media.giphy.com/media/l0MYt5jPR6QX5pnqM/giphy.gif',
   'https://media.giphy.com/media/3o6Zt6KHxJTbXCnSvu/giphy.gif',
 ];
 
@@ -32,10 +32,12 @@ export async function handleRepCommand(message) {
   const content = message.content.trim();
   if (!/^rep(?:\s|$)/i.test(content)) return;
   const guildId = message.guild.id;
-  const canManage = Boolean(message.member?.permissions?.has?.('ManageGuild'));
+  const canManage = message.member?.permissions?.has?.('ManageGuild') || false;
+  const isOwner = false; // keep simple; owners handled via permissions
 
+  // rep add @member [reason]
   if (/^rep\s+add\b/i.test(content)) {
-    if (!canManage) {
+    if (!canManage && !isOwner) {
       await message.reply({ content: 'You need Manage Server to add reputation.', allowedMentions: { parse: [] } }).catch(() => {});
       return;
     }
@@ -48,6 +50,7 @@ export async function handleRepCommand(message) {
       await message.reply({ content: 'Bots cannot collect reputation.', allowedMentions: { parse: [] } }).catch(() => {});
       return;
     }
+    const tokens = content.split(/\s+/).slice(2);
     const reasonMatch = content.match(/^rep\s+add\s+<@!?\d+>\s*(.*)$/i);
     let reason = (reasonMatch?.[1] || '').trim();
     if (reason.length < 5) reason = 'Manual reputation grant (added by staff)';
@@ -73,8 +76,9 @@ export async function handleRepCommand(message) {
     return;
   }
 
+  // rep remove <id|@member>
   if (/^rep\s+remove\b/i.test(content)) {
-    if (!canManage) {
+    if (!canManage && !isOwner) {
       await message.reply({ content: 'You need Manage Server to remove reputation.', allowedMentions: { parse: [] } }).catch(() => {});
       return;
     }
@@ -91,7 +95,7 @@ export async function handleRepCommand(message) {
         .setDescription(ok ? `Vouch #${vouchId} was removed.` : `Vouch #${vouchId} was not found or already removed.`)
         .setFooter({ text: 'Vouches build reputation' })
         .setTimestamp();
-      embed.setImage(pick(ok ? BAD_REP_GIFS : BAD_REP_GIFS));
+      embed.setImage(pick(BAD_REP_GIFS));
       await message.reply({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => {});
       return;
     }
@@ -117,6 +121,7 @@ export async function handleRepCommand(message) {
     return;
   }
 
+  // rep [@member]
   const target = message.mentions.users.first() || message.author;
   const rep = countVouches(guildId, target.id);
   const stats = vouchStats(guildId, target.id);
