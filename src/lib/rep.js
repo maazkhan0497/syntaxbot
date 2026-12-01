@@ -3,6 +3,9 @@ import {
   ButtonBuilder,
   ButtonStyle,
   EmbedBuilder,
+  ModalBuilder,
+  TextInputBuilder,
+  TextInputStyle,
   UserSelectMenuBuilder,
 } from 'discord.js';
 import { isBotOwner } from './owners.js';
@@ -42,6 +45,7 @@ const BUTTON_GIVE = 'rep:give';
 const BUTTON_TAKE = 'rep:take';
 const BUTTON_STATS = 'rep:stats';
 const SELECT_TARGET = 'rep:target';
+const MODAL_AMOUNT = 'rep:amount';
 
 function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 
@@ -203,7 +207,7 @@ async function runRepMenu({ message, guildId }) {
   );
 
   await press.reply({
-    content: `${positive ? PLUS : MINUS} Pick the member you want to ${positive ? 'give' : 'take'} **${DEFAULT_REP_AMOUNT}** reputation ${positive ? 'to' : 'from'}.`,
+    content: `${positive ? PLUS : MINUS} Pick the member you want to ${positive ? 'give' : 'take'} reputation ${positive ? 'to' : 'from'}, then type the amount.`,
     components: [selectRow],
     ephemeral: true,
   }).catch(() => {});
@@ -226,14 +230,48 @@ async function runRepMenu({ message, guildId }) {
     return;
   }
 
-  await picked.deferUpdate().catch(() => {});
+  const owner = isBotOwner(message.author.id);
+  const modal = new ModalBuilder()
+    .setCustomId(MODAL_AMOUNT)
+    .setTitle(positive ? 'Give reputation' : 'Take reputation')
+    .addComponents(
+      new ActionRowBuilder().addComponents(
+        new TextInputBuilder()
+          .setCustomId('amount')
+          .setLabel(owner ? 'Amount to give (any)' : `Amount (max ${positive ? allowance.positive : allowance.negative})`)
+          .setPlaceholder(`Leave empty for ${DEFAULT_REP_AMOUNT}`)
+          .setStyle(TextInputStyle.Short)
+          .setRequired(false)
+          .setMaxLength(7),
+      ),
+    );
+  await picked.showModal(modal).catch(() => {});
+
+  let submitted;
+  try {
+    submitted = await picked.channel.awaitModalSubmit({
+      filter: (component) => component.user.id === message.author.id && component.customId === MODAL_AMOUNT,
+      time: 90_000,
+    });
+  } catch {
+    return;
+  }
+
+  const typed = submitted.fields.getTextInputValue('amount').trim();
+  const requestedAmount = typed ? Number(typed) : DEFAULT_REP_AMOUNT;
+  if (!Number.isFinite(requestedAmount) || requestedAmount <= 0) {
+    await submitted.reply({ content: 'Enter a whole number above 0.', ephemeral: true }).catch(() => {});
+    return;
+  }
+
+  await press.editReply({ components: [] }).catch(() => {});
   await applyRep({
     guildId,
     author: message.author,
     target,
     positive,
-    requestedAmount: DEFAULT_REP_AMOUNT,
-    reply: (payload) => picked.editReply({ components: [], ...payload }),
+    requestedAmount,
+    reply: (payload) => submitted.reply({ ...payload, ephemeral: true }),
   });
 }
 
