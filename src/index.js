@@ -39,7 +39,7 @@ import { syncGuildCardRoles } from './lib/rpg-roles.js';
 import { tradingAnswer } from './lib/aotr-answers.js';
 import { botWasPinged, claimAotrHelpCooldown } from './lib/ping.js';
 import {
-  claimChatCooldown, isHelpRequest, sendHumanReply, stripBotAddress,
+  claimChatCooldown, isHelpRequest, sendHumanReply, stripBotAddress, randomChatGif,
 } from './lib/human-chat.js';
 import { requiresBotOwner, isBotOwner } from './lib/owners.js';
 import { cleanupBoosterRole } from './commands/booster.js';
@@ -231,7 +231,8 @@ async function main() {
     }
     const ai = await aiChatReply({ message, guild: message.guild, content: text, history }).catch(() => null);
     if (ai) {
-      await message.reply({ content: ai, allowedMentions: { parse: [] } }).catch((error) => {
+      const finalAi = Math.random() < 0.2 ? `${ai}\n${randomChatGif()}` : ai;
+      await message.reply({ content: finalAi, allowedMentions: { parse: [] } }).catch((error) => {
         log.error(`could not send the AI reply to ${message.author.tag}`, error);
       });
       return;

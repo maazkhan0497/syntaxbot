@@ -14,6 +14,26 @@ import { normalizeContent, sanitizeOutput, tokenize } from './filters.js';
 
 export const CHAT_COOLDOWN_MS = 4_000;
 
+export const CHAT_GIFS = [
+  'https://media.giphy.com/media/l0MYt5jPR6QX5pnqM/giphy.gif',
+  'https://media.giphy.com/media/26ufdipQqU2lhNA4g/giphy.gif',
+  'https://media.giphy.com/media/xT9IgG50Fb7Mi0prBC/giphy.gif',
+  'https://media.giphy.com/media/3oriO0OEd9QIDdllqo/giphy.gif',
+  'https://media.giphy.com/media/l0HlBO7eyXzSZkJri/giphy.gif',
+  'https://media.giphy.com/media/26BRuo6sLetdllPAQ/giphy.gif',
+  'https://media.giphy.com/media/3o7btPCcdNniyf0ArS/giphy.gif',
+  'https://media.giphy.com/media/l3q2XhfQ8oCkm1Ts4/giphy.gif',
+  'https://media.giphy.com/media/26tPplGWjN0xLybiU/giphy.gif',
+  'https://media.giphy.com/media/3o7abKhOpu0NwenH3O/giphy.gif',
+  'https://media.giphy.com/media/l0MYC0LajbaPoEADu/giphy.gif',
+  'https://media.giphy.com/media/l46Cy1rHbQ92uuLXa/giphy.gif',
+  'https://media.giphy.com/media/3o7TKMt1VVNkHV2PaE/giphy.gif',
+];
+
+export function randomChatGif(random = Math.random) {
+  return CHAT_GIFS[Math.floor(random() * CHAT_GIFS.length)] || CHAT_GIFS[0];
+}
+
 const MAX_REPLY_LENGTH = 120;
 const MAX_RECENT_REPLIES = 10;
 
@@ -223,6 +243,9 @@ export async function sendHumanReply(message, content, { random = Math.random, w
   });
   if (!reply) return null;
 
+  let finalReply = reply;
+  if (random() < 0.25) finalReply = `${reply}\n${randomChatGif(random)}`;
+
   const key = `${message.guild.id}:${message.channel.id}`;
   rememberReply(key, reply);
 
@@ -232,8 +255,8 @@ export async function sendHumanReply(message, content, { random = Math.random, w
   }
 
   await message.reply({
-    content: reply,
+    content: finalReply,
     allowedMentions: { parse: [], repliedUser: false },
   });
-  return reply;
+  return finalReply;
 }
