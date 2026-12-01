@@ -7,6 +7,12 @@ const GOOD_REP_GIFS = [
   'https://media.giphy.com/media/l0MYt5jPR6QX5pnqM/giphy.gif',
   'https://media.giphy.com/media/111ebonMs90YLu/giphy.gif',
 ];
+const CAR_REP_GIFS = [
+  'https://media.giphy.com/media/d2ZbcSWxuLwI7zlm/giphy.gif',
+  'https://media.giphy.com/media/69iv77x8e5NMA/giphy.gif',
+  'https://media.giphy.com/media/Vfhj19PusenfO/giphy.gif',
+  'https://media.giphy.com/media/k2evHZ2EvAV5m/giphy.gif',
+];
 const BAD_REP_GIFS = [
   'https://media.giphy.com/media/l0HlBO7eyXzSZkJri/giphy.gif',
   'https://media.giphy.com/media/3o6Zt6KHxJTbXCnSvu/giphy.gif',
@@ -86,7 +92,7 @@ export async function handleRepCommand(message) {
           { name: '🆔 Vouch', value: `\`#${vouchId}\``, inline: true },
           { name: '📝 Reason', value: reason },
         ],
-        gif: pick(GOOD_REP_GIFS),
+        gif: isBotOwner(target.id) ? pick(CAR_REP_GIFS) : pick(GOOD_REP_GIFS),
       });
       await message.reply({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => {});
     } catch (error) {
@@ -144,7 +150,7 @@ export async function handleRepCommand(message) {
         { name: '🛡️ Removed by', value: `${message.author}`, inline: true },
         { name: '🧮 Total', value: `**${num(total)}**`, inline: true },
       ],
-      gif: pick(BAD_REP_GIFS),
+      gif: isBotOwner(target.id) ? pick(CAR_REP_GIFS) : pick(BAD_REP_GIFS),
     });
     await message.reply({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => {});
     return;
@@ -165,6 +171,7 @@ export async function handleRepCommand(message) {
       { name: '📤 Given', value: `**${num(stats.given)}**`, inline: true },
       { name: '🧮 Total', value: `**${num(total)}**`, inline: true },
     ],
+    gif: isBotOwner(target.id) ? pick(CAR_REP_GIFS) : undefined,
   });
   await message.reply({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => {});
 }
