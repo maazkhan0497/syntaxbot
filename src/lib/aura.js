@@ -2,6 +2,7 @@ import { EmbedBuilder, PermissionFlagsBits } from 'discord.js';
 import { netWorth, grantAura, removeAura } from './rpg-db.js';
 import { RPG } from './rpg-config.js';
 import { isBotOwner } from './owners.js';
+import { meetsRepAuraGate, repAuraGateMessage, serverLevel } from './level-gate.js';
 
 const AURA_GIFS = [
   'https://media.giphy.com/media/DPkqzw5gYlhb5RyQzg/giphy.gif',
@@ -43,6 +44,13 @@ export async function handleAuraCommand(message) {
   const content = message.content.trim();
   if (!/^aura(?:\s|$)/i.test(content)) return;
   const guildId = message.guild.id;
+  if (!meetsRepAuraGate(guildId, message.author.id)) {
+    await message.reply({
+      content: repAuraGateMessage(serverLevel(guildId, message.author.id)),
+      allowedMentions: { parse: [] },
+    }).catch(() => {});
+    return;
+  }
   const canManage = isBotOwner(message.author.id)
     || Boolean(message.member?.permissions?.has?.(PermissionFlagsBits.ManageGuild));
 

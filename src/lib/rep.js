@@ -7,6 +7,7 @@ import {
 } from 'discord.js';
 import { isBotOwner } from './owners.js';
 import { DEFAULT_REP_AMOUNT, repAllowance, repScore, giveRep } from './rep-score.js';
+import { meetsRepAuraGate, repAuraGateMessage, serverLevel } from './level-gate.js';
 
 const MENU_GIFS = [
   'https://media.giphy.com/media/3o7TKSjRrfIPjeiVyM/giphy.gif',
@@ -218,6 +219,13 @@ export async function handleRepCommand(message) {
   const content = message.content.trim();
   if (!/^rep(?:[+-]|\s|$)/i.test(content)) return;
   const guildId = message.guild.id;
+  if (!meetsRepAuraGate(guildId, message.author.id)) {
+    await message.reply({
+      content: repAuraGateMessage(serverLevel(guildId, message.author.id)),
+      allowedMentions: { parse: [] },
+    }).catch(() => {});
+    return;
+  }
 
   // rep+ @member [amount]
   if (/^rep\+/i.test(content)) {
