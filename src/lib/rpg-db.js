@@ -1,68 +1,803 @@
-import { getDb } from './db.js';
-import { RpgError } from './rpg-errors.js';
-import { RPG, formatShards } from './rpg-config.js';
-import { CATALOG, resolveItem, itemPrice, gearPrice, gearOffer } from './rpg-catalog.js';
-import { levelForXp } from './xp.js';
-import { grantCardRole } from './rpg-roles.js';
-import { nowSeconds } from './time.js';
+/**
+ * Titan Shards RPG persistence.
+ *
+ * All balance changes go through a single SQLite transaction. Conditional
+ * `balance >= ?` updates make double-spends and negative balances impossible,
+ * and cooldowns are claimed in the same transaction as the reward.
+ */
+import { getDb, inTransaction } from './db.js';
+import { RPG, EARNINGS, EARNING_ORDER, formatShards, randomInt } from './rpg-config.js';
+import {
+  CATALOG,
+  RARITIES,
+  ROLL_POOL,
+  chooseRollPrize,
+  gearOffer,
+  gearPrice,
+  itemPrice,
+  resolveItem,
+} from './rpg-catalog.js';
 
-const inTransaction = (fn) => {
-  const db = getDb();
-  if (db.inTransaction) return fn();
-  return db.transaction(fn)();
-};
-
-export function ensureUser(guildId, userId, now = nowSeconds()) {
-  const db = getDb();
-  db.prepare(
-    `INSERT INTO rpg_users (guild_id, user_id, balance, xp, level, total_earned, total_spent, protection_until, updated_at)
-     VALUES (?, ?, 0, 0, 1, 0, 0, 0, ?)
-     ON CONFLICT (guild_id, user_id) DO NOTHING`,
-  ).run(String(guildId), String(userId), now);
-  return db.prepare('SELECT * FROM rpg_users WHERE guild_id = ? AND user_id = ?').get(String(guildId), String(userId));
+export class RpgError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.name = 'RpgError';
+    this.code = code;
+  }
 }
 
-export function getTrade(guildId, tradeId) {
-  return getDb().prepare('SELECT * FROM rpg_trades WHERE guild_id = ? AND id = ?').get(String(guildId), Number(tradeId)) || null;
+function nowSeconds() {
+  return Math.floor(Date.now() / 1000);
 }
 
-export function expireStaleTrades(guildId, now = nowSeconds()) {
+export function utcDay(timestamp = Date.now()) {
+  return new Date(timestamp).toISOString().slice(0, 10);
+}
+
+function levelForXp(xp) {
+  return 1 + Math.floor(Math.max(0, xp) / RPG.xpPerLevel);
+}
+
+function ensureUser(guildId, userId, now = nowSeconds()) {
   getDb()
-    .prepare("UPDATE rpg_trades SET status = 'expired', resolved_at = ? WHERE guild_id = ? AND status = 'pending' AND created_at + ? < ?")
-    .run(now, String(guildId), 300, now);
+    .prepare(
+      `INSERT INTO rpg_users
+         (guild_id, user_id, balance, total_earned, total_spent, xp, level, created_at, updated_at)
+       VALUES (?, ?, ?, 0, 0, 0, 1, ?, ?)
+       ON CONFLICT (guild_id, user_id) DO NOTHING`,
+    )
+    .run(String(guildId), String(userId), RPG.startingBalance, now, now);
+  return getDb()
+    .prepare('SELECT * FROM rpg_users WHERE guild_id = ? AND user_id = ?')
+    .get(String(guildId), String(userId));
 }
 
-export function createTrade({ guildId, fromUser, toUser, fromShards = 0, toShards = 0, fromItemKey = null, toItemKey = null, fromGearId = null, toGearId = null, now = nowSeconds() }) {
-  if (String(fromUser) === String(toUser)) throw new RpgError('self_trade', 'You cannot trade with yourself.');
-  const giveShards = Math.trunc(Number(fromShards)) || 0;
-  const wantShards = Math.trunc(Number(toShards)) || 0;
-  if (giveShards < 0 || wantShards < 0) throw new RpgError('invalid_amount', 'Trade amounts cannot be negative.');
-  if (!giveShards && !wantShards && !fromItemKey && !toItemKey && !fromGearId && !toGearId) {
-    throw new RpgError('empty_trade', 'A trade needs at least one item, card, gear or shard amount.');
+function addXpWithin(guildId, userId, amount) {
+  if (!amount) return;
+  const row = ensureUser(guildId, userId);
+  const xp = Math.max(0, Number(row.xp) + Number(amount));
+  getDb()
+    .prepare('UPDATE rpg_users SET xp = ?, level = ?, updated_at = ? WHERE guild_id = ? AND user_id = ?')
+    .run(xp, levelForXp(xp), nowSeconds(), String(guildId), String(userId));
+}
+
+function logTransaction({ guildId, fromUser = null, toUser = null, amount, kind, memo = null, at = nowSeconds() }) {
+  getDb()
+    .prepare(
+      `INSERT INTO rpg_transactions (guild_id, from_user, to_user, amount, kind, memo, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(String(guildId), fromUser ? String(fromUser) : null, toUser ? String(toUser) : null, Math.abs(Math.trunc(amount)), kind, memo, at);
+}
+
+function autoEquipGear(guildId, userId, kind, preferredId = null) {
+  const best = getDb()
+    .prepare(
+      `SELECT id FROM rpg_gear WHERE guild_id = ? AND user_id = ? AND kind = ?
+       ORDER BY class DESC, id ASC LIMIT 1`,
+    )
+    .get(String(guildId), String(userId), kind);
+  if (!best) return null;
+  getDb()
+    .prepare('UPDATE rpg_gear SET equipped = 0 WHERE guild_id = ? AND user_id = ? AND kind = ?')
+    .run(String(guildId), String(userId), kind);
+  const chosen = preferredId && getDb()
+    .prepare('SELECT id FROM rpg_gear WHERE id = ? AND guild_id = ? AND user_id = ?')
+    .get(preferredId, String(guildId), String(userId))
+    ? preferredId
+    : best.id;
+  getDb().prepare('UPDATE rpg_gear SET equipped = 1 WHERE id = ?').run(chosen);
+  return chosen;
+}
+
+/* ------------------------------------------------------------------ users */
+
+export function getRpgUser(guildId, userId) {
+  const row = inTransaction(() => ensureUser(guildId, userId));
+  return {
+    ...row,
+    nextLevelXp: levelForXp(row.xp) * RPG.xpPerLevel,
+  };
+}
+
+export function getBalance(guildId, userId) {
+  return ensureUser(guildId, userId).balance;
+}
+
+/** True once anyone has touched the economy in this guild. */
+export function guildHasRpgUsers(guildId) {
+  return Boolean(getDb().prepare('SELECT 1 AS ok FROM rpg_users WHERE guild_id = ? LIMIT 1').get(String(guildId)));
+}
+
+/** Member count and total wallet balance, for the server information panel. */
+export function economySummary(guildId) {
+  const row = getDb()
+    .prepare('SELECT COUNT(*) AS members, COALESCE(SUM(balance), 0) AS shards FROM rpg_users WHERE guild_id = ?')
+    .get(String(guildId));
+  return { members: Number(row?.members || 0), shards: Number(row?.shards || 0) };
+}
+
+/** Internal/seeding helper; still logged and constrained like every credit. */
+export function creditBalance(guildId, userId, amount, { kind = 'credit', memo = null } = {}) {
+  const value = Math.trunc(Number(amount));
+  if (!Number.isFinite(value) || value <= 0) throw new RpgError('invalid_amount', 'Amount must be a positive whole number.');
+  return inTransaction(() => {
+    ensureUser(guildId, userId);
+    getDb()
+      .prepare(
+        `UPDATE rpg_users SET balance = balance + ?, total_earned = total_earned + ?, updated_at = ?
+         WHERE guild_id = ? AND user_id = ?`,
+      )
+      .run(value, value, nowSeconds(), String(guildId), String(userId));
+    logTransaction({ guildId, toUser: userId, amount: value, kind, memo });
+    return ensureUser(guildId, userId);
+  });
+}
+
+export function transferBalance({ guildId, fromUser, toUser, amount }) {
+  const value = Math.trunc(Number(amount));
+  if (!Number.isFinite(value) || value <= 0) throw new RpgError('invalid_amount', 'Amount must be a positive whole number.');
+  if (String(fromUser) === String(toUser)) throw new RpgError('self_transfer', 'You cannot send Shards to yourself.');
+  return inTransaction(() => {
+    ensureUser(guildId, fromUser);
+    ensureUser(guildId, toUser);
+    const debit = getDb()
+      .prepare(
+        `UPDATE rpg_users SET balance = balance - ?, total_spent = total_spent + ?, updated_at = ?
+         WHERE guild_id = ? AND user_id = ? AND balance >= ?`,
+      )
+      .run(value, value, nowSeconds(), String(guildId), String(fromUser), value);
+    if (debit.changes !== 1) throw new RpgError('insufficient', `${RPG.currency.emoji} You do not have enough Titan Shards.`);
+    getDb()
+      .prepare(
+        `UPDATE rpg_users SET balance = balance + ?, total_earned = total_earned + ?, updated_at = ?
+         WHERE guild_id = ? AND user_id = ?`,
+      )
+      .run(value, value, nowSeconds(), String(guildId), String(toUser));
+    logTransaction({ guildId, fromUser, toUser, amount: value, kind: 'transfer' });
+    return {
+      from: ensureUser(guildId, fromUser),
+      to: ensureUser(guildId, toUser),
+    };
+  });
+}
+
+/* ------------------------------------------------------------- cooldowns */
+
+export function getCooldown(guildId, userId, command) {
+  return getDb()
+    .prepare('SELECT ready_at FROM rpg_cooldowns WHERE guild_id = ? AND user_id = ? AND command = ?')
+    .get(String(guildId), String(userId), command) || null;
+}
+
+export function setCooldown(guildId, userId, command, seconds) {
+  const ready = nowSeconds() + Math.max(0, Math.trunc(seconds));
+  getDb()
+    .prepare(
+      `INSERT INTO rpg_cooldowns (guild_id, user_id, command, ready_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT (guild_id, user_id, command) DO UPDATE SET ready_at = excluded.ready_at`,
+    )
+    .run(String(guildId), String(userId), command, ready);
+  return ready;
+}
+
+export function listCooldowns(guildId, userId) {
+  return getDb()
+    .prepare('SELECT command, ready_at FROM rpg_cooldowns WHERE guild_id = ? AND user_id = ? ORDER BY ready_at')
+    .all(String(guildId), String(userId));
+}
+
+/**
+ * Claim an earning command's reward and cooldown atomically. A negative reward
+ * (crime penalty) can never take a wallet below zero.
+ */
+export function claimEarning({
+  guildId,
+  userId,
+  command,
+  reward,
+  bonusItemKey = null,
+  ignoreCooldown = false,
+  now = nowSeconds(),
+}) {
+  const meta = EARNINGS[command];
+  if (!meta) throw new RpgError('unknown_earning', 'Unknown earning command.');
+  return inTransaction(() => {
+    const user = ensureUser(guildId, userId, now);
+    const ready = getDb()
+      .prepare('SELECT ready_at FROM rpg_cooldowns WHERE guild_id = ? AND user_id = ? AND command = ?')
+      .get(String(guildId), String(userId), command);
+    if (!ignoreCooldown && ready && ready.ready_at > now) {
+      return { ok: false, reason: 'cooldown', remaining: ready.ready_at - now };
+    }
+
+    let amount = Math.trunc(Number(reward) || 0);
+    if (amount < 0) amount = -Math.min(user.balance, Math.abs(amount));
+    if (amount !== 0) {
+      getDb()
+        .prepare(
+          `UPDATE rpg_users SET balance = balance + ?,
+             total_earned = total_earned + ?, total_spent = total_spent + ?, updated_at = ?
+           WHERE guild_id = ? AND user_id = ?`,
+        )
+        .run(Math.max(0, amount), Math.max(0, amount), Math.max(0, -amount), now, String(guildId), String(userId));
+    }
+    addXpWithin(guildId, userId, meta.xp || 0);
+
+    const readyAt = ignoreCooldown ? now : now + meta.cooldown;
+    if (!ignoreCooldown) {
+      getDb()
+        .prepare(
+          `INSERT INTO rpg_cooldowns (guild_id, user_id, command, ready_at) VALUES (?, ?, ?, ?)
+           ON CONFLICT (guild_id, user_id, command) DO UPDATE SET ready_at = excluded.ready_at`,
+        )
+        .run(String(guildId), String(userId), command, readyAt);
+    }
+    if (command === 'daily') {
+      getDb()
+        .prepare('UPDATE rpg_users SET last_daily = ? WHERE guild_id = ? AND user_id = ?')
+        .run(now, String(guildId), String(userId));
+    }
+    if (bonusItemKey && CATALOG[bonusItemKey]) {
+      getDb()
+        .prepare(
+          `INSERT INTO rpg_inventory (guild_id, user_id, item_key, quantity) VALUES (?, ?, ?, 1)
+           ON CONFLICT (guild_id, user_id, item_key) DO UPDATE SET quantity = quantity + 1`,
+        )
+        .run(String(guildId), String(userId), bonusItemKey);
+    }
+    logTransaction({
+      guildId,
+      fromUser: amount < 0 ? userId : null,
+      toUser: amount > 0 ? userId : null,
+      amount: Math.abs(amount),
+      kind: amount < 0 ? `penalty:${command}` : `earn:${command}`,
+      at: now,
+    });
+    const updated = ensureUser(guildId, userId, now);
+    return {
+      ok: true,
+      amount,
+      balance: updated.balance,
+      level: updated.level,
+      xp: updated.xp,
+      readyAt,
+      bonusItem: bonusItemKey ? CATALOG[bonusItemKey] : null,
+    };
+  });
+}
+
+/* --------------------------------------------------------------- inventory */
+
+export function addInventoryItem(guildId, userId, itemKey, quantity = 1) {
+  const amount = Math.trunc(quantity);
+  if (!CATALOG[itemKey]) throw new RpgError('unknown_item', 'Unknown item.');
+  if (amount <= 0) throw new RpgError('invalid_quantity', 'Quantity must be positive.');
+  return inTransaction(() => {
+    ensureUser(guildId, userId);
+    getDb()
+      .prepare(
+        `INSERT INTO rpg_inventory (guild_id, user_id, item_key, quantity) VALUES (?, ?, ?, ?)
+         ON CONFLICT (guild_id, user_id, item_key) DO UPDATE SET quantity = quantity + excluded.quantity`,
+      )
+      .run(String(guildId), String(userId), itemKey, amount);
+    return getDb()
+      .prepare('SELECT * FROM rpg_inventory WHERE guild_id = ? AND user_id = ? AND item_key = ?')
+      .get(String(guildId), String(userId), itemKey);
+  });
+}
+
+export function listInventory(guildId, userId) {
+  return getDb()
+    .prepare(
+      `SELECT i.*, COALESCE(i.quantity, 0) AS quantity FROM rpg_inventory i
+       WHERE i.guild_id = ? AND i.user_id = ? AND i.quantity > 0 ORDER BY i.item_key`,
+    )
+    .all(String(guildId), String(userId));
+}
+
+export function listGear(guildId, userId, kind = null) {
+  if (kind) {
+    return getDb()
+      .prepare(
+        `SELECT * FROM rpg_gear WHERE guild_id = ? AND user_id = ? AND kind = ?
+         ORDER BY equipped DESC, class DESC, id ASC`,
+      )
+      .all(String(guildId), String(userId), kind);
+  }
+  return getDb()
+    .prepare('SELECT * FROM rpg_gear WHERE guild_id = ? AND user_id = ? ORDER BY equipped DESC, kind, class DESC')
+    .all(String(guildId), String(userId));
+}
+
+export function getGear(guildId, userId, gearId) {
+  return getDb()
+    .prepare('SELECT * FROM rpg_gear WHERE id = ? AND guild_id = ? AND user_id = ?')
+    .get(Number(gearId), String(guildId), String(userId)) || null;
+}
+
+export function listCollectibles(guildId, userId) {
+  return getDb()
+    .prepare('SELECT * FROM rpg_collectibles WHERE guild_id = ? AND user_id = ? ORDER BY equipped DESC, item_key')
+    .all(String(guildId), String(userId));
+}
+
+export function getCollectible(guildId, userId, itemKey) {
+  return getDb()
+    .prepare('SELECT * FROM rpg_collectibles WHERE guild_id = ? AND user_id = ? AND item_key = ?')
+    .get(String(guildId), String(userId), itemKey) || null;
+}
+
+/* ---------------------------------------------------------------- purchase */
+
+export function purchaseCatalogItem({ guildId, userId, itemKey, now = nowSeconds() }) {
+  const item = resolveItem(itemKey);
+  if (!item) throw new RpgError('unknown_item', 'That item is not in the shop.');
+  return inTransaction(() => {
+    const user = ensureUser(guildId, userId, now);
+    if (item.type === 'role' && getCollectible(guildId, userId, item.key)) {
+      throw new RpgError('already_owned', `You already own **${item.name}**.`);
+    }
+    if (item.type === 'rankcard' && getOwnedRankCard(guildId, userId, item.cardKey)) {
+      throw new RpgError('already_owned', `You already own **${item.name}**. Equip it with \`/rank card\`.`);
+    }
+    if (item.unique && item.type !== 'role' && item.type !== 'gear') {
+      const owned = getDb()
+        .prepare('SELECT quantity FROM rpg_inventory WHERE guild_id = ? AND user_id = ? AND item_key = ?')
+        .get(String(guildId), String(userId), item.key);
+      if (owned?.quantity > 0) throw new RpgError('already_owned', `You already own **${item.name}**.`);
+    }
+    const debit = getDb()
+      .prepare(
+        `UPDATE rpg_users SET balance = balance - ?, total_spent = total_spent + ?, updated_at = ?
+         WHERE guild_id = ? AND user_id = ? AND balance >= ?`,
+      )
+      .run(item.price, item.price, now, String(guildId), String(userId), item.price);
+    if (debit.changes !== 1) {
+      // userId may have enough before a concurrent purchase; re-reading keeps
+      // the message accurate without weakening the atomic check above.
+      const current = getDb()
+        .prepare('SELECT balance FROM rpg_users WHERE guild_id = ? AND user_id = ?')
+        .get(String(guildId), String(userId));
+      throw new RpgError('insufficient', `You need ${RPG.currency.emoji} **${item.price - current.balance}** more Titan Shards.`);
+    }
+
+    let protectionUntil = user.protection_until;
+    if (item.type === 'ward') {
+      protectionUntil = Math.max(user.protection_until, now) + RPG.rob.protectionSeconds;
+      getDb()
+        .prepare('UPDATE rpg_users SET protection_until = ? WHERE guild_id = ? AND user_id = ?')
+        .run(protectionUntil, String(guildId), String(userId));
+    } else if (item.type === 'gear') {
+      getDb()
+        .prepare(
+          'INSERT INTO rpg_gear (guild_id, user_id, kind, class, durability, equipped, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)',
+        )
+        .run(String(guildId), String(userId), item.kind, item.class, RPG.gearDurability, now);
+      autoEquipGear(guildId, userId, item.kind);
+    } else if (item.type === 'role') {
+      getDb()
+        .prepare(
+          'INSERT INTO rpg_collectibles (guild_id, user_id, item_key, equipped, created_at) VALUES (?, ?, ?, 0, ?)',
+        )
+        .run(String(guildId), String(userId), item.key, now);
+    } else if (item.type === 'rankcard') {
+      getDb()
+        .prepare(
+          'INSERT INTO rpg_rank_cards (guild_id, user_id, card_key, equipped, created_at) VALUES (?, ?, ?, 0, ?)',
+        )
+        .run(String(guildId), String(userId), item.cardKey, now);
+      // A bought rank card is worn straight away, like the owner's own card.
+      equipRankCard(guildId, userId, item.cardKey);
+    } else {
+      getDb()
+        .prepare(
+          `INSERT INTO rpg_inventory (guild_id, user_id, item_key, quantity) VALUES (?, ?, ?, 1)
+           ON CONFLICT (guild_id, user_id, item_key) DO UPDATE SET quantity = quantity + 1`,
+        )
+        .run(String(guildId), String(userId), item.key);
+    }
+    addXpWithin(guildId, userId, 4);
+    logTransaction({ guildId, fromUser: userId, amount: item.price, kind: 'shop_purchase', memo: item.key, at: now });
+    return {
+      item,
+      balance: ensureUser(guildId, userId, now).balance,
+      protectionUntil,
+    };
+  });
+}
+
+/**
+ * Owner grant: add an item without charging the member. Unique role cards and
+ * unique property are not duplicated; the caller gets duplicate: true instead.
+ */
+export function grantCatalogItem({ guildId, userId, itemKey, quantity = 1, now = nowSeconds() }) {
+  const item = resolveItem(itemKey);
+  if (!item) throw new RpgError('unknown_item', 'Unknown item.');
+  const amount = Math.trunc(Number(quantity));
+  if (!Number.isFinite(amount) || amount <= 0) throw new RpgError('invalid_quantity', 'Quantity must be positive.');
+  if ((item.type === 'role' || item.type === 'gear' || item.type === 'ward' || item.unique) && amount !== 1) {
+    throw new RpgError('invalid_quantity', 'That item can only be granted one at a time.');
   }
   return inTransaction(() => {
-    ensureUser(guildId, fromUser, now);
-    ensureUser(guildId, toUser, now);
-    const from = getDb().prepare('SELECT balance FROM rpg_users WHERE guild_id = ? AND user_id = ?').get(String(guildId), String(fromUser));
-    const to = getDb().prepare('SELECT balance FROM rpg_users WHERE guild_id = ? AND user_id = ?').get(String(guildId), String(toUser));
-    if (giveShards > (from?.balance || 0)) throw new RpgError('insufficient', 'You do not have enough Titan Shards for this trade.');
-    if (wantShards > (to?.balance || 0)) throw new RpgError('insufficient', 'The other member does not have enough Titan Shards for this trade.');
-    const result = getDb()
+    const user = ensureUser(guildId, userId, now);
+    if (item.type === 'gear') {
+      getDb()
+        .prepare(
+          'INSERT INTO rpg_gear (guild_id, user_id, kind, class, durability, equipped, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)',
+        )
+        .run(String(guildId), String(userId), item.kind, item.class, RPG.gearDurability, now);
+      autoEquipGear(guildId, userId, item.kind);
+      logTransaction({ guildId, toUser: userId, amount: 0, kind: 'owner_grant', memo: item.key, at: now });
+      return { item, type: 'gear', duplicate: false, quantity: 1 };
+    }
+    if (item.type === 'role') {
+      if (getCollectible(guildId, userId, item.key)) return { item, type: 'role', duplicate: true, quantity: 0 };
+      getDb()
+        .prepare(
+          'INSERT INTO rpg_collectibles (guild_id, user_id, item_key, equipped, created_at) VALUES (?, ?, ?, 0, ?)',
+        )
+        .run(String(guildId), String(userId), item.key, now);
+      logTransaction({ guildId, toUser: userId, amount: 0, kind: 'owner_grant', memo: item.key, at: now });
+      return { item, type: 'role', duplicate: false, quantity: 1 };
+    }
+    if (item.type === 'ward') {
+      const protectionUntil = Math.max(user.protection_until, now) + RPG.rob.protectionSeconds;
+      getDb()
+        .prepare('UPDATE rpg_users SET protection_until = ? WHERE guild_id = ? AND user_id = ?')
+        .run(protectionUntil, String(guildId), String(userId));
+      logTransaction({ guildId, toUser: userId, amount: 0, kind: 'owner_grant', memo: item.key, at: now });
+      return { item, type: 'ward', duplicate: false, quantity: 1, protectionUntil };
+    }
+    const owned = getDb()
+      .prepare('SELECT quantity FROM rpg_inventory WHERE guild_id = ? AND user_id = ? AND item_key = ?')
+      .get(String(guildId), String(userId), item.key);
+    if (item.unique && owned?.quantity > 0) return { item, type: item.type, duplicate: true, quantity: 0 };
+    getDb()
       .prepare(
-        `INSERT INTO rpg_trades (guild_id, from_user, to_user, from_shards, to_shards, from_item_key, to_item_key, from_gear_id, to_gear_id, status, created_at)
+        `INSERT INTO rpg_inventory (guild_id, user_id, item_key, quantity) VALUES (?, ?, ?, ?)
+         ON CONFLICT (guild_id, user_id, item_key) DO UPDATE SET quantity = quantity + excluded.quantity`,
+      )
+      .run(String(guildId), String(userId), item.key, amount);
+    logTransaction({ guildId, toUser: userId, amount: 0, kind: 'owner_grant', memo: item.key, at: now });
+    return { item, type: item.type, duplicate: false, quantity: amount };
+  });
+}
+
+/* ------------------------------------------------------------- gear merging */
+
+export function mergeGear({ guildId, userId, kind, now = nowSeconds() }) {
+  if (!['sword', 'helmet', 'armor', 'boots', 'ring'].includes(kind)) {
+    throw new RpgError('bad_gear', 'Unknown gear type.');
+  }
+  return inTransaction(() => {
+    ensureUser(guildId, userId, now);
+    const group = getDb()
+      .prepare(
+        `SELECT class, COUNT(*) AS copies FROM rpg_gear
+         WHERE guild_id = ? AND user_id = ? AND kind = ? AND equipped = 0
+         GROUP BY class HAVING copies >= ? ORDER BY class ASC LIMIT 1`,
+      )
+      .get(String(guildId), String(userId), kind, RPG.mergeCopies);
+    if (!group) throw new RpgError('need_more', `You need ${RPG.mergeCopies} matching unequipped pieces to merge.`);
+    if (group.class >= RPG.maxClass) throw new RpgError('max_class', `Class ${RPG.maxClass} is the maximum.`);
+    const rows = getDb()
+      .prepare(
+        `SELECT id FROM rpg_gear WHERE guild_id = ? AND user_id = ? AND kind = ? AND class = ? AND equipped = 0
+         ORDER BY id ASC LIMIT ?`,
+      )
+      .all(String(guildId), String(userId), kind, group.class, RPG.mergeCopies);
+    if (rows.length < RPG.mergeCopies) throw new RpgError('need_more', 'Those pieces are no longer available.');
+    const remove = getDb().prepare('DELETE FROM rpg_gear WHERE id = ?');
+    for (const row of rows) remove.run(row.id);
+    const next = getDb()
+      .prepare(
+        'INSERT INTO rpg_gear (guild_id, user_id, kind, class, durability, equipped, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)',
+      )
+      .run(String(guildId), String(userId), kind, group.class + 1, RPG.gearDurability, now);
+    const equippedId = autoEquipGear(guildId, userId, kind, Number(next.lastInsertRowid));
+    logTransaction({
+      guildId,
+      fromUser: userId,
+      amount: 0,
+      kind: 'merge',
+      memo: `${kind}:${group.class}->${group.class + 1}`,
+      at: now,
+    });
+    return {
+      consumed: group.class,
+      created: group.class + 1,
+      gear: getDb().prepare('SELECT * FROM rpg_gear WHERE id = ?').get(equippedId),
+    };
+  });
+}
+
+/* ------------------------------------------------------------- collectibles */
+
+export function equipCollectible(guildId, userId, itemKey, roleId = null) {
+  return inTransaction(() => {
+    const row = getCollectible(guildId, userId, itemKey);
+    if (!row) throw new RpgError('not_owned', 'You do not own that role card.');
+    getDb()
+      .prepare('UPDATE rpg_collectibles SET equipped = 0 WHERE guild_id = ? AND user_id = ?')
+      .run(String(guildId), String(userId));
+    getDb()
+      .prepare('UPDATE rpg_collectibles SET equipped = 1, role_id = COALESCE(?, role_id) WHERE id = ?')
+      .run(roleId ? String(roleId) : null, row.id);
+    return getCollectible(guildId, userId, itemKey);
+  });
+}
+
+export function hideCollectible(guildId, userId, itemKey) {
+  return inTransaction(() => {
+    const row = getCollectible(guildId, userId, itemKey);
+    if (!row) throw new RpgError('not_owned', 'You do not own that role card.');
+    getDb().prepare('UPDATE rpg_collectibles SET equipped = 0 WHERE id = ?').run(row.id);
+    return getCollectible(guildId, userId, itemKey);
+  });
+}
+
+export function setCollectibleRoleId(guildId, userId, itemKey, roleId) {
+  getDb()
+    .prepare('UPDATE rpg_collectibles SET role_id = ? WHERE guild_id = ? AND user_id = ? AND item_key = ?')
+    .run(String(roleId), String(guildId), String(userId), itemKey);
+}
+
+export function getCardRole(guildId, itemKey) {
+  return getDb()
+    .prepare('SELECT * FROM rpg_card_roles WHERE guild_id = ? AND item_key = ?')
+    .get(String(guildId), itemKey) || null;
+}
+
+export function saveCardRole(guildId, itemKey, roleId, now = nowSeconds()) {
+  getDb()
+    .prepare(
+      `INSERT INTO rpg_card_roles (guild_id, item_key, role_id, created_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT (guild_id, item_key) DO UPDATE SET role_id = excluded.role_id`,
+    )
+    .run(String(guildId), itemKey, String(roleId), now);
+  return getCardRole(guildId, itemKey);
+}
+
+export function transferCollectible(guildId, fromUser, toUser, itemKey) {
+  if (String(fromUser) === String(toUser)) throw new RpgError('self_transfer', 'You cannot give an item to yourself.');
+  return inTransaction(() => {
+    const row = getCollectible(guildId, fromUser, itemKey);
+    if (!row) throw new RpgError('not_owned', 'You do not own that role.');
+    if (row.equipped) throw new RpgError('equipped', 'Unequip that role before giving it away.');
+    if (getCollectible(guildId, toUser, itemKey)) throw new RpgError('already_owned', 'That member already owns this role.');
+    ensureUser(guildId, toUser);
+    getDb()
+      .prepare('UPDATE rpg_collectibles SET user_id = ?, equipped = 0, role_id = NULL WHERE id = ?')
+      .run(String(toUser), row.id);
+    return getCollectible(guildId, toUser, itemKey);
+  });
+}
+
+export function transferGear(guildId, fromUser, toUser, gearId) {
+  if (String(fromUser) === String(toUser)) throw new RpgError('self_transfer', 'You cannot give an item to yourself.');
+  return inTransaction(() => {
+    const row = getGear(guildId, fromUser, gearId);
+    if (!row) throw new RpgError('not_owned', 'You do not own that gear.');
+    if (row.equipped) throw new RpgError('equipped', 'Unequip that gear before giving it away.');
+    ensureUser(guildId, toUser);
+    getDb().prepare('UPDATE rpg_gear SET user_id = ?, equipped = 0 WHERE id = ?').run(String(toUser), row.id);
+    autoEquipGear(guildId, toUser, row.kind);
+    return getDb().prepare('SELECT * FROM rpg_gear WHERE id = ?').get(row.id);
+  });
+}
+
+export function giveInventoryItem(guildId, fromUser, toUser, itemKey, quantity = 1) {
+  if (String(fromUser) === String(toUser)) throw new RpgError('self_transfer', 'You cannot give an item to yourself.');
+  const amount = Math.max(1, Math.trunc(quantity));
+  if (!CATALOG[itemKey]) throw new RpgError('unknown_item', 'Unknown item.');
+  return inTransaction(() => {
+    const row = getDb()
+      .prepare('SELECT quantity FROM rpg_inventory WHERE guild_id = ? AND user_id = ? AND item_key = ?')
+      .get(String(guildId), String(fromUser), itemKey);
+    if (!row || row.quantity < amount) throw new RpgError('not_owned', 'You do not own enough of that item.');
+    const debit = getDb()
+      .prepare(
+        `UPDATE rpg_inventory SET quantity = quantity - ? WHERE guild_id = ? AND user_id = ? AND item_key = ? AND quantity >= ?`,
+      )
+      .run(amount, String(guildId), String(fromUser), itemKey, amount);
+    if (debit.changes !== 1) throw new RpgError('not_owned', 'You do not own enough of that item.');
+    ensureUser(guildId, toUser);
+    getDb()
+      .prepare(
+        `INSERT INTO rpg_inventory (guild_id, user_id, item_key, quantity) VALUES (?, ?, ?, ?)
+         ON CONFLICT (guild_id, user_id, item_key) DO UPDATE SET quantity = quantity + excluded.quantity`,
+      )
+      .run(String(guildId), String(toUser), itemKey, amount);
+    getDb()
+      .prepare('DELETE FROM rpg_inventory WHERE guild_id = ? AND user_id = ? AND item_key = ? AND quantity <= 0')
+      .run(String(guildId), String(fromUser), itemKey);
+    return { itemKey, quantity: amount };
+  });
+}
+
+/* ------------------------------------------------------------------ trades */
+
+export const TRADE_TTL_SECONDS = 24 * 60 * 60;
+const MAX_PENDING_TRADES = 10;
+
+function tradeAmount(value) {
+  const amount = Math.trunc(Number(value) || 0);
+  if (!Number.isFinite(amount) || amount < 0) throw new RpgError('invalid_amount', 'Trade amounts cannot be negative.');
+  return amount;
+}
+
+export function getGearById(guildId, gearId) {
+  return getDb()
+    .prepare('SELECT * FROM rpg_gear WHERE guild_id = ? AND id = ?')
+    .get(String(guildId), Number(gearId)) || null;
+}
+
+/** One trade row, or null when it does not exist in this guild. */
+export function getTrade(guildId, tradeId) {
+  return getDb()
+    .prepare('SELECT * FROM rpg_trades WHERE guild_id = ? AND id = ?')
+    .get(String(guildId), Number(tradeId)) || null;
+}
+
+/** Pending trades this member is part of, newest first. */
+export function listPendingTrades(guildId, userId, now = nowSeconds()) {
+  expireStaleTrades(guildId, now);
+  return getDb()
+    .prepare(
+      `SELECT * FROM rpg_trades
+       WHERE guild_id = ? AND status = 'pending' AND (from_user = ? OR to_user = ?)
+       ORDER BY id DESC`,
+    )
+    .all(String(guildId), String(userId), String(userId));
+}
+
+/** Close offers nobody answered within the trade window. */
+export function expireStaleTrades(guildId, now = nowSeconds()) {
+  getDb()
+    .prepare(
+      `UPDATE rpg_trades SET status = 'expired', resolved_at = ?
+       WHERE guild_id = ? AND status = 'pending' AND created_at <= ?`,
+    )
+    .run(now, String(guildId), now - TRADE_TTL_SECONDS);
+}
+
+/**
+ * Validate one side's catalogue item without moving it. Role cards must be
+ * unequipped, stackable items must be in the inventory, and rank cards and
+ * protection cannot be traded.
+ */
+function checkTradeItem(guildId, userId, itemKey, { other = false } = {}) {
+  if (!itemKey) return null;
+  const item = resolveItem(itemKey);
+  if (!item) throw new RpgError('unknown_item', 'That item is not in the shop.');
+  if (item.type === 'ward') throw new RpgError('not_tradeable', 'Wallet protection cannot be traded.');
+  if (item.type === 'rankcard') throw new RpgError('not_tradeable', 'Rank cards cannot be traded.');
+  if (item.type === 'gear') throw new RpgError('not_tradeable', 'Trade gear by its gear ID instead.');
+  const owner = other ? 'The other member' : 'You';
+  if (item.type === 'role') {
+    const owned = getCollectible(guildId, userId, item.key);
+    if (!owned) throw new RpgError('not_owned', `${owner} ${other ? 'does' : 'do'} not own **${item.name}**.`);
+    if (owned.equipped) throw new RpgError('equipped', `${owner} must unequip **${item.name}** before trading it.`);
+    return item;
+  }
+  const owned = getDb()
+    .prepare('SELECT quantity FROM rpg_inventory WHERE guild_id = ? AND user_id = ? AND item_key = ?')
+    .get(String(guildId), String(userId), item.key);
+  if (!owned || owned.quantity < 1) throw new RpgError('not_owned', `${owner} ${other ? 'does' : 'do'} not own **${item.name}**.`);
+  return item;
+}
+
+function checkTradeGear(guildId, userId, gearId, { other = false } = {}) {
+  if (!gearId) return null;
+  const gear = getGear(guildId, userId, gearId);
+  const owner = other ? 'The other member' : 'You';
+  if (!gear) throw new RpgError('not_owned', `${owner} ${other ? 'does' : 'do'} not own gear #${gearId}.`);
+  if (gear.equipped) throw new RpgError('equipped', `${owner} must unequip gear #${gearId} before trading it.`);
+  return gear;
+}
+
+function moveTradeItem(guildId, fromUser, toUser, itemKey) {
+  const item = checkTradeItem(guildId, fromUser, itemKey);
+  if (!item) return;
+  if (item.type === 'role') {
+    if (getCollectible(guildId, toUser, item.key)) {
+      throw new RpgError('already_owned', `The other member already owns **${item.name}**.`);
+    }
+    const moved = getDb()
+      .prepare(
+        `UPDATE rpg_collectibles SET user_id = ?, equipped = 0, role_id = NULL
+         WHERE guild_id = ? AND user_id = ? AND item_key = ?`,
+      )
+      .run(String(toUser), String(guildId), String(fromUser), item.key);
+    if (moved.changes !== 1) throw new RpgError('not_owned', `You no longer own **${item.name}**.`);
+    return;
+  }
+  if (item.unique) {
+    const held = getDb()
+      .prepare('SELECT quantity FROM rpg_inventory WHERE guild_id = ? AND user_id = ? AND item_key = ?')
+      .get(String(guildId), String(toUser), item.key);
+    if (held?.quantity > 0) throw new RpgError('already_owned', `The other member already owns **${item.name}**.`);
+  }
+  const debit = getDb()
+    .prepare(
+      `UPDATE rpg_inventory SET quantity = quantity - 1
+       WHERE guild_id = ? AND user_id = ? AND item_key = ? AND quantity >= 1`,
+    )
+    .run(String(guildId), String(fromUser), item.key);
+  if (debit.changes !== 1) throw new RpgError('not_owned', `You no longer own **${item.name}**.`);
+  getDb()
+    .prepare(
+      `INSERT INTO rpg_inventory (guild_id, user_id, item_key, quantity) VALUES (?, ?, ?, 1)
+       ON CONFLICT (guild_id, user_id, item_key) DO UPDATE SET quantity = quantity + 1`,
+    )
+    .run(String(guildId), String(toUser), item.key);
+  getDb()
+    .prepare('DELETE FROM rpg_inventory WHERE guild_id = ? AND user_id = ? AND item_key = ? AND quantity <= 0')
+    .run(String(guildId), String(fromUser), item.key);
+}
+
+function moveTradeGear(guildId, fromUser, toUser, gearId) {
+  const gear = checkTradeGear(guildId, fromUser, gearId);
+  if (!gear) return;
+  const moved = getDb()
+    .prepare('UPDATE rpg_gear SET user_id = ?, equipped = 0 WHERE guild_id = ? AND user_id = ? AND id = ?')
+    .run(String(toUser), String(guildId), String(fromUser), gear.id);
+  if (moved.changes !== 1) throw new RpgError('not_owned', `You no longer own gear #${gearId}.`);
+}
+
+/**
+ * Open a trade. Both sides are checked immediately so an invalid offer never
+ * reaches the other member; the checks run again when it is accepted.
+ */
+export function createTrade({
+  guildId,
+  fromUser,
+  toUser,
+  fromShards = 0,
+  toShards = 0,
+  fromItemKey = null,
+  fromGearId = null,
+  toItemKey = null,
+  toGearId = null,
+  now = nowSeconds(),
+}) {
+  if (String(fromUser) === String(toUser)) throw new RpgError('self_trade', 'You cannot trade with yourself.');
+  const giveShards = tradeAmount(fromShards);
+  const wantShards = tradeAmount(toShards);
+  const giveGear = fromGearId ? Math.trunc(Number(fromGearId)) : null;
+  const wantGear = toGearId ? Math.trunc(Number(toGearId)) : null;
+  if (!giveShards && !wantShards && !fromItemKey && !toItemKey && !giveGear && !wantGear) {
+    throw new RpgError('empty_trade', 'Offer at least one thing from either side.');
+  }
+  if (fromItemKey && toItemKey && fromItemKey === toItemKey) {
+    throw new RpgError('duplicate_item', 'Both sides cannot offer the same item.');
+  }
+  return inTransaction(() => {
+    const from = ensureUser(guildId, fromUser, now);
+    const to = ensureUser(guildId, toUser, now);
+    if (giveShards > from.balance) throw new RpgError('insufficient', 'You do not have enough Titan Shards for that offer.');
+    if (wantShards > to.balance) throw new RpgError('insufficient', 'The other member does not have enough Titan Shards for that request.');
+    checkTradeItem(guildId, fromUser, fromItemKey);
+    checkTradeItem(guildId, toUser, toItemKey, { other: true });
+    checkTradeGear(guildId, fromUser, giveGear);
+    checkTradeGear(guildId, toUser, wantGear, { other: true });
+    const pending = getDb()
+      .prepare("SELECT COUNT(*) AS total FROM rpg_trades WHERE guild_id = ? AND status = 'pending' AND from_user = ?")
+      .get(String(guildId), String(fromUser));
+    if (Number(pending?.total || 0) >= MAX_PENDING_TRADES) {
+      throw new RpgError('too_many_trades', `You already have ${MAX_PENDING_TRADES} trades waiting. Cancel or finish one first.`);
+    }
+    const created = getDb()
+      .prepare(
+        `INSERT INTO rpg_trades
+           (guild_id, from_user, to_user, from_shards, to_shards, from_item_key, from_gear_id,
+            to_item_key, to_gear_id, status, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
       )
       .run(
-        String(guildId),
-        String(fromUser),
-        String(toUser),
-        giveShards,
-        wantShards,
-        fromItemKey ? String(fromItemKey) : null,
-        toItemKey ? String(toItemKey) : null,
-        fromGearId ? Number(fromGearId) : null,
-        toGearId ? Number(toGearId) : null,
-        now,
+        String(guildId), String(fromUser), String(toUser), giveShards, wantShards,
+        fromItemKey || null, giveGear, toItemKey || null, wantGear, now,
       );
     return getTrade(guildId, created.lastInsertRowid);
   });
@@ -82,7 +817,7 @@ export function acceptTrade({ guildId, tradeId, userId, now = nowSeconds() }) {
     if (String(trade.to_user) !== String(userId)) {
       throw new RpgError('not_yours', 'Only the member who was offered the trade can accept it.');
     }
-    if (Number(trade.created_at) + 300 < now) {
+    if (Number(trade.created_at) + TRADE_TTL_SECONDS < now) {
       throw new RpgError('expired', 'That trade offer expired. Ask for a new one.');
     }
 
@@ -762,9 +1497,9 @@ export function claimDrop({ guildId, userId, now = Date.now() }) {
 
 /* ----------------------------------------------------------------- assets */
 
-/* ------------------------------------------------------------------ */
-/* Rank cards (themes rendered by /rank)                               */
-/* ------------------------------------------------------------------ */
+/* ------------------------------------------------------------------ *
+ * Rank cards (themes rendered by /rank)
+ * ------------------------------------------------------------------ */
 
 export function getOwnedRankCard(guildId, userId, cardKey) {
   return getDb()

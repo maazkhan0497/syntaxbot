@@ -11,7 +11,7 @@ import {
   leaderboardRows,
   updateLeaderboardSettings,
 } from '../lib/leaderboards.js';
-import { getXPSettings } from './xp.js';
+import { getXPSettings } from '../lib/xp.js';
 
 const isManager = (interaction) => interaction.memberPermissions?.has(PermissionsBitField.Flags.ManageGuild);
 

@@ -1,11 +1,13 @@
-import { EmbedBuilder } from 'discord.js';
+import { EmbedBuilder, PermissionFlagsBits } from 'discord.js';
 import { netWorth, grantAura, removeAura } from './rpg-db.js';
+import { RPG } from './rpg-config.js';
+import { isBotOwner } from './owners.js';
 
 const AURA_GIFS = [
   'https://media.giphy.com/media/3o7TKMt1VVNkHV2PaE/giphy.gif',
   'https://media.giphy.com/media/l0MYEqEzwMWFCg8rm/giphy.gif',
   'https://media.giphy.com/media/26ufdipQqU2lhNA4g/giphy.gif',
-  'https://media.giphy.com/media/l0MYt5jPR6QX5pnqM/giphy.gif',
+  'https://media.giphy.com/media/l0MYEqEzwMWFCg8rm/giphy.gif',
 ];
 const GOOD_AURA_GIFS = [
   'https://media.giphy.com/media/3o7TKSjRrfIPjeiVyM/giphy.gif',
@@ -13,21 +15,27 @@ const GOOD_AURA_GIFS = [
 ];
 const BAD_AURA_GIFS = [
   'https://media.giphy.com/media/l0HlBO7eyXzSZkJri/giphy.gif',
-  'https://media.giphy.com/media/l0MYt5jPR6QX5pnqM/giphy.gif',
+  'https://media.giphy.com/media/l0HlBO7eyXzSZkJri/giphy.gif',
 ];
 
-function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+const GOOD_COLOR = 0x9b59b6;
+const BAD_COLOR = 0xed4245;
+const NEUTRAL_COLOR = 0x95a5a6;
 
-function profileEmbed(target, color, title, description, fields, gif) {
+function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+function num(value) { return Number(value || 0).toLocaleString('en-US'); }
+function avatarOf(user, size) { return user.displayAvatarURL({ extension: 'png', size }); }
+function nameOf(target) { return target.globalName || target.username; }
+
+function auraCard(target, { color, headline, description, fields = [], gif }) {
   const embed = new EmbedBuilder()
     .setColor(color)
-    .setAuthor({ name: target.username, iconURL: target.displayAvatarURL({ extension: 'png', size: 128 }) })
-    .setThumbnail(target.displayAvatarURL({ extension: 'png', size: 256 }))
-    .setTitle(title)
-    .setDescription(description)
+    .setAuthor({ name: `${nameOf(target)} · aura`, iconURL: avatarOf(target, 128) })
+    .setThumbnail(avatarOf(target, 256))
+    .setDescription(`### ${headline}\n${description}`)
     .setFooter({ text: 'Aura grows with XP and level' })
     .setTimestamp();
-  if (fields?.length) embed.addFields(fields);
+  if (fields.length) embed.addFields(fields);
   if (gif) embed.setImage(gif);
   return embed;
 }
@@ -36,7 +44,8 @@ export async function handleAuraCommand(message) {
   const content = message.content.trim();
   if (!/^aura(?:\s|$)/i.test(content)) return;
   const guildId = message.guild.id;
-  const canManage = message.member?.permissions?.has?.('ManageGuild') || false;
+  const canManage = isBotOwner(message.author.id)
+    || Boolean(message.member?.permissions?.has?.(PermissionFlagsBits.ManageGuild));
 
   // aura add @member <amount>
   if (/^aura\s+add\b/i.test(content)) {
@@ -57,17 +66,18 @@ export async function handleAuraCommand(message) {
     }
     try {
       const user = grantAura(guildId, target.id, amount);
-      const embed = profileEmbed(
-        target, 0x9b59b6, '✨ Aura added',
-        `Added **${amount}** XP to **${target}**.`,
-        [
-          { name: 'Member', value: `${target}`, inline: true },
-          { name: 'Added by', value: `${message.author}`, inline: true },
-          { name: 'Level', value: `**${user.level}**`, inline: true },
-          { name: 'XP', value: `**${user.xp}**`, inline: true },
+      const embed = auraCard(target, {
+        color: GOOD_COLOR,
+        headline: '✨ Aura added',
+        description: `Added **${num(amount)}** XP to **${target}**.`,
+        fields: [
+          { name: '👤 Member', value: `${target}`, inline: true },
+          { name: '🖋️ Added by', value: `${message.author}`, inline: true },
+          { name: '📈 Level', value: `**${num(user.level)}**`, inline: true },
+          { name: '💫 XP', value: `**${num(user.xp)}**`, inline: true },
         ],
-        pick(GOOD_AURA_GIFS),
-      );
+        gif: pick(GOOD_AURA_GIFS),
+      });
       await message.reply({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => {});
     } catch (error) {
       await message.reply({ content: `Could not add aura: ${error.message || 'unknown error'}`, allowedMentions: { parse: [] } }).catch(() => {});
@@ -94,20 +104,21 @@ export async function handleAuraCommand(message) {
     }
     try {
       const user = removeAura(guildId, target.id, amount);
-      const embed = profileEmbed(
-        target, 0xed4245, '🗑️ Aura removed',
-        `Removed **${amount}** XP from **${target}**.`,
-        [
-          { name: 'Member', value: `${target}`, inline: true },
-          { name: 'Removed by', value: `${message.author}`, inline: true },
-          { name: 'Level', value: `**${user.level}**`, inline: true },
-          { name: 'XP', value: `**${user.xp}**`, inline: true },
+      const embed = auraCard(target, {
+        color: BAD_COLOR,
+        headline: '🗑️ Aura removed',
+        description: `Removed **${num(amount)}** XP from **${target}**.`,
+        fields: [
+          { name: '👤 Member', value: `${target}`, inline: true },
+          { name: '🖋️ Removed by', value: `${message.author}`, inline: true },
+          { name: '📈 Level', value: `**${num(user.level)}**`, inline: true },
+          { name: '💫 XP', value: `**${num(user.xp)}**`, inline: true },
         ],
-        pick(BAD_AURA_GIFS),
-      );
+        gif: pick(BAD_AURA_GIFS),
+      });
       await message.reply({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => {});
     } catch (error) {
-      await message.reply({ content: `Could not add aura: ${error.message || 'unknown error'}`, allowedMentions: { parse: [] } }).catch(() => {});
+      await message.reply({ content: `Could not remove aura: ${error.message || 'unknown error'}`, allowedMentions: { parse: [] } }).catch(() => {});
     }
     return;
   }
@@ -118,15 +129,18 @@ export async function handleAuraCommand(message) {
   const xp = worth.xp ?? 0;
   const level = worth.level ?? 1;
   const balance = worth.balance ?? 0;
-  const embed = profileEmbed(
-    target, 0x9b59b6, '✨ Aura',
-    `**${target}** radiates an aura of **level ${level}**.`,
-    [
-      { name: 'Level', value: `**${level}**`, inline: true },
-      { name: 'XP', value: `**${xp}**`, inline: true },
-      { name: 'Shards', value: `**${balance}**`, inline: true },
+  const embed = auraCard(target, {
+    color: GOOD_COLOR,
+    headline: '✨ Aura',
+    description:
+      `**${target}** radiates an aura of **level ${level}**.\n` +
+      `> **${num(xp)}** XP · **${num(balance)}** ${RPG.currency.emoji} ${RPG.currency.name}`,
+    fields: [
+      { name: '🎚 Level', value: `**${level}**`, inline: true },
+      { name: '✨ XP', value: `**${num(xp)}**`, inline: true },
+      { name: `${RPG.currency.emoji} ${RPG.currency.name}`, value: `**${num(balance)}**`, inline: true },
     ],
-    pick(AURA_GIFS),
-  );
+    gif: pick(AURA_GIFS),
+  });
   await message.reply({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => {});
 }
