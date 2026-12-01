@@ -7,8 +7,9 @@ const silentLogger = { warn() {}, error() {} };
 
 /**
  * Grant crossed level roles and post exactly one announcement for a level-up.
- * The configured level channel wins; otherwise the channel where the member
- * levelled up is used. A failure to send is logged, never swallowed silently.
+ * The configured level channel wins; otherwise a channel whose name contains
+ * "level" is used, then the channel where the member levelled up. A failure
+ * to send is logged, never swallowed silently.
  */
 export async function announceLevelUp({
   guild,
@@ -38,6 +39,13 @@ export async function announceLevelUp({
   let channel = xpSettings.level_channel_id
     ? await guild.channels.fetch(xpSettings.level_channel_id).catch(() => null)
     : null;
+  if (!channel?.isTextBased?.()) {
+    // Fall back to a channel whose name suggests it is the level channel,
+    // so level-up messages still reach a dedicated channel without manual config.
+    channel = guild?.channels?.cache?.find?.((c) =>
+      c?.isTextBased?.() && /level/i.test(String(c.name || '')),
+    ) || null;
+  }
   if (!channel?.isTextBased?.()) channel = fallbackChannel;
   if (!channel?.isTextBased?.()) {
     logger.warn(`no text channel available for the level-up announcement in ${guild.name}`);
