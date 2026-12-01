@@ -42,6 +42,7 @@ const recentReplies = new Map();
 
 const GREETINGS = ['hey! what’s up?', 'hello! how can i help?', 'yo! you good?'];
 const HOW_ARE_YOU = ['good, u?', 'not bad, u?', 'alright, u?', 'tired tbh'];
+const ABOUT_YOU = ['im good, u?', 'doing alright, u?', 'cant complain, u?', 'just chillin, u?'];
 const THANKS = ['you’re welcome!', 'no problem!', 'anytime!'];
 const GOODBYES = ['bye, take care!', 'see you, take care!', 'later, take care!'];
 const GOODNIGHTS = ['goodnight! have a good rest.', 'night, sleep well!'];
@@ -158,6 +159,7 @@ export function buildHumanReply({ guildId, channelId, content, random = Math.ran
     return randomFrom(GREETINGS, random, key);
   }
   if (HOW_ARE_YOU_QUESTION.test(lower) && short) return randomFrom(HOW_ARE_YOU, random, key);
+  if (short && /\b(what about you|and you\??|how about you)\b/i.test(lower)) return randomFrom(ABOUT_YOU, random, key);
   if (THANKS_MESSAGE.test(lower) && short) return randomFrom(THANKS, random, key);
   if (GOODNIGHT_MESSAGE.test(lower) && short) return randomFrom(GOODNIGHTS, random, key);
   if (GOODBYE_MESSAGE.test(lower) && short) return randomFrom(GOODBYES, random, key);
