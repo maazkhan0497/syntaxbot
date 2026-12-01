@@ -13,7 +13,6 @@ import { GIVEAWAY_COMMAND_HELP } from './giveaway.js';
 
 export const HELP_SELECT_ID = 'help:category';
 export const HELP_BACK_ID = 'help:back';
-export const HELP_SECRET_ID = 'help:secret';
 const MAX_OPTIONS = 25;
 
 /**
@@ -22,9 +21,16 @@ const MAX_OPTIONS = 25;
  */
 export const SECRET_COMMANDS = [
   ['g.m [@member]', 'How many messages you or another member sent today, this week, this month and in total.'],
-  ['snipe [count]', 'The most recently deleted messages in this channel (up to 5, last ten minutes).'],
+  ['snipe [count|all]', 'The most recently deleted messages in this channel, or `snipe all` for every one still cached (up to 5, last ten minutes).'],
   ['jail @member [reason]', 'Strip a member’s roles and lock them to #jail until they are unjailed.'],
   ['unjail @member', 'Give a jailed member their saved roles back and remove the Jail role.'],
+  ['syncperms', 'Make every category and channel visible to @everyone, except Logs, Staff Central, Applications and #jail.'],
+  ['rep [@member]', 'Show a member’s vouch reputation count.'],
+  ['rep add @member [reason]', 'Add a vouch/reputation to a member (Manage Server).'],
+  ['rep remove <id|@member>', 'Remove a vouch by ID or the member’s latest vouch (Manage Server).'],
+  ['aura [@member]', 'Show a member’s aura (level and XP).'],
+  ['aura add @member <amount>', 'Add XP/aura to a member (Manage Server).'],
+  ['aura remove @member <amount>', 'Remove XP/aura from a member (Manage Server).'],
 ];
 
 /**
@@ -68,18 +74,6 @@ export const HELP_CATEGORIES = [
     description: 'Roles, rank cards, gear, the market and inventory',
     entries: [
       ['shop', 'browse roles, rank cards, gear, consumables, property and jets'],
-      ['roll', 'spend Shards on a daily-restocked collectible roll'],
-      ['inventory', 'your role cards, gear, items and property'],
-      ['role', 'manage, equip, hide or gift the roles you own'],
-      ['show', 'browse weapons, armor, helmets, boots and rings'],
-      ['sword', 'your swords, class, durability and equipped status'],
-      ['armor', 'your armor, class, durability and equipped status'],
-      ['helmet', 'your helmets, class and durability'],
-      ['foot', 'your boots, class and durability'],
-      ['rings', 'your rings, boosts and their effects'],
-      ['merge', 'merge three matching gear pieces into the next class'],
-      ['market', 'buy and sell member roles, spare rings and rank cards'],
-      ['bracket', 'sell spare roles, rings and rank cards to the bot'],
       ['grant', 'bot owner only: give Shards, shop items or gear'],
     ],
   },
@@ -112,6 +106,18 @@ export const HELP_CATEGORIES = [
       ['demotivator', 'demotivational poster'],
       ['rage', 'rage comic from generated panels'],
       ['comics', 'comic strip from recent conversation'],
+    ],
+  },
+  {
+    key: 'troll',
+    emoji: '🎭',
+    label: 'Troll commands',
+    description: 'Speech locks, mocking and other mischief',
+    entries: [
+      ['uwulock', 'lock a member into UwU speech for a set time'],
+      ['lisplock', 'lock a member into lisp speech for a set time'],
+      ['shakelock', 'lock a member into shaky text for a set time'],
+      ['unlock', 'release a member from any speech lock'],
       ['mock', 'repeat text or a member’s message in mocking case'],
     ],
   },
@@ -187,6 +193,21 @@ export const HELP_CATEGORIES = [
     ],
   },
   {
+    key: 'secret',
+    emoji: '🔒',
+    label: 'Secret commands',
+    description: 'Bare-text triggers for giveaways, snipes, jail and setup',
+    bare: true,
+    entries: [...SECRET_COMMANDS, ...GIVEAWAY_COMMAND_HELP],
+    groups: [
+      { name: 'Message tools', entries: SECRET_COMMANDS },
+      { name: 'Giveaway · start and finish', entries: GIVEAWAY_COMMAND_HELP.slice(0, 2) },
+      { name: 'Giveaway · manage', entries: GIVEAWAY_COMMAND_HELP.slice(2, 6) },
+      { name: 'Giveaway · entries & prize codes', entries: GIVEAWAY_COMMAND_HELP.slice(6, 9) },
+      { name: 'Giveaway · claim & setup', entries: GIVEAWAY_COMMAND_HELP.slice(9) },
+    ],
+  },
+  {
     key: 'owner',
     emoji: '🔧',
     label: 'Owner tools',
@@ -196,10 +217,6 @@ export const HELP_CATEGORIES = [
       ['botjoin', 'add the bot to any server and keep it there'],
       ['renamecommand', 'rename any slash command'],
       ['deploy', 're-register the slash commands'],
-      ['uwulock', 'lock a member into UwU speech for a set time'],
-      ['lisplock', 'lock a member into lisp speech for a set time'],
-      ['shakelock', 'lock a member into shaky text for a set time'],
-      ['unlock', 'remove a speech lock'],
       ['wipe', 'delete message data I have stored'],
       ['requestdata', 'download the data stored about a member'],
       ['the-worst', 'password-protected server reset'],
@@ -215,9 +232,12 @@ export function helpCategoryByKey(key) {
   return HELP_CATEGORIES.find((category) => category.key === key) || null;
 }
 
-/** Every command mentioned in the menu, with the category that lists it. */
+/** Every slash command mentioned in the menu. Bare-text categories are not
+ * slash commands, so they are left out of the registry coverage check. */
 export function helpCommandNames() {
-  return HELP_CATEGORIES.flatMap((category) => category.entries.map(([command]) => command));
+  return HELP_CATEGORIES
+    .filter((category) => !category.bare)
+    .flatMap((category) => category.entries.map(([command]) => command));
 }
 
 function shown(command) {
@@ -233,8 +253,6 @@ export function helpOverviewEmbed() {
       '**ℹ️ Learn more** about what **PATHS** has to offer.',
       '',
       ...lines,
-      '',
-      '🔒 **Secret commands** | every bare-text trigger with its use is listed in the next embed.',
     ].join('\n').slice(0, 4096));
 }
 
@@ -242,28 +260,27 @@ function secretLines(entries) {
   return entries.map(([usage, description]) => `\`${usage}\` — ${description}`).join('\n');
 }
 
-/** Every bare-text command, with its usage, on one embed. */
-export function helpSecretEmbed() {
-  return new EmbedBuilder()
-    .setColor(config.colors.muted)
-    .setAuthor({ name: 'PATHS Help Menu · Secret commands' })
-    .setDescription([
-      '🔒 **Secret commands**',
-      'Type these as normal messages — no slash, no prefix and no menu entry.',
-      'Giveaway commands need Manage Server, Manage Messages, or a role with “Giveaway” and Host/Manager/Admin in its name.',
-    ].join('\n'))
-    .addFields(
-      { name: 'Moderation & message tools', value: secretLines(SECRET_COMMANDS).slice(0, 1024) },
-      { name: 'Giveaway · start and finish', value: secretLines(GIVEAWAY_COMMAND_HELP.slice(0, 3)).slice(0, 1024) },
-      { name: 'Giveaway · manage and list', value: secretLines(GIVEAWAY_COMMAND_HELP.slice(3, 7)).slice(0, 1024) },
-      { name: 'Giveaway · bonus entries & prize codes', value: secretLines(GIVEAWAY_COMMAND_HELP.slice(7)).slice(0, 1024) },
-    )
-    .setFooter({ text: 'Every secret command · press Back to return to the categories' });
-}
-
 export function helpCategoryEmbed(key) {
   const category = helpCategoryByKey(key);
   if (!category) return null;
+
+  // Bare-text categories list usages, not slash commands, and need fields so
+  // every command fits without truncating the embed.
+  if (category.bare) {
+    const embed = new EmbedBuilder()
+      .setColor(config.colors.muted)
+      .setAuthor({ name: `PATHS Help Menu · ${category.label}` })
+      .setDescription([
+        `**${category.emoji} ${category.label}**`,
+        'Type these as normal messages — no slash, no prefix and no menu entry.',
+        'Giveaway commands need Manage Server, Manage Messages, or a role with “Giveaway” and Host/Manager/Admin in its name. `gconfig` needs Manage Server.',
+      ].join('\n').slice(0, 4096));
+    for (const group of category.groups || [{ name: category.label, entries: category.entries }]) {
+      embed.addFields({ name: group.name, value: secretLines(group.entries).slice(0, 1024) });
+    }
+    return embed.setFooter({ text: 'Use the menu to switch category · /help to start over' });
+  }
+
   const lines = category.entries.map(([command, description]) => `\`${shown(command)}\` — ${description}`);
   return new EmbedBuilder()
     .setColor(config.colors.brand)
@@ -294,16 +311,6 @@ export function helpBackRow() {
   );
 }
 
-export function helpSecretRow() {
-  return new ActionRowBuilder().addComponents(
-    new ButtonBuilder()
-      .setCustomId(HELP_SECRET_ID)
-      .setLabel('Secret commands')
-      .setStyle(ButtonStyle.Secondary)
-      .setEmoji('🔒'),
-  );
-}
-
 /** A real link to the configured dashboard, not a placeholder. */
 export function helpDashboardRow() {
   return new ActionRowBuilder().addComponents(
@@ -316,13 +323,14 @@ export function helpDashboardRow() {
 }
 
 /**
- * The first screen: the category overview, the full secret-commands section,
- * the category menu, the secret-commands button and the dashboard link.
+ * The first screen: one category overview embed, the category menu and the
+ * dashboard link. Nothing is extended past this; the secret and troll
+ * commands are ordinary categories in the menu.
  */
 export function helpMenuPayload() {
   return {
-    embeds: [helpOverviewEmbed(), helpSecretEmbed()],
-    components: [helpSelectRow(), helpSecretRow(), helpDashboardRow()],
+    embeds: [helpOverviewEmbed()],
+    components: [helpSelectRow(), helpDashboardRow()],
     allowedMentions: { parse: [] },
   };
 }
@@ -339,10 +347,6 @@ export async function handleHelpComponent(interaction) {
       return true;
     }
     await interaction.update({ embeds: [embed], components: [helpBackRow()] }).catch(() => {});
-    return true;
-  }
-  if (interaction.isButton() && interaction.customId === HELP_SECRET_ID) {
-    await interaction.update({ embeds: [helpSecretEmbed()], components: [helpBackRow()] }).catch(() => {});
     return true;
   }
   if (interaction.isButton() && interaction.customId === HELP_BACK_ID) {

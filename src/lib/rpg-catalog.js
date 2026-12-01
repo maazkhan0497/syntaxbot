@@ -17,6 +17,31 @@ export const RARITIES = {
 
 export const RARITY_ORDER = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic'];
 
+const PRICE_MULTIPLIERS = {
+  roles: 3,
+  equipment: 3,
+  cigarettes: 2,
+  apartments: 2,
+  buildings: 2,
+  jets: 2,
+  yachts: 2,
+  infrastructure: 2,
+  cards: 2,
+  rankcards: 2,
+  troll: 1,
+};
+
+export function priceMultiplier(category) {
+  return PRICE_MULTIPLIERS[category] || 1;
+}
+
+export function applyPrice(item) {
+  if (!item) return item;
+  const multiplier = priceMultiplier(item.category);
+  if (multiplier === 1) return item;
+  return { ...item, price: Math.round((item.price || 0) * multiplier) };
+}
+
 export const SHOP_CATEGORIES = [
   { key: 'rankcards', label: 'Rank cards', emoji: '🎴', blurb: 'Full community cards for /rank — equipped on purchase' },
   { key: 'roles', label: 'Collectible roles', emoji: '🎭', blurb: 'Role cards you can equip after purchase' },
@@ -27,6 +52,7 @@ export const SHOP_CATEGORIES = [
   { key: 'jets', label: 'Jets', emoji: '✈️', blurb: 'Private air transport' },
   { key: 'yachts', label: 'Yachts', emoji: '🛥️', blurb: 'Ships for the truly ambitious' },
   { key: 'infrastructure', label: 'Infrastructure', emoji: '🏗️', blurb: 'Airports, oil platforms and utilities' },
+  { key: 'troll', label: 'Troll commands', emoji: '🎭', blurb: 'Buy 10-minute troll commands (UwU, lisp, shake locks)' },
 ];
 
 const role = (key, name, price, rarity, description, color = 0x5865f2) => ({
@@ -136,15 +162,21 @@ export const RANK_CARD_ITEMS = RANK_CARDS.map((card) => ({
   category: 'rankcards',
   type: 'rankcard',
   name: card.name,
-  price: card.price,
+  price: Math.round((card.price || 0) * priceMultiplier('rankcards')),
   rarity: card.rarity,
   description: card.description,
   effect: card.tagline,
   unique: true,
 }));
 
+export const TROLL_ITEMS = [
+  item('uwu', 'troll', 'UwU Lock (10 min)', 500000, 'epic', 'Lock a member into UwU speech for 10 minutes.'),
+  item('lisp', 'troll', 'Lisp Lock (10 min)', 430000, 'rare', 'Lock a member into lisp speech for 10 minutes.'),
+  item('shake', 'troll', 'Shake Lock (10 min)', 800000, 'legendary', 'Lock a member into shaky text for 10 minutes.'),
+];
+
 export const CATALOG = Object.fromEntries(
-  [...RANK_CARD_ITEMS, ...ROLE_ITEMS, ...OTHER_ITEMS, ...CARD_ITEMS, WARD_ITEM].map((entry) => [entry.key, entry]),
+  [...RANK_CARD_ITEMS, ...ROLE_ITEMS, ...OTHER_ITEMS, ...CARD_ITEMS, ...TROLL_ITEMS, WARD_ITEM].map((entry) => [entry.key, entry]),
 );
 
 export const GEAR_KINDS = {
@@ -174,7 +206,7 @@ function gearTier(cls) {
 }
 
 export function gearPrice(cls) {
-  return Math.round(220 * cls ** 1.65);
+  return Math.round(220 * cls ** 1.65 * priceMultiplier('equipment'));
 }
 
 export function gearRarity(cls) {
@@ -212,15 +244,15 @@ export function equipmentOffers() {
 }
 
 export function shopItems(category) {
-  if (category === 'equipment') return [...equipmentOffers(), WARD_ITEM];
-  return Object.values(CATALOG).filter((entry) => entry.category === category);
+  if (category === 'equipment') return [...equipmentOffers(), applyPrice(WARD_ITEM)].map(applyPrice);
+  return Object.values(CATALOG).filter((entry) => entry.category === category).map(applyPrice);
 }
 
 export function resolveItem(key) {
   if (!key) return null;
-  if (CATALOG[key]) return CATALOG[key];
+  if (CATALOG[key]) return applyPrice(CATALOG[key]);
   const gear = String(key).match(/^gear:([a-z]+):(\d+)$/);
-  if (gear) return gearOffer(gear[1], Number(gear[2]));
+  if (gear) return applyPrice(gearOffer(gear[1], Number(gear[2])));
   return null;
 }
 
