@@ -127,9 +127,10 @@ async function applyRep({ guildId, author, target, positive, requestedAmount, re
     await reply({ content: `You have no ${positive ? 'positive' : 'negative'} reputation points left today.` });
     return;
   }
+  const requested = Math.max(1, requestedAmount || DEFAULT_REP_AMOUNT);
   const amount = owner
-    ? Math.min(Math.max(1, requestedAmount || DEFAULT_REP_AMOUNT), OWNER_MAX_AMOUNT)
-    : Math.min(DEFAULT_REP_AMOUNT, left);
+    ? Math.min(requested, OWNER_MAX_AMOUNT)
+    : Math.min(requested, left);
   const result = giveRep({
     guildId,
     authorId: author.id,
