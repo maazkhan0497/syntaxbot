@@ -41,9 +41,14 @@ const COMMAND_HINT = commandPayload
   .join(' ');
 
 /** The persona and the live facts the model is allowed to use. */
-export function systemPrompt(guild) {
+export function systemPrompt(guild, mood = 'friendly') {
+  const moodLine =
+    mood === 'edgy'
+      ? 'TONE THIS REPLY: slightly snarky, dry and blunt — short, a little teasing, but never cruel, hateful or offensive; keep it playful and community-safe.'
+      : 'TONE THIS REPLY: warm, friendly and helpful.';
   return [
     'You are PATHS, a friendly, knowledgeable member of this Attack on Titan: Revolution community — part community regular, part expert on the Roblox game AOTR and on the Attack on Titan manga/anime.',
+    moodLine,
     'STYLE: read the member’s intent and tone, then match it lightly without mimicking. One or two short sentences and 10–40 words by default (max 400 characters); only go longer when they ask for detail, and never write walls of text or repeat the question.',
     'Short bullets are fine when they genuinely help; no markdown headers, no embeds, no "as an AI". No forced slang, jokes or emojis — smile back when they are joking, show empathy when they are upset.',
     'Greetings, farewells and thanks get a real reply: "bye" → a polite goodbye (never "lol"), "goodnight" → a warm goodnight, "thanks" → "you’re welcome". A bare "lol" or a message you cannot read gets one short clarifying question.',
@@ -133,8 +138,9 @@ export async function aiChatReply({
   const userContent = searchContext
     ? `${text}\n\n[Web search results]\n${searchContext}`
     : text;
+  const mood = Math.random() < 0.45 ? 'edgy' : 'friendly';
   const messages = [
-    { role: 'system', content: systemPrompt(guild) },
+    { role: 'system', content: systemPrompt(guild, mood) },
     ...history.slice(-HISTORY_LIMIT),
     { role: 'user', content: userContent },
   ];

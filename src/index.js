@@ -74,6 +74,8 @@ const log = logger.child('bot');
 const startedAt = Date.now();
 const AMBIENT_COOLDOWN_MS = 12_000;
 const ambientCooldowns = new Map();
+const PROACTIVE_COOLDOWN_MS = 40_000;
+const proactiveCooldowns = new Map();
 
 // Command registration runs on every boot unless it is explicitly turned off.
 // Registering on boot is what makes new commands appear right after a restart;
@@ -400,6 +402,58 @@ async function main() {
       if (message.mentions?.repliedUser?.id === client.user.id) {
         await answerChat(message, address, owner);
         return;
+      }
+
+      // Proactive chat: occasionally reply to ordinary messages without being
+      // addressed. Questions are routed to server knowledge first, then web
+      // search; otherwise a short casual reply. A per-channel cooldown keeps it
+      // from becoming spam.
+      const chanKey = `pro:${message.guild.id}:${message.channel.id}`;
+      const lastPro = proactiveCooldowns.get(chanKey) || 0;
+      const canProactive = Date.now() - lastPro >= PROACTIVE_COOLDOWN_MS;
+      const isQuestionMsg = /\?/.test(message.content) || /^(what|who|when|where|why|how|is|are|does|do|can|could|would|should)\b/i.test(message.content.trim());
+      if (
+        canProactive &&
+        message.content.trim().length >= 4 &&
+        !message.content.trim().startsWith(config.prefix || '!') &&
+        Math.random() < (isQuestionMsg ? 0.55 : 0.12)
+      ) {
+        proactiveCooldowns.set(chanKey, Date.now());
+        const owner = isBotOwner(message.author.id);
+        if (isQuestionMsg) {
+          const commandQuestion = findCommandQuestion(address, { pinged: false });
+          if (commandQuestion) {
+            if (claimCommandHelpCooldown(message.guild.id, message.author.id, Date.now(), owner)) {
+              const payload = commandQuestion.entry
+                ? { embeds: [commandHelpEmbed(commandQuestion.entry)], allowedMentions: { parse: [] } }
+                : commandListPayload();
+              await message.reply(payload).catch(() => {});
+            }
+          } else {
+            const fact = findServerFact(address, message.guild, { pinged: false });
+            if (fact) {
+              if (claimAotrHelpCooldown(message.guild.id, message.author.id, Date.now(), owner)) {
+                await message.reply({ content: fact, allowedMentions: { parse: [] } }).catch(() => {});
+              }
+            } else {
+              const valueAnswer = tradingAnswer(address);
+              if (valueAnswer) {
+                if (claimAotrHelpCooldown(message.guild.id, message.author.id, Date.now(), owner)) {
+                  await message.reply({ content: valueAnswer, allowedMentions: { parse: [] } }).catch(() => {});
+                }
+              } else {
+                const known = answerKnowledge(address);
+                if (known) {
+                  await message.reply({ content: known, allowedMentions: { parse: [] } }).catch(() => {});
+                } else {
+                  await answerChat(message, address, owner);
+                }
+              }
+            }
+          }
+        } else if (Math.random() < 0.45) {
+          await sendHumanReply(message, address).catch(() => {});
+        }
       }
 
       const autoResponder = findAutoResponder(
