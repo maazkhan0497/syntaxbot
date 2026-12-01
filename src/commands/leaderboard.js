@@ -1,5 +1,6 @@
 import { ChannelType, PermissionsBitField } from 'discord.js';
 import { slash, respond, safeExecute } from './util.js';
+import { leaderboardPayload } from '../lib/leaderboard-ui.js';
 import {
   METRIC_LABELS,
   PERIOD_LABELS,
@@ -10,7 +11,7 @@ import {
   leaderboardRows,
   updateLeaderboardSettings,
 } from '../lib/leaderboards.js';
-import { getXPSettings } from '../lib/xp.js';
+import { getXPSettings } from './xp.js';
 
 const isManager = (interaction) => interaction.memberPermissions?.has(PermissionsBitField.Flags.ManageGuild);
 
@@ -142,22 +143,12 @@ export async function execute(interaction) {
       weekStart: settings.week_start,
       monthDay: settings.month_day,
     });
-    const rows = leaderboardRows(interaction.guildId, metric, range);
-    const embed = buildLeaderboardEmbed({
-      guildName: interaction.guild.name,
-      guildIconURL: interaction.guild.iconURL?.({ size: 128 }) || null,
-      metric,
-      period,
-      rows,
-      range,
-      iconType: getXPSettings(interaction.guildId).icon_type,
-    });
+    const payload = leaderboardPayload(interaction, period, metric, 0);
     const prefix = sub === 'test' ? `Preview · ${METRIC_LABELS[metric]} ${PERIOD_LABELS[period]} board` : null;
     await respond(interaction, {
       ...(prefix ? { content: prefix } : {}),
-      embeds: [embed],
+      ...payload,
       ephemeral: !isPublic,
-      allowedMentions: { parse: [] },
     });
   });
 }

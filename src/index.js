@@ -10,8 +10,9 @@ import { handleHelpComponent } from './lib/help-menu.js';
 import { handleRpgComponent } from './lib/rpg-ui.js';
 import { handleGiveawayComponent } from './lib/giveaway.js';
 import { handleRoleComponent } from './lib/roles.js';
-import { handleVouchComponent } from './lib/vouches.js';
+import { handleVouchComponent } from './lib/vouches-ui.js';
 import { handleAotrComponent } from './lib/aotr-help.js';
+import { handleLeaderboardComponent } from './lib/leaderboard-ui.js';
 import { handleSnipe } from './lib/snipe.js';
 import { handleJail } from './lib/jail.js';
 import { handlePrefixCommand } from './lib/prefix.js';
@@ -92,6 +93,7 @@ client.on('interactionCreate', async (interaction) => {
       if (await handleRoleComponent(interaction)) return;
       if (await handleVouchComponent(interaction)) return;
       if (await handleAotrComponent(interaction)) return;
+      if (await handleLeaderboardComponent(interaction)) return;
     } catch (error) {
       log.error('Component handler failed', error);
     }
