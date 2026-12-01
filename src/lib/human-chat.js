@@ -38,9 +38,9 @@ const QUESTION_REPLIES = [
   'i don’t know that; try /help to see what i can do',
 ];
 const CONFUSION_REPLIES = ['i mean i’m not sure — ask me about aotr or the anime and i’ll answer properly'];
-const POSITIVE_REPLIES = ['nice', 'lets go', 'gg', 'clean'];
-const NEGATIVE_REPLIES = ['damn', 'oof', 'that sucks', 'rough'];
-const GENERIC_REPLIES = ['ok', 'fair enough', 'gotcha', 'lol'];
+const POSITIVE_REPLIES = ['nice', 'lets go', 'gg', 'clean', 'nice 🔥', 'lets go 🚀', 'gg 👏'];
+const NEGATIVE_REPLIES = ['damn', 'oof', 'that sucks', 'rough', 'oof 😔', 'rough 💀'];
+const GENERIC_REPLIES = ['ok', 'fair enough', 'gotcha', 'lol', 'lol 😂'];
 const BORED_REPLIES = [
   'same, wanna play aotr?',
   'bored? try /hunt or /fish',
@@ -117,7 +117,9 @@ function generatedReply({ guildId, channelId, content }) {
   if (/https?:|<@|<#|\|\|/i.test(text)) return '';
   if (text.toLowerCase() === content.toLowerCase()) return '';
 
-  return text.charAt(0).toLowerCase() + text.slice(1);
+  let out = text.charAt(0).toLowerCase() + text.slice(1);
+  if (Math.random() < 0.2) out += ' ' + ['😂','🔥','💀','👀','😭','🙂'][Math.floor(Math.random()*6)];
+  return out;
 }
 
 /** Build the reply text without sending anything. */
