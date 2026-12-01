@@ -14,6 +14,7 @@
  */
 import { ChannelType, PermissionsBitField } from 'discord.js';
 import { getVerifySettings, recordVerifiedUser, updateVerifySettings, verifyPayload, verifyUrl } from './verify.js';
+import { clearOnboarding } from './onboarding.js';
 
 export const VERIFIED_ROLE_NAME = 'Verified';
 export const UNVERIFIED_ROLE_NAME = 'Unverified';
@@ -149,7 +150,7 @@ function overwriteAlreadyMatches(channel, targetId, bits) {
 
 async function applyOverwrites(channel, role, bits, stats) {
   if (!role || !bits) return;
-  if (overwriteAlreadyMatches(channel, role.id, bits)) {
+  if (overwriteAlreadyMatches(channel, targetId, bits)) {
     stats.skipped += 1;
     return;
   }
@@ -348,6 +349,7 @@ export async function verifyMember(guild, userId, { method = 'oauth', reason = '
     await member.roles.remove(unverified, 'Member verified — lift the gate').catch(() => {});
   }
   recordVerifiedUser(guild.id, userId, method);
+  await clearOnboarding(guild.id, userId).catch(() => {});
   return { member, role: verified, already };
 }
 
