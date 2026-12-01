@@ -72,6 +72,8 @@ import {
 
 const log = logger.child('bot');
 const startedAt = Date.now();
+const AMBIENT_COOLDOWN_MS = 12_000;
+const ambientCooldowns = new Map();
 
 // Command registration runs on every boot unless it is explicitly turned off.
 // Registering on boot is what makes new commands appear right after a restart;
@@ -309,6 +311,27 @@ async function main() {
       if (await replyToAfkMentions(message)) return;
       const pinged = botWasPinged(message, client);
       const address = stripBotAddress(message.content, client.user.id);
+      // Talk without a mention/ping: address the bot by name, or in a chat-like
+      // channel (named chat/general/talk/lounge, or listed in AMBIENT_CHAT_CHANNELS).
+      const botName = (client.user?.username || '').toLowerCase();
+      const nameTriggered = botName && address.toLowerCase().includes(botName);
+      const ambientChannels = String(process.env.AMBIENT_CHAT_CHANNELS || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const ambient =
+        ambientChannels.includes(message.channel.id) ||
+        /chat|general|talk|lounge/i.test(String(message.channel?.name || ''));
+      // Avoid replying to every single message in ambient channels: per-channel
+      // cooldown so a busy chat does not spam AI calls.
+      let ambientAllowed = true;
+      if (ambient && !pinged && !nameTriggered) {
+        const key = `ambient:${message.guild.id}:${message.channel.id}`;
+        const last = ambientCooldowns.get(key) || 0;
+        if (Date.now() - last < AMBIENT_COOLDOWN_MS) ambientAllowed = false;
+        else ambientCooldowns.set(key, Date.now());
+      }
+      const addressed = (pinged || nameTriggered || (ambient && ambientAllowed)) && address.trim().length > 0;
       const owner = isBotOwner(message.author.id);
       const saidPaths = isPathsMessage(address);
 
@@ -336,7 +359,7 @@ async function main() {
         }
       }
 
-      if (pinged) {
+      if (addressed) {
         // A value question gets one short, casual answer; a bare ping or an
         // explicit help request opens the help desk embed. Everything else is chat.
         const answer = tradingAnswer(address);
