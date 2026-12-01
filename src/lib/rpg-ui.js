@@ -147,6 +147,10 @@ function shopComponents(userId, issuedAt, category, page) {
       .setLabel('Next ▶')
       .setStyle(ButtonStyle.Secondary)
       .setDisabled(safePage >= pageCount(category) - 1),
+    new ButtonBuilder()
+      .setCustomId(id(['home', userId, issuedAt]))
+      .setLabel('🏠 Categories')
+      .setStyle(ButtonStyle.Secondary),
   );
   return [new ActionRowBuilder().addComponents(select), buttons];
 }
@@ -214,6 +218,7 @@ function itemDetailEmbed(item) {
                 : 'Collectible',
         inline: true,
       },
+      ...(item.type === 'role' ? [{ name: 'Grants role', value: `**${item.name}** (created & assigned on purchase)`, inline: false }] : []),
       ...(item.effect ? [{ name: 'Effect', value: item.effect }] : []),
     )
     .setFooter({
@@ -233,6 +238,10 @@ function itemComponents(userId, issuedAt, category, page, itemKey) {
       new ButtonBuilder()
         .setCustomId(id(['back', userId, issuedAt, category, page]))
         .setLabel('◀ Back to shop')
+        .setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder()
+        .setCustomId(id(['home', userId, issuedAt]))
+        .setLabel('🏠 Categories')
         .setStyle(ButtonStyle.Secondary),
     ),
   ];
@@ -359,6 +368,45 @@ async function update(interaction, payload) {
   }
 }
 
+export function shopOverviewEmbed() {
+  return new EmbedBuilder()
+    .setColor(0xc0392b)
+    .setTitle('🛍️ Titan Shards shop')
+    .setDescription(
+      [
+        'Browse every category below, then pick an item to inspect and buy.',
+        '',
+        ...SHOP_CATEGORIES.map((category) => `${category.emoji} **${category.label}** — ${category.blurb}`),
+      ].join('\n').slice(0, 4096),
+    )
+    .setFooter({ text: 'Select a category to start browsing · prices in Titan Shards' });
+}
+
+export function shopOverviewComponents(userId, issuedAt) {
+  const select = new StringSelectMenuBuilder()
+    .setCustomId(id(['category', userId, issuedAt]))
+    .setPlaceholder('Select a shop category')
+    .addOptions(
+      SHOP_CATEGORIES.map((category) => ({
+        label: category.label,
+        description: category.blurb.slice(0, 100),
+        value: category.key,
+        emoji: category.emoji,
+      })),
+    );
+  return [new ActionRowBuilder().addComponents(select)];
+}
+
+export function shopOverviewPayload(interaction) {
+  const userId = interaction.user?.id || '0';
+  const issuedAt = Date.now();
+  return {
+    embeds: [shopOverviewEmbed()],
+    components: shopOverviewComponents(userId, issuedAt),
+    allowedMentions: { parse: [] },
+  };
+}
+
 /** Handles all `rpg:*` shop/bracket components. */
 export async function handleRpgComponent(interaction) {
   if (!interaction?.isButton?.() && !interaction?.isStringSelectMenu?.()) return false;
@@ -374,6 +422,31 @@ export async function handleRpgComponent(interaction) {
   }
 
   const { action, userId, issuedAt, parts } = parsed;
+
+  if (action === 'category' && interaction.isStringSelectMenu()) {
+    const selected = interaction.values?.[0];
+    const embed = shopEmbed(selected, 0);
+    if (!embed) {
+      await replyEphemeral(interaction, 'That shop category is not available.');
+      return true;
+    }
+    await update(interaction, {
+      embeds: [embed],
+      components: shopComponents(userId, issuedAt, selected, 0),
+      attachments: [],
+    });
+    return true;
+  }
+
+  if (action === 'home' && interaction.isButton()) {
+    await update(interaction, {
+      embeds: [shopOverviewEmbed()],
+      components: shopOverviewComponents(userId, issuedAt),
+      attachments: [],
+    });
+    return true;
+  }
+
   const category = parts[4] || null;
   const page = Number(parts[5] || 0);
   try {
