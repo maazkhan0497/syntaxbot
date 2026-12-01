@@ -16,6 +16,7 @@ import { guildSummary } from './server-facts.js';
 import { webSearch, webSearchEnabled, formatSearchContext } from './web-search.js';
 import { AOT_LORE_FACTS, AOTR_GAME_FACTS } from './aotr-knowledge.js';
 import { commandPayload } from '../commands/index.js';
+import { readFileSync } from 'node:fs';
 
 const log = logger.child('ai-chat');
 
@@ -23,8 +24,43 @@ export const AI_TIMEOUT_MS = 12_000;
 export const AI_MAX_REPLY = 900;
 const HISTORY_LIMIT = 8;
 
-function model() {
-  return process.env.OPENAI_MODEL || 'gpt-4o-mini';
+const KEY_ENV_NAMES = [
+  'OPENAI_API_KEY',
+  'OPENAI_KEY',
+  'OPENAI',
+  'API_KEY',
+  'OPENAI_API_TOKEN',
+  'CHATGPT_API_KEY',
+  'FREEBUFF_OPENAI_KEY',
+  'OPENAI_SECRET',
+];
+
+function readKeyFromEnv(env = process.env) {
+  for (const name of KEY_ENV_NAMES) {
+    const value = env?.[name];
+    if (value && String(value).trim()) return String(value).trim();
+  }
+  return '';
+}
+
+function readKeyFromFile() {
+  for (const path of ['data/openai.key', 'data/openai_key.txt', '.openai_key', 'openai.key']) {
+    try {
+      const value = readFileSync(path, 'utf8').trim();
+      if (value) return value;
+    } catch {}
+  }
+  return '';
+}
+
+function resolveKey(env = process.env) {
+  const fromEnv = readKeyFromEnv(env);
+  if (fromEnv) return fromEnv;
+  return readKeyFromFile();
+}
+
+function model(env = process.env) {
+  return env.OPENAI_MODEL || 'gpt-4o-mini';
 }
 
 function baseUrl(env = process.env) {
@@ -32,7 +68,7 @@ function baseUrl(env = process.env) {
 }
 
 export function aiChatEnabled(env = process.env) {
-  return Boolean(env.OPENAI_API_KEY);
+  return Boolean(resolveKey(env));
 }
 
 const COMMAND_HINT = commandPayload
@@ -156,10 +192,10 @@ export async function aiChatReply({
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        authorization: `Bearer ${env.OPENAI_API_KEY}`,
+        authorization: `Bearer ${resolveKey(env)}`,
       },
       body: JSON.stringify({
-        model: env.OPENAI_MODEL || model(),
+        model: env.OPENAI_MODEL || model(env),
         messages,
         max_tokens: 220,
         temperature: 0.85,
