@@ -41,6 +41,13 @@ const CONFUSION_REPLIES = ['i mean i’m not sure — ask me about aotr or the a
 const POSITIVE_REPLIES = ['nice', 'lets go', 'gg', 'clean'];
 const NEGATIVE_REPLIES = ['damn', 'oof', 'that sucks', 'rough'];
 const GENERIC_REPLIES = ['ok', 'fair enough', 'gotcha', 'lol'];
+const BORED_REPLIES = [
+  'same, wanna play aotr?',
+  'bored? try /hunt or /fish',
+  'same here, what do you usually do?',
+  'go touch some grass lol',
+  'try /explore or /scavenge',
+];
 
 const HELP_REQUEST =
   /^(help|commands?|aotr|help ?desk|support|usage)$|^(how (do|can|should) i|what can you do|what commands|show (me )?(the )?commands)\b/i;
@@ -144,6 +151,7 @@ export function buildHumanReply({ guildId, channelId, content, random = Math.ran
   if (isQuestion(lower) || lower.includes('?')) return randomFrom(QUESTION_REPLIES, random, key);
   if (POSITIVE_MESSAGE.test(lower)) return randomFrom(POSITIVE_REPLIES, random, key);
   if (NEGATIVE_MESSAGE.test(lower)) return randomFrom(NEGATIVE_REPLIES, random, key);
+  if (/\bbored\b/i.test(lower)) return randomFrom(BORED_REPLIES, random, key);
 
   const generated = generatedReply({ guildId, channelId, content: text });
   if (generated) return generated;
