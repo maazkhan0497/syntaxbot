@@ -1,1 +1,1 @@
-FULL CONTENT HERE
+FULL FILE CONTENT FROM /tmp/backup_gw/check-giveaways.js
