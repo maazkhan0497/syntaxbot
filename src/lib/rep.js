@@ -9,6 +9,7 @@ import {
   UserSelectMenuBuilder,
 } from 'discord.js';
 import { isBotOwner } from './owners.js';
+import { isRealOwner, ownerFlexGif } from './owner-flex.js';
 import { DEFAULT_REP_AMOUNT, repAllowance, repScore, giveRep } from './rep-score.js';
 import { meetsRepAuraGate, repAuraGateMessage, serverLevel } from './level-gate.js';
 
@@ -16,12 +17,6 @@ const MENU_GIFS = [
   'https://media.giphy.com/media/3o7TKSjRrfIPjeiVyM/giphy.gif',
   'https://media.giphy.com/media/l0MYt5jPR6QX5pnqM/giphy.gif',
   'https://media.giphy.com/media/111ebonMs90YLu/giphy.gif',
-];
-const CAR_REP_GIFS = [
-  'https://media.giphy.com/media/d2ZbcSWxuLwI7zlm/giphy.gif',
-  'https://media.giphy.com/media/69iv77x8e5NMA/giphy.gif',
-  'https://media.giphy.com/media/Vfhj19PusenfO/giphy.gif',
-  'https://media.giphy.com/media/k2evHZ2EvAV5m/giphy.gif',
 ];
 const GOOD_REP_GIFS = [
   'https://media.giphy.com/media/3o7TKSjRrfIPjeiVyM/giphy.gif',
@@ -151,7 +146,7 @@ async function applyRep({ guildId, author, target, positive, requestedAmount, re
     amount,
     author,
     remaining: owner ? null : (positive ? result.remaining.positive : result.remaining.negative),
-    gif: isBotOwner(target.id) ? pick(CAR_REP_GIFS) : pick(positive ? GOOD_REP_GIFS : BAD_REP_GIFS),
+    gif: isRealOwner(target.id) ? ownerFlexGif() : pick(positive ? GOOD_REP_GIFS : BAD_REP_GIFS),
   });
   await reply({ embeds: [embed] });
 }
@@ -343,7 +338,7 @@ export async function handleRepCommand(message) {
       color: score > 0 ? GOOD_COLOR : score < 0 ? BAD_COLOR : NEUTRAL_COLOR,
       score,
       allowance: owner ? { positive: null, negative: null } : repAllowance(guildId, message.author.id),
-      gif: isBotOwner(mentioned.id) ? pick(CAR_REP_GIFS) : undefined,
+      gif: isRealOwner(mentioned.id) ? ownerFlexGif() : undefined,
     });
     await message.reply({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => {});
     return;
