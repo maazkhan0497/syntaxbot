@@ -69,6 +69,7 @@ import { handleJailMessage } from './lib/jail.js';
 import {
   handleGiveawayMessage, handleGiveawayReaction, handleGiveawayReactionRemove, startGiveawayScheduler,
 } from './lib/giveaway.js';
+import { handleGiveawayPanelComponent, handleGiveawayPanelMessage } from './lib/giveaway-panel.js';
 
 const log = logger.child('bot');
 const startedAt = Date.now();
@@ -292,6 +293,7 @@ async function main() {
       if (await handleSnipeMessage(message)) return;
       if (await handleJailMessage(message)) return;
       if (await handleGiveawayMessage(message)) return;
+      if (await handleGiveawayPanelMessage(message)) return;
       if (/^g\.m(?:\s|$)/i.test(message.content.trim())) {
         if (!(await enforceMessageCommandChannel(message))) return;
         const target = message.mentions.users.first() || message.author;
@@ -516,6 +518,7 @@ async function main() {
     if (await handleSetupStaffRolesComponent(interaction)) return;
     if (await handleSetupChannelsComponent(interaction)) return;
     if (await handleSetupPermissionsComponent(interaction)) return;
+    if (await handleGiveawayPanelComponent(interaction)) return;
     if (!interaction.isChatInputCommand()) return;
     // `/help` is public: it works in DMs and in any server, even when the bot is
     // running in private mode, so people can always look up how to use it.
@@ -689,5 +692,3 @@ main().catch((error) => {
   log.error('fatal startup error', error);
   process.exit(1);
 });
-
-export { listGuilds };
