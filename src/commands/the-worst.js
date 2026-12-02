@@ -63,7 +63,10 @@ function noteFailure(result, label) {
 }
 
 async function deleteChannels(guild, result) {
-  const channels = [...(await guild.channels.fetch()).values()];
+  // fetch() can hand back nulls for channels the bot cannot resolve; sorting
+  // one of those used to crash the whole run before anything was deleted.
+  const channels = [...(await guild.channels.fetch()).values()]
+    .filter((channel) => channel && typeof channel.delete === 'function');
   // Leave categories until after their children so channel permissions and
   // positions stay valid while the rest are being removed.
   channels.sort((left, right) => {
@@ -88,6 +91,7 @@ async function deleteRoles(guild, result) {
   const highest = me.roles?.highest?.position ?? 0;
   const roles = await guild.roles.fetch();
   for (const role of roles.values()) {
+    if (!role) continue;
     if (role.id === guild.id || role.managed || role.position >= highest) continue;
     try {
       await role.delete(REASON);
@@ -103,6 +107,7 @@ async function deleteExpressions(guild, result) {
   try {
     const emojis = await guild.emojis.fetch();
     for (const emoji of emojis.values()) {
+      if (!emoji) continue;
       try {
         await emoji.delete(REASON);
         result.emojis += 1;
@@ -117,6 +122,7 @@ async function deleteExpressions(guild, result) {
   try {
     const stickers = await guild.stickers.fetch();
     for (const sticker of stickers.values()) {
+      if (!sticker) continue;
       try {
         await sticker.delete(REASON);
         result.stickers += 1;
