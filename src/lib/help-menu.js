@@ -1,5 +1,1 @@
-/**
- * Category-based `/help`...
- */
-
-export function helpCategoryEmbed(key) { return null; }
+FULL HELP-MENU CONTENT HERE
