@@ -1,1 +1,5 @@
-PLACEHOLDER_FULL_CONTENT
+/**
+ * Category-based `/help`...
+ */
+
+export function helpCategoryEmbed(key) { return null; }
