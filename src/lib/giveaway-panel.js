@@ -26,10 +26,17 @@ import {
   countEntries,
   createGiveaway,
   deleteGiveaway,
+  deliverPrizeCode,
   finishGiveaway,
   getGiveaway,
   listActiveGiveaways,
+  listEndedGiveaways,
   parseStartArgs,
+  pauseGiveaway,
+  refreshGiveawayMessage,
+  resumeGiveaway,
+  setBonusEntries,
+  setPrizeCode,
 } from './giveaway.js';
 
 const log = logger.child('giveaway-panel');
@@ -39,8 +46,18 @@ const BUTTON_START = `${PREFIX}:start`;
 const BUTTON_END = `${PREFIX}:end`;
 const BUTTON_LIST = `${PREFIX}:list`;
 const BUTTON_DELETE = `${PREFIX}:delete`;
+const BUTTON_REROLL = `${PREFIX}:reroll`;
+const BUTTON_PAUSE = `${PREFIX}:pause`;
+const BUTTON_RESUME = `${PREFIX}:resume`;
+const BUTTON_EXTRA = `${PREFIX}:extra`;
+const BUTTON_CODE = `${PREFIX}:code`;
 const SELECT_END = `${PREFIX}:end:pick`;
 const SELECT_DELETE = `${PREFIX}:delete:pick`;
+const SELECT_REROLL = `${PREFIX}:reroll:pick`;
+const SELECT_PAUSE = `${PREFIX}:pause:pick`;
+const SELECT_RESUME = `${PREFIX}:resume:pick`;
+const SELECT_EXTRA = `${PREFIX}:extra:pick`;
+const SELECT_CODE = `${PREFIX}:code:pick`;
 const MODAL_START = `${PREFIX}:start:modal`;
 const EPH = MessageFlags.Ephemeral;
 // A select menu accepts at most 25 options.
@@ -86,7 +103,20 @@ export function giveawayPanelPayload() {
       .setCustomId(BUTTON_DELETE).setLabel('Delete').setEmoji('🗑️').setStyle(ButtonStyle.Danger),
   );
 
-  return { embeds: [embed], components: [row], allowedMentions: { parse: [] } };
+  const row2 = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(BUTTON_REROLL).setLabel('Reroll').setEmoji('🔄').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder()
+      .setCustomId(BUTTON_PAUSE).setLabel('Pause').setEmoji('⏸️').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId(BUTTON_RESUME).setLabel('Resume').setEmoji('▶️').setStyle(ButtonStyle.Success),
+    new ButtonBuilder()
+      .setCustomId(BUTTON_EXTRA).setLabel('Extra').setEmoji('🎟').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder()
+      .setCustomId(BUTTON_CODE).setLabel('Code').setEmoji('🎁').setStyle(ButtonStyle.Secondary),
+  );
+
+  return { embeds: [embed], components: [row, row2], allowedMentions: { parse: [] } };
 }
 
 /** A select menu over the running giveaways, capped at Discord's 25 options. */
@@ -220,6 +250,90 @@ async function startFromModal(interaction) {
   }).catch(() => {});
 }
 
+/** Give bonus entries to a member from the panel's extra modal. */
+async function extraFromModal(interaction) {
+  const customId = String(interaction?.customId || '');
+  const messageId = customId.split(':').slice(3).join(':');
+  const guild = interaction.guild;
+  const row = getGiveaway(messageId);
+  const value = (name) => String(interaction.fields?.getTextInputValue?.(name) || '').trim();
+  await interaction.deferReply({ flags: EPH }).catch(() => {});
+  if (!row || !guild || row.guild_id !== guild.id) {
+    await interaction.editReply({ content: 'That giveaway is not in this server anymore.' }).catch(() => {});
+    return;
+  }
+  if (row.status !== 'active') {
+    await interaction.editReply({ content: 'That giveaway has already ended.' }).catch(() => {});
+    return;
+  }
+  const memberText = value('member');
+  const countText = value('count');
+  const mention = /<@!?(\d+)>/.exec(memberText);
+  const userId = mention?.[1] || (/^\d{5,32}$/.test(memberText) ? memberText : null);
+  if (!userId) {
+    await interaction.editReply({ content: 'Give a member as @member or a user ID.' }).catch(() => {});
+    return;
+  }
+  const member = await guild.members.fetch(userId).catch(() => null);
+  if (!member) {
+    await interaction.editReply({ content: 'I could not find that member in this server.' }).catch(() => {});
+    return;
+  }
+  const count = Number.parseInt(countText, 10);
+  if (!Number.isFinite(count)) {
+    await interaction.editReply({ content: 'Give the number of extra entries (0 clears them).' }).catch(() => {});
+    return;
+  }
+  const bonus = setBonusEntries(messageId, row.guild_id, member.id, count);
+  await refreshGiveawayMessage(interaction.client, getGiveaway(messageId)).catch(() => {});
+  await interaction.editReply({
+    content: bonus
+      ? `🎟 <@${member.id}> now has **${bonus}** bonus entr${bonus === 1 ? 'y' : 'ies'} (${bonus + 1} chances in total).`
+      : `🎟 Cleared the bonus entries for <@${member.id}>.`,
+    allowedMentions: { parse: [] },
+  }).catch(() => {});
+}
+
+/** Attach or replace a redeem code from the panel's code modal. */
+async function codeFromModal(interaction) {
+  const customId = String(interaction?.customId || '');
+  const messageId = customId.split(':').slice(3).join(':');
+  const guild = interaction.guild;
+  const row = getGiveaway(messageId);
+  const value = (name) => String(interaction.fields?.getTextInputValue?.(name) || '').trim();
+  await interaction.deferReply({ flags: EPH }).catch(() => {});
+  if (!row || !guild || row.guild_id !== guild.id) {
+    await interaction.editReply({ content: 'That giveaway is not in this server anymore.' }).catch(() => {});
+    return;
+  }
+  const codeRaw = value('code');
+  if (!codeRaw) {
+    await interaction.editReply({ content: 'Enter a code, or “remove” to clear it.' }).catch(() => {});
+    return;
+  }
+  if (/^remove$/i.test(codeRaw)) {
+    setPrizeCode(messageId, null);
+    await refreshGiveawayMessage(interaction.client, getGiveaway(messageId)).catch(() => {});
+    await interaction.editReply({ content: '🗑 Removed the redeem code from that giveaway.' }).catch(() => {});
+    return;
+  }
+  const code = codeRaw.slice(0, 200);
+  setPrizeCode(messageId, code);
+  const updated = getGiveaway(messageId);
+  await refreshGiveawayMessage(interaction.client, updated).catch(() => {});
+  const winners = String(row.winner_ids || '').split(',').filter(Boolean);
+  if (row.status !== 'active' && winners.length) {
+    const channel = await interaction.client.channels.fetch(row.channel_id).catch(() => null);
+    const delivered = await deliverPrizeCode(channel, updated, winners);
+    await interaction.editReply({
+      content: `🎁 Code saved and sent to **${delivered}** winner(s) by DM.`,
+      allowedMentions: { parse: [] },
+    }).catch(() => {});
+    return;
+  }
+  await interaction.editReply({ content: '🎁 Code attached. It is hidden from the embed and will be DM’d to the winner.' }).catch(() => {});
+}
+
 /**
  * Drives every control on the panel. Returns true when the component belongs
  * to the panel, so unrelated buttons keep going to the other handlers.
@@ -250,11 +364,86 @@ export async function handleGiveawayPanelComponent(interaction) {
     return true;
   }
 
+  if (interaction.isModalSubmit() && customId.startsWith(`${PREFIX}:extra:modal:`)) {
+    await extraFromModal(interaction);
+    return true;
+  }
+
+  if (interaction.isModalSubmit() && customId.startsWith(`${PREFIX}:code:modal:`)) {
+    await codeFromModal(interaction);
+    return true;
+  }
+
   if (interaction.isButton() && customId === BUTTON_LIST) {
     const embed = buildGiveawayListEmbed(listActiveGiveaways(guild.id));
     await ephemeralReply(interaction, embed
       ? { embeds: [embed] }
       : { content: 'There are no running giveaways in this server.' });
+    return true;
+  }
+
+  if (interaction.isButton() && customId === BUTTON_REROLL) {
+    const rows = listEndedGiveaways(guild.id);
+    if (!rows.length) {
+      await ephemeralReply(interaction, { content: 'There are no ended giveaways to reroll.' });
+      return true;
+    }
+    await ephemeralReply(interaction, {
+      content: '🔄 Pick the ended giveaway to reroll.',
+      components: [pickRow(rows, SELECT_REROLL, 'Reroll a giveaway')],
+    });
+    return true;
+  }
+
+  if (interaction.isButton() && customId === BUTTON_PAUSE) {
+    const rows = listActiveGiveaways(guild.id).filter((row) => !row.paused);
+    if (!rows.length) {
+      await ephemeralReply(interaction, { content: 'There are no running, unpaused giveaways.' });
+      return true;
+    }
+    await ephemeralReply(interaction, {
+      content: '⏸ Pick the giveaway to pause.',
+      components: [pickRow(rows, SELECT_PAUSE, 'Pause a giveaway')],
+    });
+    return true;
+  }
+
+  if (interaction.isButton() && customId === BUTTON_RESUME) {
+    const rows = listActiveGiveaways(guild.id).filter((row) => row.paused);
+    if (!rows.length) {
+      await ephemeralReply(interaction, { content: 'There are no paused giveaways.' });
+      return true;
+    }
+    await ephemeralReply(interaction, {
+      content: '▶️ Pick the giveaway to resume.',
+      components: [pickRow(rows, SELECT_RESUME, 'Resume a giveaway')],
+    });
+    return true;
+  }
+
+  if (interaction.isButton() && customId === BUTTON_EXTRA) {
+    const rows = listActiveGiveaways(guild.id);
+    if (!rows.length) {
+      await ephemeralReply(interaction, { content: 'There are no running giveaways.' });
+      return true;
+    }
+    await ephemeralReply(interaction, {
+      content: '🎟 Pick the giveaway to give bonus entries to.',
+      components: [pickRow(rows, SELECT_EXTRA, 'Give extra entries')],
+    });
+    return true;
+  }
+
+  if (interaction.isButton() && customId === BUTTON_CODE) {
+    const rows = [...listActiveGiveaways(guild.id), ...listEndedGiveaways(guild.id)].slice(0, MAX_OPTIONS);
+    if (!rows.length) {
+      await ephemeralReply(interaction, { content: 'There are no giveaways in this server.' });
+      return true;
+    }
+    await ephemeralReply(interaction, {
+      content: '🎁 Pick the giveaway to attach a code to.',
+      components: [pickRow(rows, SELECT_CODE, 'Attach a code')],
+    });
     return true;
   }
 
@@ -268,6 +457,103 @@ export async function handleGiveawayPanelComponent(interaction) {
     await ephemeralReply(interaction, {
       content: ending ? '🏁 Pick the giveaway to end now.' : '🗑 Pick the giveaway to delete with its entries.',
       components: [pickRow(rows, ending ? SELECT_END : SELECT_DELETE, ending ? 'End a giveaway' : 'Delete a giveaway')],
+    });
+    return true;
+  }
+
+  if (interaction.isStringSelectMenu() && customId === SELECT_REROLL) {
+    const row = getGiveaway(interaction.values?.[0]);
+    if (!row || row.guild_id !== guild.id) {
+      await ephemeralReply(interaction, { content: 'That giveaway is not in this server anymore.' });
+      return true;
+    }
+    if (row.status !== 'ended') {
+      await ephemeralReply(interaction, { content: 'Only ended giveaways can be rerolled.' });
+      return true;
+    }
+    await interaction.deferUpdate().catch(() => {});
+    const result = await finishGiveaway(interaction.client, row.message_id, { reroll: true }).catch((error) => {
+      log.warn(`could not reroll giveaway ${row.message_id}: ${error.message}`);
+      return { ok: false };
+    });
+    const text = !result.ok
+      ? 'I could not reroll that giveaway.'
+      : result.winners.length
+        ? `🔄 Rerolled — new winner(s): ${result.winners.map((id) => `<@${id}>`).join(', ')}.`
+        : '🔄 Rerolled — there were no other entries.';
+    await interaction.editReply({ content: text, embeds: [], components: [], allowedMentions: { parse: [] } }).catch(() => {});
+    return true;
+  }
+
+  if (interaction.isStringSelectMenu() && customId === SELECT_PAUSE) {
+    const row = getGiveaway(interaction.values?.[0]);
+    if (!row || row.guild_id !== guild.id) {
+      await ephemeralReply(interaction, { content: 'That giveaway is not in this server anymore.' });
+      return true;
+    }
+    await interaction.deferUpdate().catch(() => {});
+    const result = await pauseGiveaway(interaction.client, row);
+    const text = result.ok ? `⏸ Paused **${row.prize}**.` : 'I could not pause that giveaway.';
+    await interaction.editReply({ content: text, embeds: [], components: [], allowedMentions: { parse: [] } }).catch(() => {});
+    return true;
+  }
+
+  if (interaction.isStringSelectMenu() && customId === SELECT_RESUME) {
+    const row = getGiveaway(interaction.values?.[0]);
+    if (!row || row.guild_id !== guild.id) {
+      await ephemeralReply(interaction, { content: 'That giveaway is not in this server anymore.' });
+      return true;
+    }
+    await interaction.deferUpdate().catch(() => {});
+    const result = await resumeGiveaway(interaction.client, row);
+    const text = result.ok ? `▶️ Resumed **${row.prize}**.` : 'I could not resume that giveaway.';
+    await interaction.editReply({ content: text, embeds: [], components: [], allowedMentions: { parse: [] } }).catch(() => {});
+    return true;
+  }
+
+  if (interaction.isStringSelectMenu() && customId === SELECT_EXTRA) {
+    const row = getGiveaway(interaction.values?.[0]);
+    if (!row || row.guild_id !== guild.id) {
+      await ephemeralReply(interaction, { content: 'That giveaway is not in this server anymore.' });
+      return true;
+    }
+    if (row.status !== 'active') {
+      await ephemeralReply(interaction, { content: 'That giveaway has already ended.' });
+      return true;
+    }
+    const modal = new ModalBuilder()
+      .setCustomId(`${PREFIX}:extra:modal:${row.message_id}`)
+      .setTitle('Give extra entries')
+      .addComponents(
+        new ActionRowBuilder().addComponents(
+          new TextInputBuilder().setCustomId('member').setLabel('Member').setPlaceholder('@member or user ID').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(60),
+        ),
+        new ActionRowBuilder().addComponents(
+          new TextInputBuilder().setCustomId('count').setLabel('Extra entries (0 to clear)').setPlaceholder('3').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(4),
+        ),
+      );
+    await interaction.showModal(modal).catch((error) => {
+      log.warn(`could not open the extra modal: ${error.message}`);
+    });
+    return true;
+  }
+
+  if (interaction.isStringSelectMenu() && customId === SELECT_CODE) {
+    const row = getGiveaway(interaction.values?.[0]);
+    if (!row || row.guild_id !== guild.id) {
+      await ephemeralReply(interaction, { content: 'That giveaway is not in this server anymore.' });
+      return true;
+    }
+    const modal = new ModalBuilder()
+      .setCustomId(`${PREFIX}:code:modal:${row.message_id}`)
+      .setTitle('Attach a redeem code')
+      .addComponents(
+        new ActionRowBuilder().addComponents(
+          new TextInputBuilder().setCustomId('code').setLabel('Code (or “remove”)').setPlaceholder('NITRO-ABC-123').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(200),
+        ),
+      );
+    await interaction.showModal(modal).catch((error) => {
+      log.warn(`could not open the code modal: ${error.message}`);
     });
     return true;
   }
