@@ -144,6 +144,12 @@ export function openDatabase(filename = config.databasePath) {
   // v21: reputation scores and daily rep+ / rep- allowances. Both tables come
   // from schema.sql above.
   if (version < 21) db.pragma('user_version = 21');
+  // v22: optional image/gif on giveaway embeds.
+  if (version < 22) {
+    const columns = db.prepare('PRAGMA table_info(giveaways)').all().map((row) => row.name);
+    if (!columns.includes('image_url')) db.exec('ALTER TABLE giveaways ADD COLUMN image_url TEXT');
+    db.pragma('user_version = 22');
+  }
   log.info(`database ready at ${filename}`);
   return db;
 }

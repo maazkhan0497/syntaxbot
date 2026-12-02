@@ -30,7 +30,7 @@ const UNITS = { s: 1, m: 60, h: 3600, d: 86400, w: 604800 };
 
 /** Every secret command with its usage, shown in the help menu. */
 export const GIVEAWAY_COMMAND_HELP = [
-  ['gstart #channel 1h 2 Nitro', 'Start a giveaway. Duration uses s, m, h or d (1h30m works too); the number before the prize is the winner count. Add `--role @Role` and/or `--level 5` for entry requirements, and `--code XXXX` when the prize is a pass or redeem code.'],
+  ['gstart #channel 1h 2 Nitro', 'Start a giveaway. Duration uses s, m, h or d (1h30m works too); the number before the prize is the winner count. Add `--role @Role` and/or `--level 5` for entry requirements, `--code XXXX` when the prize is a pass or redeem code, and `--image <url>` (or `--gif`) to show an image or gif on the embed.'],
   ['gend <message id or link>', 'End a running giveaway now and draw its winners.'],
   ['greroll <message id or link> [winners]', 'Draw new winners for a giveaway that already ended.'],
   ['gpause <message id or link>', 'Pause entries and stop the countdown.'],
@@ -106,6 +106,11 @@ export function setPrizeCode(messageId, code) {
   getDb().prepare('UPDATE giveaways SET prize_code=? WHERE message_id=?').run(code || null, String(messageId));
 }
 
+/** Attach or clear the image/gif shown on a giveaway embed. */
+export function setGiveawayImage(messageId, url) {
+  getDb().prepare('UPDATE giveaways SET image_url=? WHERE message_id=?').run(url || null, String(messageId));
+}
+
 /** Record that a winner received the code, so the same claim is visible later. */
 export function markCodeClaimed(messageId, userId) {
   const row = getGiveaway(messageId);
@@ -127,12 +132,12 @@ function insertGiveaway(row) {
   getDb().prepare(`
     INSERT INTO giveaways (
       message_id, guild_id, channel_id, host_id, prize, winners, ends_at,
-      created_at, status, paused, paused_at, required_role_id, required_level, winner_ids, prize_code
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      created_at, status, paused, paused_at, required_role_id, required_level, winner_ids, prize_code, image_url
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     row.message_id, row.guild_id, row.channel_id, row.host_id, row.prize, row.winners,
     row.ends_at, nowSec(), 'active', 0, null, row.required_role_id || null,
-    Number(row.required_level) || 0, '', row.prize_code || null,
+    Number(row.required_level) || 0, '', row.prize_code || null, row.image_url || null,
   );
 }
 
@@ -219,9 +224,17 @@ export function parseStartArgs(text, guild) {
     rest = rest.replace(codeMatch[0], ' ');
   }
 
+  // An optional image or gif shown on the giveaway embed.
+  let imageUrl = null;
+  const imageMatch = /(?:--image|--gif|image:)\s*(\S+)/i.exec(rest);
+  if (imageMatch) {
+    imageUrl = imageMatch[1].slice(0, 2000);
+    rest = rest.replace(imageMatch[0], ' ');
+  }
+
   const prize = rest.replace(/\s+/g, ' ').trim().slice(0, MAX_PRIZE);
   if (!channel || !duration || !prize) return null;
-  return { channel, duration, winners, prize, requiredRoleId, requiredLevel, prizeCode };
+  return { channel, duration, winners, prize, requiredRoleId, requiredLevel, prizeCode, imageUrl };
 }
 
 /* ------------------------------------------------------------------ embed */
@@ -272,11 +285,13 @@ export function buildGiveawayEmbed(row, {
     ? `Ended · ${entries} ${entries === 1 ? 'entry' : 'entries'}`
     : `${row.winners} winner${Number(row.winners) === 1 ? '' : 's'} · react ${ENTRY_EMOJI} to enter`;
 
-  return new EmbedBuilder()
+  const embed = new EmbedBuilder()
     .setColor(ended ? config.colors.muted : config.colors.brand)
     .setTitle(`🎉 ${String(row.prize).slice(0, 250)}`)
     .setDescription(lines.join('\n').slice(0, 4000))
     .setFooter({ text: footer.slice(0, 2000) });
+  if (row.image_url) embed.setImage(String(row.image_url).slice(0, 2000));
+  return embed;
 }
 
 async function fetchChannelMessage(client, row) {
@@ -508,6 +523,7 @@ export async function createGiveaway({ guild, hostId, parsed }) {
     required_level: requiredLevel,
     winner_ids: '',
     prize_code: prizeCode || null,
+    image_url: parsed?.imageUrl || parsed?.image || parsed?.image_url || null,
   };
   const sent = await channel.send({ embeds: [buildGiveawayEmbed(draft, { entries: 0 })] }).catch((error) => {
     log.warn(`could not post a giveaway in ${channel.id}: ${error.message}`);
@@ -568,6 +584,7 @@ async function rerollFromCommand(message, rest) {
 async function pauseFromCommand(message, rest, paused) {
   const id = parseMessageId(rest);
   if (!id) return reply(message, `Usage: \`${paused ? 'gpause' : 'gresume'} <message id or link>\``);
+  const row = getGiveaway(id);
   if (!row || row.guild_id !== message.guild.id) return reply(message, 'I could not find that giveaway in this server.');
   if (row.status !== 'active') return reply(message, 'That giveaway has already ended.');
   if (paused && row.paused) return reply(message, 'That giveaway is already paused.');

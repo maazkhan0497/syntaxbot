@@ -21,6 +21,7 @@ import { config } from './config.js';
 import { isGuildAllowed } from './guild-access.js';
 import { logger } from './logger.js';
 import {
+  buildGiveawayEmbed,
   buildGiveawayListEmbed,
   canManageGiveaways,
   countEntries,
@@ -36,6 +37,7 @@ import {
   refreshGiveawayMessage,
   resumeGiveaway,
   setBonusEntries,
+  setGiveawayImage,
   setPrizeCode,
 } from './giveaway.js';
 
@@ -51,6 +53,8 @@ const BUTTON_PAUSE = `${PREFIX}:pause`;
 const BUTTON_RESUME = `${PREFIX}:resume`;
 const BUTTON_EXTRA = `${PREFIX}:extra`;
 const BUTTON_CODE = `${PREFIX}:code`;
+const BUTTON_IMAGE = `${PREFIX}:image`;
+const BUTTON_PREVIEW = `${PREFIX}:preview`;
 const SELECT_END = `${PREFIX}:end:pick`;
 const SELECT_DELETE = `${PREFIX}:delete:pick`;
 const SELECT_REROLL = `${PREFIX}:reroll:pick`;
@@ -58,6 +62,8 @@ const SELECT_PAUSE = `${PREFIX}:pause:pick`;
 const SELECT_RESUME = `${PREFIX}:resume:pick`;
 const SELECT_EXTRA = `${PREFIX}:extra:pick`;
 const SELECT_CODE = `${PREFIX}:code:pick`;
+const SELECT_IMAGE = `${PREFIX}:image:pick`;
+const SELECT_PREVIEW = `${PREFIX}:preview:pick`;
 const MODAL_START = `${PREFIX}:start:modal`;
 const EPH = MessageFlags.Ephemeral;
 // A select menu accepts at most 25 options.
@@ -116,7 +122,14 @@ export function giveawayPanelPayload() {
       .setCustomId(BUTTON_CODE).setLabel('Code').setEmoji('🎁').setStyle(ButtonStyle.Secondary),
   );
 
-  return { embeds: [embed], components: [row, row2], allowedMentions: { parse: [] } };
+  const row3 = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(BUTTON_IMAGE).setLabel('Image').setEmoji('🖼️').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId(BUTTON_PREVIEW).setLabel('Preview').setEmoji('👁️').setStyle(ButtonStyle.Primary),
+  );
+
+  return { embeds: [embed], components: [row, row2, row3], allowedMentions: { parse: [] } };
 }
 
 /** A select menu over the running giveaways, capped at Discord's 25 options. */
@@ -246,6 +259,7 @@ async function startFromModal(interaction) {
   }
   await interaction.editReply({
     content: `🎉 **${parsed.prize}** is running in <#${parsed.channel.id}> — [jump to it](${result.url})${parsed.prizeCode ? '\n🎁 The redeem code is attached and will be DM’d to the winner.' : ''}`,
+    embeds: [buildGiveawayEmbed(getGiveaway(result.messageId))],
     allowedMentions: { parse: [] },
   }).catch(() => {});
 }
@@ -334,6 +348,34 @@ async function codeFromModal(interaction) {
   await interaction.editReply({ content: '🎁 Code attached. It is hidden from the embed and will be DM’d to the winner.' }).catch(() => {});
 }
 
+/** Attach or clear an image/gif on a giveaway from the panel's image modal. */
+async function imageFromModal(interaction) {
+  const customId = String(interaction?.customId || '');
+  const messageId = customId.split(':').slice(3).join(':');
+  const guild = interaction.guild;
+  const row = getGiveaway(messageId);
+  const value = (name) => String(interaction.fields?.getTextInputValue?.(name) || '').trim();
+  await interaction.deferReply({ flags: EPH }).catch(() => {});
+  if (!row || !guild || row.guild_id !== guild.id) {
+    await interaction.editReply({ content: 'That giveaway is not in this server anymore.' }).catch(() => {});
+    return;
+  }
+  const raw = value('image');
+  if (!raw) {
+    await interaction.editReply({ content: 'Enter an image or gif URL, or “remove” to clear it.' }).catch(() => {});
+    return;
+  }
+  if (/^remove$/i.test(raw)) {
+    setGiveawayImage(messageId, null);
+    await refreshGiveawayMessage(interaction.client, getGiveaway(messageId)).catch(() => {});
+    await interaction.editReply({ content: '🗑 Removed the image from that giveaway.' }).catch(() => {});
+    return;
+  }
+  setGiveawayImage(messageId, raw.slice(0, 2000));
+  await refreshGiveawayMessage(interaction.client, getGiveaway(messageId)).catch(() => {});
+  await interaction.editReply({ content: '🖼️ Image attached to that giveaway.' }).catch(() => {});
+}
+
 /**
  * Drives every control on the panel. Returns true when the component belongs
  * to the panel, so unrelated buttons keep going to the other handlers.
@@ -371,6 +413,11 @@ export async function handleGiveawayPanelComponent(interaction) {
 
   if (interaction.isModalSubmit() && customId.startsWith(`${PREFIX}:code:modal:`)) {
     await codeFromModal(interaction);
+    return true;
+  }
+
+  if (interaction.isModalSubmit() && customId.startsWith(`${PREFIX}:image:modal:`)) {
+    await imageFromModal(interaction);
     return true;
   }
 
@@ -443,6 +490,32 @@ export async function handleGiveawayPanelComponent(interaction) {
     await ephemeralReply(interaction, {
       content: '🎁 Pick the giveaway to attach a code to.',
       components: [pickRow(rows, SELECT_CODE, 'Attach a code')],
+    });
+    return true;
+  }
+
+  if (interaction.isButton() && customId === BUTTON_IMAGE) {
+    const rows = [...listActiveGiveaways(guild.id), ...listEndedGiveaways(guild.id)].slice(0, MAX_OPTIONS);
+    if (!rows.length) {
+      await ephemeralReply(interaction, { content: 'There are no giveaways in this server.' });
+      return true;
+    }
+    await ephemeralReply(interaction, {
+      content: '🖼️ Pick the giveaway to attach an image or gif to.',
+      components: [pickRow(rows, SELECT_IMAGE, 'Attach an image')],
+    });
+    return true;
+  }
+
+  if (interaction.isButton() && customId === BUTTON_PREVIEW) {
+    const rows = [...listActiveGiveaways(guild.id), ...listEndedGiveaways(guild.id)].slice(0, MAX_OPTIONS);
+    if (!rows.length) {
+      await ephemeralReply(interaction, { content: 'There are no giveaways in this server.' });
+      return true;
+    }
+    await ephemeralReply(interaction, {
+      content: '👁️ Pick the giveaway to preview.',
+      components: [pickRow(rows, SELECT_PREVIEW, 'Preview a giveaway')],
     });
     return true;
   }
@@ -555,6 +628,36 @@ export async function handleGiveawayPanelComponent(interaction) {
     await interaction.showModal(modal).catch((error) => {
       log.warn(`could not open the code modal: ${error.message}`);
     });
+    return true;
+  }
+
+  if (interaction.isStringSelectMenu() && customId === SELECT_IMAGE) {
+    const row = getGiveaway(interaction.values?.[0]);
+    if (!row || row.guild_id !== guild.id) {
+      await ephemeralReply(interaction, { content: 'That giveaway is not in this server anymore.' });
+      return true;
+    }
+    const modal = new ModalBuilder()
+      .setCustomId(`${PREFIX}:image:modal:${row.message_id}`)
+      .setTitle('Attach an image or gif')
+      .addComponents(
+        new ActionRowBuilder().addComponents(
+          new TextInputBuilder().setCustomId('image').setLabel('Image/GIF URL (or “remove”)').setPlaceholder('https://.../image.gif').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(2000),
+        ),
+      );
+    await interaction.showModal(modal).catch((error) => {
+      log.warn(`could not open the image modal: ${error.message}`);
+    });
+    return true;
+  }
+
+  if (interaction.isStringSelectMenu() && customId === SELECT_PREVIEW) {
+    const row = getGiveaway(interaction.values?.[0]);
+    if (!row || row.guild_id !== guild.id) {
+      await ephemeralReply(interaction, { content: 'That giveaway is not in this server anymore.' });
+      return true;
+    }
+    await ephemeralReply(interaction, { embeds: [buildGiveawayEmbed(row)] });
     return true;
   }
 

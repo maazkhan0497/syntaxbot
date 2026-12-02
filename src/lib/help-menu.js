@@ -277,7 +277,19 @@ export function helpCategoryEmbed(key) {
         'Giveaway commands need Manage Server, Manage Messages, or a role with “Giveaway” and Host/Manager/Admin in its name. `gconfig` needs Manage Server.',
       ].join('\n').slice(0, 4096));
     for (const group of category.groups || [{ name: category.label, entries: category.entries }]) {
-      embed.addFields({ name: group.name, value: secretLines(group.entries).slice(0, 1024) });
+      const lines = group.entries.map(([usage, description]) => `\`${usage}\` — ${description}`);
+      // Discord caps a field at 1024 characters, so split a long group into
+      // several fields instead of truncating the tail of it.
+      let chunk = '';
+      for (const line of lines) {
+        if (chunk && chunk.length + 1 + line.length > 1024) {
+          embed.addFields({ name: group.name, value: chunk });
+          chunk = line;
+        } else {
+          chunk = chunk ? `${chunk}\n${line}` : line;
+        }
+      }
+      if (chunk) embed.addFields({ name: group.name, value: chunk });
     }
     return embed.setFooter({ text: 'Use the menu to switch category · /help to start over' });
   }
