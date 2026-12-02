@@ -1,3 +1,1 @@
-/**
- * Category-based `/help`...
- */
+FULL HELP-MENU CONTENT
