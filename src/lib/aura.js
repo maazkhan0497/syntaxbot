@@ -28,7 +28,7 @@ const BAD_AURA_GIFS = [
 
 const PLUS = '➕';
 const MINUS = '➖';
-const GOOD_COLOR = 0x9b59b6;
+const GOOD_COLOR = 0x57f287;
 const BAD_COLOR = 0xed4245;
 const NEUTRAL_COLOR = 0x95a5a6;
 const MENU_COLOR = 0x5865f2;
@@ -39,24 +39,26 @@ const BUTTON_STATS = 'aura:stats';
 const SELECT_TARGET = 'aura:target';
 const MODAL_AMOUNT = 'aura:amount';
 const MAX_AURA_AMOUNT = 1_000_000;
-const DEFAULT_AURA_AMOUNT = 100;
+const DEFAULT_AURA_AMOUNT = 10;
 
 function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 function num(value) { return Number(value || 0).toLocaleString('en-US'); }
 function avatarOf(user, size) { return user.displayAvatarURL({ extension: 'png', size }); }
-function nameOf(target) { return target.globalName || target.username; }
 
-function auraCard(target, { color, headline, description, fields = [], gif }) {
-  const embed = new EmbedBuilder()
+/** The reply once aura has been added or removed, laid out like the rep result card. */
+function auraResultCard({ color, headline, sign, target, amount, author, remaining, level, xp, gif }) {
+  return new EmbedBuilder()
     .setColor(color)
-    .setAuthor({ name: `${nameOf(target)} · aura`, iconURL: avatarOf(target, 128) })
-    .setThumbnail(avatarOf(target, 256))
-    .setDescription(`### ${headline}\n${description}`)
-    .setFooter({ text: 'Aura grows with XP and level' })
-    .setTimestamp();
-  if (fields.length) embed.addFields(fields);
-  if (gif) embed.setImage(gif);
-  return embed;
+    .setDescription(
+      `**${headline}**\n\n` +
+      `${sign} ${target} **${sign === PLUS ? '+' : '−'}${num(amount)} aura**\n\n` +
+      `Given by ${author} · **${remaining === null ? '∞' : num(remaining)}** aura remaining`,
+    )
+    .addFields(
+      { name: '📈 Level', value: `**${num(level)}**`, inline: true },
+      { name: '💫 XP', value: `**${num(xp)}**`, inline: true },
+    )
+    .setImage(gif);
 }
 
 /** The card posted by `aura`: a GIF banner with Aura + / Aura - controls. */
@@ -111,16 +113,17 @@ async function applyAura({ guildId, author, target, positive, amount, reply }) {
     const user = positive
       ? grantAura(guildId, target.id, value)
       : removeAura(guildId, target.id, value);
-    const embed = auraCard(target, {
+    const embed = auraResultCard({
       color: positive ? GOOD_COLOR : BAD_COLOR,
-      headline: `${positive ? PLUS : MINUS} Aura ${positive ? 'added' : 'removed'}`,
-      description: `${positive ? 'Added' : 'Removed'} **${num(value)}** XP ${positive ? 'to' : 'from'} **${target}**.`,
-      fields: [
-        { name: '👤 Member', value: `${target}`, inline: true },
-        { name: positive ? '🖋️ Added by' : '🖋️ Removed by', value: `${author}`, inline: true },
-        { name: '📈 Level', value: `**${num(user.level)}**`, inline: true },
-        { name: '💫 XP', value: `**${num(user.xp)}**`, inline: true },
-      ],
+      headline: positive ? 'Aura given' : 'Aura removed',
+      sign: positive ? PLUS : MINUS,
+      target,
+      amount: value,
+      author,
+      // Aura has no daily allowance, so the giver always has unlimited points left.
+      remaining: null,
+      level: user.level,
+      xp: user.xp,
       gif: pick(positive ? GOOD_AURA_GIFS : BAD_AURA_GIFS),
     });
     await reply({ embeds: [embed] });
