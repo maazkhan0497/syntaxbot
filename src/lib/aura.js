@@ -237,15 +237,25 @@ async function runAuraMenu({ message, guildId, target, level }) {
     return;
   }
 
+  // Answer the modal submit straight away: Discord shows its generic
+  // "Something went wrong" error if the dialog is not acknowledged within
+  // three seconds.
+  await submitted.deferReply({ ephemeral: true }).catch(() => {});
   await press.editReply({ components: [] }).catch(() => {});
-  await applyAura({
-    guildId,
-    author: message.author,
-    target: member,
-    positive,
-    amount,
-    reply: (payload) => submitted.reply({ ...payload, ephemeral: true }),
-  });
+  try {
+    await applyAura({
+      guildId,
+      author: message.author,
+      target: member,
+      positive,
+      amount,
+      reply: (payload) => submitted.editReply(payload),
+    });
+  } catch (error) {
+    await submitted
+      .editReply({ content: `Could not ${positive ? 'add' : 'remove'} aura: ${error.message || 'unknown error'}` })
+      .catch(() => {});
+  }
 }
 
 export async function handleAuraCommand(message) {
