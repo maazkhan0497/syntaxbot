@@ -6,6 +6,7 @@ import { config } from '../lib/config.js';
 import { logger } from '../lib/logger.js';
 import {
   TEMPLATE_AOTR, TEMPLATE_MEMBER_RUSH, countsFor, applyServerStructure, getCategorySpecs,
+  designTemplates, isDesignAvailable,
 } from '../lib/server-structure.js';
 import { TEMPLATE_LABELS } from '../lib/staff-roles.js';
 
@@ -20,9 +21,22 @@ export const data = slash('setupchannels', 'Recreate the full server category an
     .addChoices(
       { name: '⚔️ AOTR Type 1', value: TEMPLATE_AOTR },
       { name: '🌊 Member Rush 1', value: TEMPLATE_MEMBER_RUSH },
+      ...designTemplates().map(({ label, template }) => ({ name: label, value: template })),
     ));
 
-function templateLabel(template) { return TEMPLATE_LABELS[template] || template; }
+const DESIGN_TEMPLATES = designTemplates();
+
+function templateLabel(template) {
+  const design = DESIGN_TEMPLATES.find((choice) => choice.template === template);
+  return design ? design.label : TEMPLATE_LABELS[template] || template;
+}
+
+/** Any of the 12 templates; falls back to AOTR when the value is unknown. */
+function resolveTemplate(value) {
+  if (value === TEMPLATE_MEMBER_RUSH) return TEMPLATE_MEMBER_RUSH;
+  if (designTemplates().some((choice) => choice.template === value) || isDesignAvailable(value)) return value;
+  return TEMPLATE_AOTR;
+}
 
 function previewEmbed(template = TEMPLATE_AOTR) {
   const { categories, channels } = countsFor(template);
@@ -39,9 +53,11 @@ function previewEmbed(template = TEMPLATE_AOTR) {
 }
 
 function confirmRow(userId, template = TEMPLATE_AOTR) {
+  // Template ids can contain ':' (design:<key>), so encode them into the id.
+  const encoded = encodeURIComponent(template);
   return new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId(`${PREFIX}confirm:${userId}:${template}`).setLabel('Confirm setup').setEmoji('✅').setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId(`${PREFIX}cancel:${userId}:${template}`).setLabel('Cancel').setEmoji('✖️').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(`${PREFIX}confirm:${userId}:${encoded}`).setLabel('Confirm setup').setEmoji('✅').setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId(`${PREFIX}cancel:${userId}:${encoded}`).setLabel('Cancel').setEmoji('✖️').setStyle(ButtonStyle.Secondary),
   );
 }
 
@@ -72,7 +88,7 @@ export async function execute(interaction) {
     }
     if (!interaction.guild) return;
     const templateOption = interaction.options?.getString?.('template');
-    const template = templateOption === TEMPLATE_MEMBER_RUSH ? TEMPLATE_MEMBER_RUSH : TEMPLATE_AOTR;
+    const template = resolveTemplate(templateOption);
 
     const me = interaction.guild.members.me || (await interaction.guild.members.fetchMe().catch(() => null));
     if (!me?.permissions?.has?.(PermissionsBitField.Flags.ManageChannels)) {
@@ -97,7 +113,7 @@ export async function execute(interaction) {
 export async function handleSetupChannelsComponent(interaction) {
   if (!interaction.isButton() || !interaction.customId.startsWith(PREFIX)) return false;
   const [action, userId, templatePart] = interaction.customId.slice(PREFIX.length).split(':');
-  const template = templatePart === TEMPLATE_MEMBER_RUSH ? TEMPLATE_MEMBER_RUSH : TEMPLATE_AOTR;
+  const template = resolveTemplate(decodeURIComponent(templatePart || ''));
   if (userId !== interaction.user.id) {
     await interaction.reply({ content: 'Run `/setupchannels` yourself.', ephemeral: true }).catch(() => {});
     return true;
