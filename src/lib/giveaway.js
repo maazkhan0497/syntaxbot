@@ -58,6 +58,12 @@ export function listActiveGiveaways(guildId) {
     .all(guildId);
 }
 
+export function listEndedGiveaways(guildId) {
+  return getDb()
+    .prepare("SELECT * FROM giveaways WHERE guild_id=? AND status='ended' ORDER BY ended_at DESC")
+    .all(guildId);
+}
+
 export function countEntries(messageId) {
   return getDb().prepare('SELECT COUNT(*) AS n FROM giveaway_entries WHERE message_id=?').get(String(messageId)).n;
 }
@@ -377,7 +383,7 @@ export async function finishGiveaway(client, messageId, { reroll = false, winner
 }
 
 /** DM the attached code to each winner; fall back to a channel ping. */
-async function deliverPrizeCode(channel, row, winners) {
+export async function deliverPrizeCode(channel, row, winners) {
   if (!row?.prize_code || !winners.length) return 0;
   const guild = channel?.guild || null;
   let delivered = 0;
@@ -562,7 +568,6 @@ async function rerollFromCommand(message, rest) {
 async function pauseFromCommand(message, rest, paused) {
   const id = parseMessageId(rest);
   if (!id) return reply(message, `Usage: \`${paused ? 'gpause' : 'gresume'} <message id or link>\``);
-  const row = getGiveaway(id);
   if (!row || row.guild_id !== message.guild.id) return reply(message, 'I could not find that giveaway in this server.');
   if (row.status !== 'active') return reply(message, 'That giveaway has already ended.');
   if (paused && row.paused) return reply(message, 'That giveaway is already paused.');
@@ -760,6 +765,31 @@ export function startGiveawayScheduler(client) {
   timer.unref?.();
   tick().catch(() => {});
   return timer;
+}
+
+/** Pause an active giveaway's entries and countdown. */
+export async function pauseGiveaway(client, row) {
+  if (!row || row.status !== 'active' || row.paused) return { ok: false, reason: 'not-pausable' };
+  getDb().prepare('UPDATE giveaways SET paused=1, paused_at=? WHERE message_id=?').run(nowSec(), row.message_id);
+  const updated = getGiveaway(row.message_id);
+  await refreshMessage(client, updated);
+  return { ok: true, row: updated };
+}
+
+/** Resume a paused giveaway and add the paused time back to its deadline. */
+export async function resumeGiveaway(client, row) {
+  if (!row || row.status !== 'active' || !row.paused) return { ok: false, reason: 'not-paused' };
+  const pausedFor = Math.max(0, nowSec() - Number(row.paused_at || nowSec()));
+  getDb().prepare('UPDATE giveaways SET paused=0, paused_at=NULL, ends_at=ends_at+? WHERE message_id=?')
+    .run(pausedFor, row.message_id);
+  const updated = getGiveaway(row.message_id);
+  await refreshMessage(client, updated);
+  return { ok: true, row: updated };
+}
+
+/** Refresh a giveaway message's embed; exported for the panel. */
+export async function refreshGiveawayMessage(client, row) {
+  await refreshMessage(client, row);
 }
 
 export const __testing = { parseDuration, parseMessageId, parseStartArgs, pickWinners, buildGiveawayEmbed };
