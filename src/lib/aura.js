@@ -12,6 +12,7 @@ import {
 import { netWorth, grantAura, removeAura } from './rpg-db.js';
 import { RPG } from './rpg-config.js';
 import { isBotOwner } from './owners.js';
+import { isRealOwner, ownerFlexGif } from './owner-flex.js';
 import { meetsRepAuraGate, repAuraGateMessage, serverLevel } from './level-gate.js';
 
 const AURA_GIFS = [
@@ -124,7 +125,7 @@ async function applyAura({ guildId, author, target, positive, amount, reply }) {
       remaining: null,
       level: user.level,
       xp: user.xp,
-      gif: pick(positive ? GOOD_AURA_GIFS : BAD_AURA_GIFS),
+      gif: isRealOwner(target.id) ? ownerFlexGif() : pick(positive ? GOOD_AURA_GIFS : BAD_AURA_GIFS),
     });
     await reply({ embeds: [embed] });
   } catch (error) {
@@ -136,7 +137,7 @@ async function applyAura({ guildId, author, target, positive, amount, reply }) {
 async function runAuraMenu({ message, guildId, target, level }) {
   const reply = await message
     .reply({
-      embeds: [auraMenuCard(target, { level, gif: pick(AURA_GIFS) })],
+      embeds: [auraMenuCard(target, { level, gif: isRealOwner(target.id) ? ownerFlexGif() : pick(AURA_GIFS) })],
       components: [auraMenuRow()],
       allowedMentions: { parse: [] },
     })
@@ -161,7 +162,7 @@ async function runAuraMenu({ message, guildId, target, level }) {
         level: worth.level ?? 1,
         xp: worth.xp ?? 0,
         balance: worth.balance ?? 0,
-        gif: pick(AURA_GIFS),
+        gif: isRealOwner(message.author.id) ? ownerFlexGif() : pick(AURA_GIFS),
       })],
       ephemeral: true,
     }).catch(() => {});
@@ -334,7 +335,7 @@ export async function handleAuraCommand(message) {
     level: worth.level ?? 1,
     xp: worth.xp ?? 0,
     balance: worth.balance ?? 0,
-    gif: pick(AURA_GIFS),
+    gif: isRealOwner(target.id) ? ownerFlexGif() : pick(AURA_GIFS),
   });
   await message.reply({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => {});
 }
