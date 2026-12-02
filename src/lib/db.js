@@ -10,8 +10,12 @@ let db = null;
 
 function applySchema(handle) {
   const schemaPath = path.join(config.root, 'db', 'schema.sql');
-  const sql = fs.readFileSync(schemaPath, 'utf8');
-  handle.exec(sql);
+  try {
+    const sql = fs.readFileSync(schemaPath, 'utf8');
+    handle.exec(sql);
+  } catch (error) {
+    log.warn('applySchema failed (schema.sql may be unavailable/corrupt); continuing', error?.message);
+  }
 }
 
 export function openDatabase(filename = config.databasePath) {
@@ -29,14 +33,18 @@ export function openDatabase(filename = config.databasePath) {
   if (version < 1) {
     db.pragma('user_version = 1');
   }
+  // v2: keep a local copy of collected images so expiring Discord CDN links do
+  // not break meme generation. The column check keeps this idempotent.
   if (version < 2) {
     const columns = db.prepare('PRAGMA table_info(images)').all().map((column) => column.name);
     if (!columns.includes('local_path')) db.exec('ALTER TABLE images ADD COLUMN local_path TEXT');
     db.pragma('user_version = 2');
   }
+  // v3: add guild settings and role ownership records for booster roles.
   if (version < 3) {
     db.pragma('user_version = 3');
   }
+  // v4: optional banner image for configurable welcome embeds.
   if (version < 4) {
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='welcome_settings'").all();
     if (tables.length) {
@@ -45,8 +53,11 @@ export function openDatabase(filename = config.databasePath) {
     }
     db.pragma('user_version = 4');
   }
+  // v5: isolated persistent XP settings, balances, and level rewards.
   if (version < 5) db.pragma('user_version = 5');
+  // v6: staff promotions and quotas, community vouches, runtime bot owners.
   if (version < 6) db.pragma('user_version = 6');
+  // v7: monthly support-ticket quotas for staff ranks and their daily log.
   if (version < 7) {
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='staff_ranks'").all();
     if (tables.length) {
@@ -57,9 +68,14 @@ export function openDatabase(filename = config.databasePath) {
     }
     db.pragma('user_version = 7');
   }
+  // v8: Titan Shards RPG economy, inventory, gear, rolls and marketplace.
+  // The tables are created by schema.sql above (idempotent, IF NOT EXISTS).
   if (version < 8) db.pragma('user_version = 8');
+  // v9: track the Discord roles the bot creates for collectible role cards.
   if (version < 9) db.pragma('user_version = 9');
+  // v10: guild-configured automatic replies and reactions.
   if (version < 10) db.pragma('user_version = 10');
+  // v11: the channel level-up announcements are posted in.
   if (version < 11) {
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='xp_settings'").all();
     if (tables.length) {
@@ -68,6 +84,7 @@ export function openDatabase(filename = config.databasePath) {
     }
     db.pragma('user_version = 11');
   }
+  // v12: the restricted role held by new members until they verify.
   if (version < 12) {
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='verify_settings'").all();
     if (tables.length) {
@@ -78,6 +95,9 @@ export function openDatabase(filename = config.databasePath) {
     }
     db.pragma('user_version = 12');
   }
+  // v13: weekly staff invite quotas, verified invite joins, strikes and the
+  // Owner/Co-Owner exemptions. New tables come from schema.sql; existing
+  // databases only need the added columns.
   if (version < 13) {
     const addColumn = (table, column, definition) => {
       const exists = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").all(table);
@@ -92,8 +112,11 @@ export function openDatabase(filename = config.databasePath) {
     addColumn('staff_promotions', 'kind', "TEXT NOT NULL DEFAULT 'promotion'");
     db.pragma('user_version = 13');
   }
+  // v14: member-to-member trades. The table comes from schema.sql above.
   if (version < 14) db.pragma('user_version = 14');
+  // v15: /warn history and /afk status. Both tables come from schema.sql.
   if (version < 15) db.pragma('user_version = 15');
+  // v16: /uwulock, /lisplock and /shakelock share one lock table with a style.
   if (version < 16) {
     const exists = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='uwu_locks'").all();
     if (exists.length) {
@@ -102,9 +125,16 @@ export function openDatabase(filename = config.databasePath) {
     }
     db.pragma('user_version = 16');
   }
+  // v17: OAuth-verified member roster and restorable verification snapshots.
+  // Both tables come from schema.sql above.
   if (version < 17) db.pragma('user_version = 17');
+  // v18: secret `jail`/`unjail` text commands keep the Jail setup and the
+  // roles a member had before jail. Both tables come from schema.sql.
   if (version < 18) db.pragma('user_version = 18');
+  // v19: secret giveaway commands keep giveaways and their entries so timers
+  // and reactions survive a restart. Both tables come from schema.sql.
   if (version < 19) db.pragma('user_version = 19');
+  // v20: prize codes and per-member bonus entries for giveaways.
   if (version < 20) {
     const addColumn = (table, column, sql) => {
       const columns = db.prepare(`PRAGMA table_info(${table})`).all().map((row) => row.name);
@@ -115,12 +145,134 @@ export function openDatabase(filename = config.databasePath) {
     addColumn('giveaway_entries', 'bonus', 'bonus INTEGER NOT NULL DEFAULT 0');
     db.pragma('user_version = 20');
   }
+  // v21: reputation scores and daily rep+ / rep- allowances. Both tables come
+  // from schema.sql above.
   if (version < 21) db.pragma('user_version = 21');
+  // v22: optional image/gif on giveaway embeds.
   if (version < 22) {
     const columns = db.prepare('PRAGMA table_info(giveaways)').all().map((row) => row.name);
     if (!columns.includes('image_url')) db.exec('ALTER TABLE giveaways ADD COLUMN image_url TEXT');
     db.pragma('user_version = 22');
   }
+  // v23: NEW RPG features control center tables (idempotent; also created by
+  // schema.sql when present). Recreating here keeps existing databases working
+  // even if schema.sql is unavailable.
+  db.exec(`
+CREATE TABLE IF NOT EXISTS rpg_feature_configs (
+  guild_id        TEXT NOT NULL,
+  feature_key     TEXT NOT NULL,
+  enabled         INTEGER NOT NULL DEFAULT 1,
+  trigger_name    TEXT NOT NULL,
+  aliases         TEXT NOT NULL DEFAULT '[]',
+  cooldown_seconds INTEGER NOT NULL DEFAULT 5,
+  reward_amount   INTEGER NOT NULL DEFAULT 0,
+  reward_item     TEXT,
+  cost            INTEGER NOT NULL DEFAULT 0,
+  item_requirement TEXT,
+  allowed_channels TEXT NOT NULL DEFAULT '[]',
+  allowed_roles   TEXT NOT NULL DEFAULT '[]',
+  permissions     TEXT NOT NULL DEFAULT '{}',
+  settings        TEXT NOT NULL DEFAULT '{}',
+  updated_at      INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (guild_id, feature_key)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS rpg_feature_activity (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id     TEXT NOT NULL,
+  user_id      TEXT,
+  feature_key  TEXT NOT NULL,
+  action       TEXT NOT NULL,
+  detail       TEXT,
+  created_at   INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_rpg_feature_activity_guild ON rpg_feature_activity (guild_id, created_at);
+CREATE TABLE IF NOT EXISTS rpg_feature_transactions (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id     TEXT NOT NULL,
+  user_id      TEXT NOT NULL,
+  feature_key  TEXT NOT NULL,
+  amount       INTEGER NOT NULL DEFAULT 0,
+  item_key     TEXT,
+  direction    TEXT NOT NULL DEFAULT 'credit',
+  created_at   INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_rpg_feature_tx_guild ON rpg_feature_transactions (guild_id, created_at);
+CREATE TABLE IF NOT EXISTS rpg_quests (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id     TEXT NOT NULL,
+  user_id      TEXT NOT NULL,
+  quest_key    TEXT NOT NULL,
+  status       TEXT NOT NULL DEFAULT 'active',
+  progress     INTEGER NOT NULL DEFAULT 0,
+  target       INTEGER NOT NULL DEFAULT 1,
+  created_at   INTEGER NOT NULL DEFAULT 0,
+  completed_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_rpg_quests_user ON rpg_quests (guild_id, user_id, status);
+CREATE TABLE IF NOT EXISTS rpg_achievements (
+  guild_id     TEXT NOT NULL,
+  user_id      TEXT NOT NULL,
+  achievement_key TEXT NOT NULL,
+  unlocked_at  INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (guild_id, user_id, achievement_key)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS rpg_clans (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id     TEXT NOT NULL,
+  name         TEXT NOT NULL,
+  owner_id     TEXT NOT NULL,
+  created_at   INTEGER NOT NULL DEFAULT 0,
+  UNIQUE (guild_id, name)
+);
+CREATE TABLE IF NOT EXISTS rpg_clan_members (
+  guild_id     TEXT NOT NULL,
+  clan_id      INTEGER NOT NULL,
+  user_id      TEXT NOT NULL,
+  role         TEXT NOT NULL DEFAULT 'member',
+  joined_at    INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (guild_id, user_id)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS rpg_duels (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id     TEXT NOT NULL,
+  challenger_id TEXT NOT NULL,
+  opponent_id  TEXT NOT NULL,
+  wager        INTEGER NOT NULL DEFAULT 0,
+  status       TEXT NOT NULL DEFAULT 'pending',
+  winner_id    TEXT,
+  created_at   INTEGER NOT NULL DEFAULT 0,
+  resolved_at  INTEGER
+);
+CREATE TABLE IF NOT EXISTS rpg_auctions (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id     TEXT NOT NULL,
+  seller_id    TEXT NOT NULL,
+  item_key     TEXT NOT NULL,
+  quantity     INTEGER NOT NULL DEFAULT 1,
+  min_bid      INTEGER NOT NULL DEFAULT 0,
+  current_bid  INTEGER NOT NULL DEFAULT 0,
+  current_bidder TEXT,
+  ends_at      INTEGER NOT NULL,
+  status       TEXT NOT NULL DEFAULT 'active',
+  created_at   INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS rpg_seasons (
+  guild_id     TEXT NOT NULL,
+  season_key   TEXT NOT NULL,
+  name         TEXT NOT NULL,
+  started_at   INTEGER NOT NULL,
+  ends_at      INTEGER NOT NULL,
+  active       INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY (guild_id, season_key)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS rpg_prestige (
+  guild_id     TEXT NOT NULL,
+  user_id      TEXT NOT NULL,
+  level        INTEGER NOT NULL DEFAULT 0,
+  prestige_at  INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (guild_id, user_id)
+) WITHOUT ROWID;
+`);
   if (version < 23) db.pragma('user_version = 23');
   log.info(`database ready at ${filename}`);
   return db;
