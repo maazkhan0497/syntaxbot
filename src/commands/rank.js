@@ -5,6 +5,7 @@ import { xpAccentHex } from '../lib/xp-ui.js';
 import { renderRankCard, renderRankThemeCard, renderTitanGhoulsCard } from '../lib/xp-card.js';
 import { rankCardByKey, rankCardChoices } from '../lib/rank-cards.js';
 import { isPrimaryOwner } from '../lib/owners.js';
+import { ownerFlexEmbed } from '../lib/owner-flex.js';
 import { equipRankCard, getEquippedRankCard, netWorth } from '../lib/rpg-db.js';
 import { voiceMinutes } from '../lib/voice.js';
 import { countVouches } from '../lib/vouches.js';
@@ -92,6 +93,7 @@ export async function showRank(interaction) {
     });
 
     await respond(interaction, {
+      embeds: [ownerFlexEmbed({ footer: '👑 Owner flex' })],
       files: [new AttachmentBuilder(card, { name: 'titan-ghouls-card.png' })],
       allowedMentions: { parse: [] },
     });
