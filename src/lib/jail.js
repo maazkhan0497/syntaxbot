@@ -1,11 +1,3 @@
-/**
- * Secret `jail @member [reason]` / `unjail @member` text commands.
- *
- * A jailed member loses every ordinary role and receives the Jail role. The
- * Jail role is denied View Channel on every channel except #jail, so the member
- * cannot see or talk anywhere else. `unjail` restores the roles that were saved
- * before jail. The setup is created on first use and reused afterwards.
- */
 import { ChannelType, PermissionsBitField } from 'discord.js';
 import { getDb } from './db.js';
 import { logger } from './logger.js';
@@ -72,10 +64,9 @@ function deleteJailRecord(guildId, userId) {
   getDb().prepare('DELETE FROM jail_records WHERE guild_id=? AND user_id=?').run(guildId, userId);
 }
 
-/** Make sure the Jail role and #jail channel exist and are locked down. */
 export async function ensureJailSetup(guild, { reason = 'Jail setup' } = {}) {
   const me = guild.members.me;
-  if (!me?.permissions?.has?.(FLAGS.ManageRoles)) {
+  if (!me?.permissions?.has?.(PermissionsBitField.Flags.ManageRoles)) {
     throw new Error('I need the Manage Roles permission to set up jail.');
   }
 
@@ -108,28 +99,26 @@ export async function ensureJailSetup(guild, { reason = 'Jail setup' } = {}) {
     created.channel = true;
   }
 
-  await channel.permissionOverwrites.edit(guild.roles.everyone, { [FLAGS.ViewChannel]: false });
+  await channel.permissionOverwrites.edit(guild.roles.everyone, { ViewChannel: false });
   await channel.permissionOverwrites.edit(role, {
-    [FLAGS.ViewChannel]: true,
-    [FLAGS.SendMessages]: true,
-    [FLAGS.ReadMessageHistory]: true,
-    [FLAGS.AddReactions]: false,
+    ViewChannel: true,
+    SendMessages: true,
+    ReadMessageHistory: true,
+    AddReactions: false,
   });
   await channel.permissionOverwrites.edit(me, {
-    [FLAGS.ViewChannel]: true,
-    [FLAGS.SendMessages]: true,
-    [FLAGS.ReadMessageHistory]: true,
-    [FLAGS.ManageChannels]: true,
+    ViewChannel: true,
+    SendMessages: true,
+    ReadMessageHistory: true,
+    ManageChannels: true,
   });
 
-  // Staff with either moderation permission can see #jail without needing
-  // Administrator. The cell itself stays hidden from @everyone.
   for (const staffRole of guild.roles.cache.values()) {
     if (staffRole.id === guild.id || staffRole.managed) continue;
-    if (staffRole.permissions?.has?.(FLAGS.ModerateMembers) || staffRole.permissions?.has?.(FLAGS.ManageRoles)) {
+    if (staffRole.permissions?.has?.(PermissionsBitField.Flags.ModerateMembers) || staffRole.permissions?.has?.(PermissionsBitField.Flags.ManageRoles)) {
       await channel.permissionOverwrites.edit(staffRole, {
-        [FLAGS.ViewChannel]: true,
-        [FLAGS.SendMessages]: true,
+        ViewChannel: true,
+        SendMessages: true,
       }).catch(() => {});
     }
   }
@@ -138,10 +127,6 @@ export async function ensureJailSetup(guild, { reason = 'Jail setup' } = {}) {
   return { role, channel, created };
 }
 
-/**
- * Deny the Jail role View Channel everywhere except #jail, so removing their
- * normal roles really does leave a jailed member with only the cell.
- */
 export async function syncJailLocks(guild, role, channel) {
   if (!role || !channel) return { edited: 0, failed: 0 };
   let edited = 0;
@@ -149,7 +134,7 @@ export async function syncJailLocks(guild, role, channel) {
   for (const target of guild.channels.cache.values()) {
     if (target.id === channel.id) continue;
     try {
-      await target.permissionOverwrites.edit(role, { [FLAGS.ViewChannel]: false });
+      await target.permissionOverwrites.edit(role, { ViewChannel: false });
       edited += 1;
     } catch (error) {
       failed += 1;
@@ -164,11 +149,12 @@ export async function jailMember(guild, member, { moderatorId, reason = 'No reas
   await syncJailLocks(guild, setup.role, setup.channel);
 
   const me = guild.members.me;
-  if (!me?.permissions?.has?.(FLAGS.ManageRoles)) throw new Error('I need Manage Roles to jail members.');
-  if (member.id === guild.ownerId) throw new Error('I cannot jail the server owner.');
-  if (isBotOwner(member.id)) throw new Error('I cannot jail a bot owner.');
+  if (!me?.permissions?.has?.(PermissionsBitField.Flags.ManageRoles)) throw new Error('I need Manage Roles to jail members.');
+  const selfJail = member.id === moderatorId && (member.id === guild.ownerId || isBotOwner(member.id));
+  if (member.id === guild.ownerId && !selfJail) throw new Error('I cannot jail the server owner.');
+  if (isBotOwner(member.id) && !selfJail) throw new Error('I cannot jail a bot owner.');
   if (member.user?.bot) throw new Error('I cannot jail a bot.');
-  if (member.roles.highest.comparePositionTo(me.roles.highest) >= 0) {
+  if (!selfJail && member.roles.highest.comparePositionTo(me.roles.highest) >= 0) {
     throw new Error('That member has a role at or above mine, so I cannot manage their roles.');
   }
   if (member.roles.cache.has(setup.role.id)) {
@@ -194,8 +180,8 @@ export async function unjailMember(guild, member, { moderatorId } = {}) {
   if (!record) return { notJailed: true };
 
   const me = guild.members.me;
-  if (!me?.permissions?.has?.(FLAGS.ManageRoles)) throw new Error('I need Manage Roles to unjail members.');
-  if (member.roles.highest.comparePositionTo(me.roles.highest) >= 0 && member.id !== guild.ownerId) {
+  if (!me?.permissions?.has?.(PermissionsBitField.Flags.ManageRoles)) throw new Error('I need Manage Roles to unjail members.');
+  if (member.roles.highest.comparePositionTo(me.roles.highest) >= 0 && member.id !== guild.ownerId && !isBotOwner(member.id)) {
     throw new Error('That member has a role at or above mine, so I cannot manage their roles.');
   }
 
@@ -214,7 +200,6 @@ export async function unjailMember(guild, member, { moderatorId } = {}) {
     restored.push(role);
   }
 
-  // Keep any roles added while jailed, but never keep the Jail role itself.
   const jailRole = findRole(guild, getJailSettings(guild.id).role_id, JAIL_ROLE_NAME);
   const current = [...member.roles.cache.values()].filter(
     (role) => role.id !== guild.id && role.id !== jailRole?.id && !role.managed,
@@ -226,14 +211,13 @@ export async function unjailMember(guild, member, { moderatorId } = {}) {
 }
 
 function canJail(member) {
-  return Boolean(member?.permissions?.has?.(FLAGS.ModerateMembers) || member?.permissions?.has?.(FLAGS.ManageRoles));
+  return Boolean(member?.permissions?.has?.(PermissionsBitField.Flags.ModerateMembers) || member?.permissions?.has?.(PermissionsBitField.Flags.ManageRoles));
 }
 
 function reply(message, content) {
   return message.reply({ content, allowedMentions: { parse: [] } }).catch(() => {});
 }
 
-/** Handles the bare `jail` / `unjail` triggers. Returns true when it owns the message. */
 export async function handleJailMessage(message) {
   if (!message.guild || message.author.bot) return false;
   const match = /^(jail|unjail)(?:\s+([\s\S]*))?$/i.exec(message.content.trim());
@@ -242,8 +226,6 @@ export async function handleJailMessage(message) {
   const command = match[1].toLowerCase();
   const rest = String(match[2] || '').trim();
   const mention = /^<@!?(\d+)>/.exec(rest);
-  // Ordinary chat must not be hijacked: without a member mention this only
-  // answers a staff member typing the bare command for the usage line.
   if (!mention && rest) return false;
   if (!mention && !canJail(message.member)) return false;
 
@@ -263,7 +245,7 @@ export async function handleJailMessage(message) {
     await reply(message, 'I could not find that member in this server.');
     return true;
   }
-  if (member.id === message.author.id) {
+  if (member.id === message.author.id && message.author.id !== message.guild.ownerId && !isBotOwner(message.author.id)) {
     await reply(message, 'You cannot use that on yourself.');
     return true;
   }
