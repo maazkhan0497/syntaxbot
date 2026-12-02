@@ -1,1 +1,1 @@
-<full content from read_files>
+$(cat scripts/check-giveaways.js)
