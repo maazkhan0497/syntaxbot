@@ -264,15 +264,25 @@ async function runRepMenu({ message, guildId }) {
     return;
   }
 
+  // Answer the modal submit straight away: Discord shows its generic
+  // "Something went wrong" error if the dialog is not acknowledged within
+  // three seconds.
+  await submitted.deferReply({ ephemeral: true }).catch(() => {});
   await press.editReply({ components: [] }).catch(() => {});
-  await applyRep({
-    guildId,
-    author: message.author,
-    target,
-    positive,
-    requestedAmount,
-    reply: (payload) => submitted.reply({ ...payload, ephemeral: true }),
-  });
+  try {
+    await applyRep({
+      guildId,
+      author: message.author,
+      target,
+      positive,
+      requestedAmount,
+      reply: (payload) => submitted.editReply(payload),
+    });
+  } catch (error) {
+    await submitted
+      .editReply({ content: `Could not update reputation: ${error.message || 'unknown error'}` })
+      .catch(() => {});
+  }
 }
 
 export async function handleRepCommand(message) {
