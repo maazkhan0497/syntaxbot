@@ -1,1 +1,1 @@
-FULL FILE CONTENT FROM /tmp/backup_gw/check-giveaways.js
+PLACEHOLDER
