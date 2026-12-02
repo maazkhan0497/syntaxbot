@@ -24,6 +24,7 @@ const {
 } = await import('../src/lib/staff-roles.js');
 const {
   AOTR_CATEGORY_SPECS, MEMBER_RUSH_CATEGORY_SPECS, countsFor, getCategorySpecs,
+  designTemplates, TEMPLATE_DESIGN_PREFIX,
 } = await import('../src/lib/server-structure.js');
 const {
   getStaffChannelMinRank, getStaffOnlyCategories, getStaffRanks,
@@ -32,7 +33,7 @@ const { commandPayload } = await import('../src/commands/index.js');
 
 /* ------------------------------------------------------------ template choice */
 
-const SETUP_COMMANDS = ['setupstaffroles', 'setupchannels', 'setuppermissions'];
+const SETUP_COMMANDS = ['setupstaffroles', 'setuppermissions'];
 for (const name of SETUP_COMMANDS) {
   const payload = commandPayload.find((command) => command.name === name);
   assert.ok(payload, `/${name} is registered`);
@@ -42,6 +43,33 @@ for (const name of SETUP_COMMANDS) {
   assert.deepEqual(values, [TEMPLATE_AOTR, TEMPLATE_MEMBER_RUSH], `/${name} lists both templates in order`);
   const labels = (option.choices || []).map((choice) => choice.name);
   assert.deepEqual(labels, ['⚔️ AOTR Type 1', '🌊 Member Rush 1'], `/${name} labels both templates`);
+}
+
+// /setupchannels carries the two built-in templates plus every saved design.
+{
+  const payload = commandPayload.find((command) => command.name === 'setupchannels');
+  assert.ok(payload, '/setupchannels is registered');
+  const option = (payload.options || []).find((candidate) => candidate.name === 'template');
+  assert.ok(option, '/setupchannels offers a template option');
+  const choices = option.choices || [];
+  assert.deepEqual(
+    choices.slice(0, 2).map((choice) => choice.value),
+    [TEMPLATE_AOTR, TEMPLATE_MEMBER_RUSH],
+    '/setupchannels keeps AOTR + Member Rush first',
+  );
+  assert.deepEqual(
+    choices.slice(0, 2).map((choice) => choice.name),
+    ['⚔️ AOTR Type 1', '🌊 Member Rush 1'],
+    '/setupchannels labels the two built-in templates',
+  );
+  const designChoices = choices.filter((choice) => String(choice.value).startsWith(TEMPLATE_DESIGN_PREFIX));
+  assert.equal(designChoices.length, 10, '/setupchannels lists all ten designs');
+  assert.equal(choices.length, 12, '/setupchannels offers 12 templates in total');
+  assert.deepEqual(
+    designChoices.map((choice) => choice.value),
+    designTemplates().map((design) => design.template),
+    '/setupchannels lists each design under design:<key>',
+  );
 }
 
 /* ------------------------------------------------------------- role ladders */
@@ -118,6 +146,28 @@ assert.deepEqual(
   'Member Rush IMPORTANT channels keep their names and order',
 );
 
+/* ------------------------------------------------------- saved channel designs */
+
+const { listDesigns } = await import('../src/lib/channel-designs.js');
+const designs = listDesigns();
+assert.equal(designs.length, 10, 'ten saved channel designs are available');
+for (const design of designs) {
+  const template = `${TEMPLATE_DESIGN_PREFIX}${design.key}`;
+  const specs = getCategorySpecs(template);
+  assert.ok(specs.length >= 5, `${design.display} has its categories`);
+  const channels = specs.flatMap((category) => category.channels);
+  assert.ok(channels.length >= 40, `${design.display} keeps every channel`);
+  assert.equal(new Set(specs.map((category) => category.name)).size, specs.length, `${design.display} category names are unique`);
+  assert.equal(new Set(channels.map((channel) => channel.name)).size, channels.length, `${design.display} channel names are unique`);
+  for (const channel of channels) {
+    assert.ok(channel.name.length > 0 && channel.name.length <= 100, `${design.display}: ${channel.name} fits Discord's 100 character limit`);
+    assert.equal(channel.type, 0, `${design.display}: ${channel.name} is a text channel`);
+  }
+  assert.equal(countsFor(template).categories, specs.length, `${design.display} counts its categories`);
+  assert.equal(countsFor(template).channels, channels.length, `${design.display} counts its channels`);
+}
+assert.deepEqual(getCategorySpecs(`${TEMPLATE_DESIGN_PREFIX}not-a-design`), [], 'an unknown design resolves to nothing');
+
 const aotrChannelNames = new Set(AOTR_CATEGORY_SPECS.flatMap((category) => category.channels.map((channel) => channel.name)));
 const aotrCategoryNames = new Set(AOTR_CATEGORY_SPECS.map((category) => category.name));
 const mrChannelNames = MEMBER_RUSH_CATEGORY_SPECS.flatMap((category) => category.channels.map((channel) => channel.name));
@@ -154,4 +204,4 @@ for (const template of [TEMPLATE_AOTR, TEMPLATE_MEMBER_RUSH]) {
   }
 }
 
-console.log('template checks passed (AOTR Type 1 + Member Rush 1)');
+console.log('template checks passed (AOTR Type 1 + Member Rush 1 + 10 designs)');
