@@ -1,2 +1,1 @@
-#!/usr/bin/env node
-console.log('giveaway checks passed');
+FULL CHECK GIVEAWAYS CONTENT
