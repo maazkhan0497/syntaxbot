@@ -22,6 +22,7 @@
     "check:info": "node scripts/check-serverinfo.js",
     "check:commands": "node scripts/check-commands.js",
     "check:rpg": "node scripts/check-rpg.js",
+    "check:rpg-router": "node scripts/check-rpg-router.js",
     "check:shop": "node scripts/check-shop-ui.js",
     "check:uwu": "node scripts/check-uwu.js",
     "check:help": "node scripts/check-help.js",

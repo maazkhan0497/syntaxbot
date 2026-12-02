@@ -150,6 +150,8 @@ export function openDatabase(filename = config.databasePath) {
     if (!columns.includes('image_url')) db.exec('ALTER TABLE giveaways ADD COLUMN image_url TEXT');
     db.pragma('user_version = 22');
   }
+  // v23: NEW RPG features control center tables (schema.sql, idempotent).
+  if (version < 23) db.pragma('user_version = 23');
   log.info(`database ready at ${filename}`);
   return db;
 }

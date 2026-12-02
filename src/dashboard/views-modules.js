@@ -513,6 +513,53 @@ export function moderationPage({ user, loginUrl, guild, stats, recent, premium, 
 
 /* ---------------------------------------------------------------- Boosters */
 
+export function rpgControlCenterPage({ user, loginUrl, guild, premium, botPresent, flash, configs, activity, transactions, channels, roles }) {
+  const configForms = (configs || []).map((cfg) => {
+    const channelOpts = (channels || []).map((c) => `<option value="${e(c.id)}" ${cfg.allowedChannels.includes(c.id) ? 'selected' : ''}>#${e(c.name)}</option>`).join('');
+    const roleOpts = (roles || []).map((r) => `<option value="${e(r.id)}" ${cfg.allowedRoles.includes(r.id) ? 'selected' : ''}>${e(r.name)}</option>`).join('');
+    return `<div class="card" style="margin-bottom:16px">
+      <h2>${e(cfg.featureKey)} <span class="badge ${cfg.enabled ? 'ok' : ''}">${cfg.enabled ? 'enabled' : 'disabled'}</span></h2>
+      <form method="post" action="/dashboard/${e(guild.id)}/rpg/${e(cfg.featureKey)}">
+        <label><input type="checkbox" name="enabled" value="1" ${cfg.enabled ? 'checked' : ''}> Enabled</label>
+        <div class="grid cols-2" style="margin-top:8px">
+          <div><label>Trigger<input name="trigger" value="${e(cfg.trigger)}"></label></div>
+          <div><label>Aliases (comma)<input name="aliases" value="${e((cfg.aliases||[]).join(', '))}"></label></div>
+          <div><label>Cooldown (s)<input name="cooldown_seconds" type="number" value="${e(cfg.cooldownSeconds)}"></label></div>
+          <div><label>Reward amount<input name="reward_amount" type="number" value="${e(cfg.rewardAmount)}"></label></div>
+          <div><label>Reward item<input name="reward_item" value="${e(cfg.rewardItem || '')}"></label></div>
+          <div><label>Cost<input name="cost" type="number" value="${e(cfg.cost)}"></label></div>
+          <div><label>Item requirement<input name="item_requirement" value="${e(cfg.itemRequirement || '')}"></label></div>
+        </div>
+        <div style="margin-top:8px"><label>Allowed channels<select name="allowed_channels" multiple>${channelOpts}</select></label></div>
+        <div style="margin-top:8px"><label>Allowed roles<select name="allowed_roles" multiple>${roleOpts}</select></label></div>
+        <div style="margin-top:8px">
+          <label><input type="checkbox" name="perm_use" value="1" ${cfg.permissions?.use !== false ? 'checked' : ''}> Members can use</label>
+          <label style="margin-left:12px"><input type="checkbox" name="perm_admin" value="1" ${cfg.permissions?.admin ? 'checked' : ''}> Admin-only</label>
+        </div>
+        <div style="margin-top:8px"><label>Settings JSON<textarea name="settings_json" rows="3" style="width:100%">${e(JSON.stringify(cfg.settings || {}, null, 2))}</textarea></label></div>
+        <button type="submit" class="btn" style="margin-top:8px">Save ${e(cfg.featureKey)}</button>
+      </form>
+    </div>`;
+  }).join('');
+
+  const activityRows = (activity || []).map((a) => `<tr><td>${e(a.created_at)}</td><td>${e(a.feature_key)}</td><td>${e(a.user_id || '')}</td><td>${e(a.action)}</td><td>${e(a.detail || '')}</td></tr>`).join('');
+  const txRows = (transactions || []).map((t) => `<tr><td>${e(t.created_at)}</td><td>${e(t.feature_key)}</td><td>${e(t.user_id)}</td><td>${e(t.direction)}</td><td>${e(t.amount)}</td><td>${e(t.item_key || '')}</td></tr>`).join('');
+
+  const body = `<main>
+  ${flashBlock(flash)}
+  ${guildHeader(guild, { premium, present: botPresent })}
+  ${tabs(guild.id, 'rpg')}
+  <h2>RPG Control Center</h2>
+  <p class="lead">Configure prefix-free RPG features. Changes take effect immediately.</p>
+  ${configForms}
+  <h2>Recent Activity</h2>
+  <table><thead><tr><th>Time</th><th>Feature</th><th>User</th><th>Action</th><th>Detail</th></tr></thead><tbody>${activityRows}</tbody></table>
+  <h2>Recent Transactions</h2>
+  <table><thead><tr><th>Time</th><th>Feature</th><th>User</th><th>Dir</th><th>Amount</th><th>Item</th></tr></thead><tbody>${txRows}</tbody></table>
+</main>`;
+  return layout({ title: `RPG Control · ${guild.name}`, user, loginUrl, body });
+}
+
 export function boostersPage({ user, loginUrl, guild, settings, tracked, premium, botPresent, flash }) {
   const rows = tracked
     .map(

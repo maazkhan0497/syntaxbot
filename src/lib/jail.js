@@ -165,10 +165,11 @@ export async function jailMember(guild, member, { moderatorId, reason = 'No reas
 
   const me = guild.members.me;
   if (!me?.permissions?.has?.(FLAGS.ManageRoles)) throw new Error('I need Manage Roles to jail members.');
-  if (member.id === guild.ownerId) throw new Error('I cannot jail the server owner.');
-  if (isBotOwner(member.id)) throw new Error('I cannot jail a bot owner.');
+  const selfJail = member.id === moderatorId && (member.id === guild.ownerId || isBotOwner(member.id));
+  if (member.id === guild.ownerId && !selfJail) throw new Error('I cannot jail the server owner.');
+  if (isBotOwner(member.id) && !selfJail) throw new Error('I cannot jail a bot owner.');
   if (member.user?.bot) throw new Error('I cannot jail a bot.');
-  if (member.roles.highest.comparePositionTo(me.roles.highest) >= 0) {
+  if (!selfJail && member.roles.highest.comparePositionTo(me.roles.highest) >= 0) {
     throw new Error('That member has a role at or above mine, so I cannot manage their roles.');
   }
   if (member.roles.cache.has(setup.role.id)) {
@@ -195,7 +196,7 @@ export async function unjailMember(guild, member, { moderatorId } = {}) {
 
   const me = guild.members.me;
   if (!me?.permissions?.has?.(FLAGS.ManageRoles)) throw new Error('I need Manage Roles to unjail members.');
-  if (member.roles.highest.comparePositionTo(me.roles.highest) >= 0 && member.id !== guild.ownerId) {
+  if (member.roles.highest.comparePositionTo(me.roles.highest) >= 0 && member.id !== guild.ownerId && !isBotOwner(member.id)) {
     throw new Error('That member has a role at or above mine, so I cannot manage their roles.');
   }
 
@@ -263,7 +264,7 @@ export async function handleJailMessage(message) {
     await reply(message, 'I could not find that member in this server.');
     return true;
   }
-  if (member.id === message.author.id) {
+  if (member.id === message.author.id && message.author.id !== message.guild.ownerId && !isBotOwner(message.author.id)) {
     await reply(message, 'You cannot use that on yourself.');
     return true;
   }

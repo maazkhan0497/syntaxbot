@@ -118,6 +118,7 @@ import {
 } from '../lib/command-overrides.js';
 import { clearCommandRename, getCommandRenames, setCommandRename } from '../lib/command-names.js';
 import { HELP_CATEGORIES } from '../lib/help-menu.js';
+import * as rpgFeatureConfig from '../lib/rpg-feature-config.js';
 import { compressionMiddleware, memoizeTtl } from './perf.js';
 import { escapeHtml } from './html.js';
 import {
@@ -129,6 +130,7 @@ import {
   staffPage,
   vouchesPage,
   welcomePage,
+  rpgControlCenterPage,
 } from './views-modules.js';
 
 const log = logger.child('dashboard');
@@ -1358,6 +1360,55 @@ export function createApp(client) {
     cachedGlobalStats.clear();
     cachedCorpusStats.clear();
     res.redirect(back);
+  });
+
+  /* ------------------------------------------------------------- RPG control center */
+
+  app.get('/dashboard/:guildId/rpg', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    const { listFeatureConfigs, recentActivity, recentTransactions } = rpgFeatureConfig;
+    const configs = listFeatureConfigs(guildId);
+    const activity = recentActivity(guildId, 25);
+    const transactions = recentTransactions(guildId, 25);
+    const channels = textChannels(client, guildId);
+    const roles = guildRoles(client, guildId);
+    render(res, rpgControlCenterPage({ ...viewBase(req), guild: req.guild, configs, activity, transactions, channels, roles }));
+  });
+
+  app.post('/dashboard/:guildId/rpg/:featureKey', requireAuth, requireGuild, (req, res) => {
+    const guildId = req.guildMeta.id;
+    const featureKey = String(req.params.featureKey || '').toLowerCase();
+    const { listFeatureConfigs, updateFeatureConfig } = rpgFeatureConfig;
+    const configs = listFeatureConfigs(guildId);
+    if (!configs.some((c) => c.featureKey === featureKey)) {
+      flash(req, 'error', 'Unknown RPG feature.');
+      return res.redirect(`/dashboard/${guildId}/rpg`);
+    }
+    const aliases = String(req.body.aliases || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+    const allowedChannels = Array.isArray(req.body.allowed_channels) ? req.body.allowed_channels : (req.body.allowed_channels ? [req.body.allowed_channels] : []);
+    const allowedRoles = Array.isArray(req.body.allowed_roles) ? req.body.allowed_roles : (req.body.allowed_roles ? [req.body.allowed_roles] : []);
+    const settingsRaw = String(req.body.settings_json || '').trim();
+    let settings;
+    if (settingsRaw) { try { settings = JSON.parse(settingsRaw); } catch { settings = undefined; } }
+    updateFeatureConfig(guildId, featureKey, {
+      enabled: bool(req.body.enabled),
+      trigger: String(req.body.trigger || '').trim().toLowerCase(),
+      aliases,
+      cooldownSeconds: toInt(req.body.cooldown_seconds, 0),
+      rewardAmount: toInt(req.body.reward_amount, 0),
+      rewardItem: String(req.body.reward_item || '').trim() || null,
+      cost: toInt(req.body.cost, 0),
+      itemRequirement: String(req.body.item_requirement || '').trim() || null,
+      allowedChannels,
+      allowedRoles,
+      permissions: {
+        use: req.body.perm_use !== '0',
+        admin: req.body.perm_admin === '1',
+      },
+      ...(settings !== undefined ? { settings } : {}),
+    });
+    flash(req, 'ok', `RPG feature ${featureKey} updated.`);
+    res.redirect(`/dashboard/${guildId}/rpg`);
   });
 
   app.get('/dashboard/:guildId/premium', requireAuth, requireGuild, (req, res) => {

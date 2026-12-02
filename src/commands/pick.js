@@ -1,4 +1,4 @@
-import { EmbedBuilder } from 'discord.js';
+import { createCard } from '../lib/embed-style.js';
 import { slash, respond, safeExecute } from './util.js';
 import { RPG, formatShards } from '../lib/rpg-config.js';
 import { claimDrop } from '../lib/rpg-db.js';
@@ -20,12 +20,11 @@ export async function execute(interaction) {
     }
     await respond(interaction, {
       embeds: [
-        new EmbedBuilder()
-          .setColor(0x57f287)
-          .setTitle(`${RPG.currency.emoji} Drop claimed`)
-          .setDescription(
-            `You grabbed ${formatShards(result.amount)} from the drop.\n**New balance:** ${formatShards(result.balance)}`,
-          ),
+        createCard({
+          color: 0x57f287,
+          title: `${RPG.currency.emoji} Drop claimed`,
+          description: `You grabbed ${formatShards(result.amount)} from the drop.\n**New balance:** ${formatShards(result.balance)}`,
+        }),
       ],
     });
   });

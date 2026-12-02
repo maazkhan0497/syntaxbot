@@ -746,3 +746,129 @@ CREATE TABLE IF NOT EXISTS giveaway_entries (
   PRIMARY KEY (message_id, user_id)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_giveaway_entries_user ON giveaway_entries (guild_id, user_id);
+
+-- NEW RPG features (v23): per-guild feature configuration, activity/transaction
+-- logs and minimal state tables. All integrate with the existing economy.
+CREATE TABLE IF NOT EXISTS rpg_feature_configs (
+  guild_id        TEXT NOT NULL,
+  feature_key     TEXT NOT NULL,
+  enabled         INTEGER NOT NULL DEFAULT 1,
+  trigger_name    TEXT NOT NULL,
+  aliases         TEXT NOT NULL DEFAULT '[]',
+  cooldown_seconds INTEGER NOT NULL DEFAULT 5,
+  reward_amount   INTEGER NOT NULL DEFAULT 0,
+  reward_item     TEXT,
+  cost            INTEGER NOT NULL DEFAULT 0,
+  item_requirement TEXT,
+  allowed_channels TEXT NOT NULL DEFAULT '[]',
+  allowed_roles   TEXT NOT NULL DEFAULT '[]',
+  permissions     TEXT NOT NULL DEFAULT '{}',
+  settings        TEXT NOT NULL DEFAULT '{}',
+  updated_at      INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (guild_id, feature_key)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS rpg_feature_activity (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id     TEXT NOT NULL,
+  user_id      TEXT,
+  feature_key  TEXT NOT NULL,
+  action       TEXT NOT NULL,
+  detail       TEXT,
+  created_at   INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_rpg_feature_activity_guild ON rpg_feature_activity (guild_id, created_at);
+
+CREATE TABLE IF NOT EXISTS rpg_feature_transactions (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id     TEXT NOT NULL,
+  user_id      TEXT NOT NULL,
+  feature_key  TEXT NOT NULL,
+  amount       INTEGER NOT NULL DEFAULT 0,
+  item_key     TEXT,
+  direction    TEXT NOT NULL DEFAULT 'credit',
+  created_at   INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_rpg_feature_tx_guild ON rpg_feature_transactions (guild_id, created_at);
+
+CREATE TABLE IF NOT EXISTS rpg_quests (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id     TEXT NOT NULL,
+  user_id      TEXT NOT NULL,
+  quest_key    TEXT NOT NULL,
+  status       TEXT NOT NULL DEFAULT 'active',
+  progress     INTEGER NOT NULL DEFAULT 0,
+  target       INTEGER NOT NULL DEFAULT 1,
+  created_at   INTEGER NOT NULL DEFAULT 0,
+  completed_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_rpg_quests_user ON rpg_quests (guild_id, user_id, status);
+
+CREATE TABLE IF NOT EXISTS rpg_achievements (
+  guild_id     TEXT NOT NULL,
+  user_id      TEXT NOT NULL,
+  achievement_key TEXT NOT NULL,
+  unlocked_at  INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (guild_id, user_id, achievement_key)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS rpg_clans (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id     TEXT NOT NULL,
+  name         TEXT NOT NULL,
+  owner_id     TEXT NOT NULL,
+  created_at   INTEGER NOT NULL DEFAULT 0,
+  UNIQUE (guild_id, name)
+);
+CREATE TABLE IF NOT EXISTS rpg_clan_members (
+  guild_id     TEXT NOT NULL,
+  clan_id      INTEGER NOT NULL,
+  user_id      TEXT NOT NULL,
+  role         TEXT NOT NULL DEFAULT 'member',
+  joined_at    INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (guild_id, user_id)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS rpg_duels (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id     TEXT NOT NULL,
+  challenger_id TEXT NOT NULL,
+  opponent_id  TEXT NOT NULL,
+  wager        INTEGER NOT NULL DEFAULT 0,
+  status       TEXT NOT NULL DEFAULT 'pending',
+  winner_id    TEXT,
+  created_at   INTEGER NOT NULL DEFAULT 0,
+  resolved_at  INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS rpg_auctions (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id     TEXT NOT NULL,
+  seller_id    TEXT NOT NULL,
+  item_key     TEXT NOT NULL,
+  quantity     INTEGER NOT NULL DEFAULT 1,
+  min_bid      INTEGER NOT NULL DEFAULT 0,
+  current_bid  INTEGER NOT NULL DEFAULT 0,
+  current_bidder TEXT,
+  ends_at      INTEGER NOT NULL,
+  status       TEXT NOT NULL DEFAULT 'active',
+  created_at   INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS rpg_seasons (
+  guild_id     TEXT NOT NULL,
+  season_key   TEXT NOT NULL,
+  name         TEXT NOT NULL,
+  started_at   INTEGER NOT NULL,
+  ends_at      INTEGER NOT NULL,
+  active       INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY (guild_id, season_key)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS rpg_prestige (
+  guild_id     TEXT NOT NULL,
+  user_id      TEXT NOT NULL,
+  level        INTEGER NOT NULL DEFAULT 0,
+  prestige_at  INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (guild_id, user_id)
+) WITHOUT ROWID;

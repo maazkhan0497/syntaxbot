@@ -416,6 +416,7 @@ export function tabs(guildId, active) {
     ['stats', 'Statistics', `/dashboard/${guildId}/stats`],
     ['data', 'Data', `/dashboard/${guildId}/data`],
     ['premium', 'Premium', `/dashboard/${guildId}/premium`],
+    ['rpg', 'RPG Control', `/dashboard/${guildId}/rpg`],
   ];
   return `<nav class="tabs">${items
     .map(([key, label, href]) => `<a href="${href}" class="${key === active ? 'active' : ''}">${label}</a>`)

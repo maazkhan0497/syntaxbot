@@ -70,6 +70,8 @@ import {
   handleGiveawayMessage, handleGiveawayReaction, handleGiveawayReactionRemove, startGiveawayScheduler,
 } from './lib/giveaway.js';
 import { handleGiveawayPanelComponent, handleGiveawayPanelMessage } from './lib/giveaway-panel.js';
+import { handleRpgMessageCommand } from './lib/rpg-message-router.js';
+import { handleChannelDesignMessage, handleChannelDesignComponent } from './lib/channel-designs.js';
 
 const log = logger.child('bot');
 const startedAt = Date.now();
@@ -294,6 +296,28 @@ async function main() {
       if (await handleJailMessage(message)) return;
       if (await handleGiveawayMessage(message)) return;
       if (await handleGiveawayPanelMessage(message)) return;
+      if (await handleRpgMessageCommand(message)) return;
+      if (await handleChannelDesignMessage(message)) return;
+      if (message.content.trim().toLowerCase() === 'testlevel') {
+        try {
+          const member = message.member || await message.guild.members.fetch(message.author.id).catch(() => null);
+          const result = await announceLevelUp({
+            guild: message.guild,
+            member,
+            user: message.author,
+            previousLevel: 0,
+            level: 1,
+            totalXP: 100,
+            fallbackChannel: message.channel,
+            now: message.createdTimestamp,
+            logger: log,
+          });
+          await message.reply({ content: result?.sent ? `✅ Test level message posted to <#${result.channelId}>.` : `❌ Not sent (channel: ${result?.channelId || 'none'}). Check bot permissions / level channel config.`, allowedMentions: { parse: [] } }).catch(() => {});
+        } catch (e) {
+          await message.reply({ content: `❌ testlevel failed: ${e?.message || e}`, allowedMentions: { parse: [] } }).catch(() => {});
+        }
+        return;
+      }
       if (/^g\.m(?:\s|$)/i.test(message.content.trim())) {
         if (!(await enforceMessageCommandChannel(message))) return;
         const target = message.mentions.users.first() || message.author;
@@ -486,7 +510,7 @@ async function main() {
         const member = message.member || await message.guild.members.fetch(message.author.id).catch(() => null);
         // Configured channel first, then the channel where the level-up
         // happened. A level-up is never silent: failures are logged in the helper.
-        await announceLevelUp({
+        const levelResult = await announceLevelUp({
           guild: message.guild,
           member,
           user: message.author,
@@ -497,6 +521,9 @@ async function main() {
           now: message.createdTimestamp,
           logger: log,
         });
+        if (!levelResult?.sent) {
+          log.warn(`level-up announcement not sent for ${message.author.tag} in ${message.guild.name} (channel: ${levelResult?.channelId || 'none'})`);
+        }
       }
       const learned = await learnMessage(message);
       if (learned) noteMessage(message.guild.id, message.channel.id);
@@ -513,6 +540,7 @@ async function main() {
     if (await handleVouchComponent(interaction)) return;
     if (await handleLeaderboardComponent(interaction)) return;
     if (await handleRpgComponent(interaction)) return;
+    if (await handleChannelDesignComponent(interaction)) return;
     if (await handleGiveComponent(interaction)) return;
     if (await handleTradeComponent(interaction)) return;
     if (await handleSetupStaffRolesComponent(interaction)) return;
