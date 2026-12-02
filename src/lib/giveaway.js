@@ -40,6 +40,7 @@ export const GIVEAWAY_COMMAND_HELP = [
   ['gextra <message id> @member <count>', 'Give a member extra entries (up to 20) so their reaction counts more than once. Use 0 to remove them.'],
   ['gcode <message id> <code>', 'Attach or replace the pass/redeem code. Winners are DM’d it automatically; `gcode <id> remove` clears it.'],
   ['gclaim <message id>', 'Winners only: get the redeem code again in a DM.'],
+  ['giveaway', 'Open the giveaway panel: start, end, list and delete from one card.'],
 ];
 
 const nowSec = () => Math.floor(Date.now() / 1000);
@@ -470,30 +471,31 @@ function reply(message, content) {
   return message.reply({ content, allowedMentions: { parse: [] } }).catch(() => {});
 }
 
-async function startGiveaway(message, parsed) {
+/**
+ * Post and store a giveaway. Shared by `gstart` and the giveaway panel, so
+ * both paths validate the same way and store the same row.
+ */
+export async function createGiveaway({ guild, hostId, parsed }) {
   const { channel, duration, winners, prize, requiredRoleId, requiredLevel, prizeCode } = parsed;
-  const me = message.guild.members.me;
-  const permissions = channel.permissionsFor?.(me);
+  const permissions = channel.permissionsFor?.(guild.members?.me);
   if (!permissions?.has?.([FLAGS.ViewChannel, FLAGS.SendMessages, FLAGS.EmbedLinks])) {
-    return reply(message, `I need View Channel, Send Messages and Embed Links in ${channel}.`);
+    return { ok: false, reason: 'permissions' };
   }
-  if (listActiveGiveaways(message.guild.id).length >= MAX_ACTIVE_PER_GUILD) {
-    return reply(message, `There are already ${MAX_ACTIVE_PER_GUILD} running giveaways in this server.`);
+  if (listActiveGiveaways(guild.id).length >= MAX_ACTIVE_PER_GUILD) {
+    return { ok: false, reason: 'limit' };
+  }
+  if (requiredRoleId && !guild.roles.cache.has(requiredRoleId)) {
+    return { ok: false, reason: 'role' };
   }
 
-  if (requiredRoleId && !message.guild.roles.cache.has(requiredRoleId)) {
-    return reply(message, 'That required role does not exist in this server.');
-  }
-
-  const endsAt = nowSec() + duration;
   const draft = {
     message_id: '0',
-    guild_id: message.guild.id,
+    guild_id: guild.id,
     channel_id: channel.id,
-    host_id: message.author.id,
+    host_id: hostId,
     prize,
     winners,
-    ends_at: endsAt,
+    ends_at: nowSec() + duration,
     status: 'active',
     paused: 0,
     required_role_id: requiredRoleId,
@@ -505,11 +507,29 @@ async function startGiveaway(message, parsed) {
     log.warn(`could not post a giveaway in ${channel.id}: ${error.message}`);
     return null;
   });
-  if (!sent) return reply(message, 'I could not post the giveaway in that channel.');
+  if (!sent) return { ok: false, reason: 'send' };
   draft.message_id = sent.id;
   insertGiveaway(draft);
   await sent.react(ENTRY_EMOJI).catch(() => {});
-  return reply(message, `🎉 Giveaway for **${prize}** started in ${channel}. [Jump to it](${sent.url})${prizeCode ? '\n🎁 The redeem code is attached and will be DM’d to the winner.' : ''}`);
+  return { ok: true, messageId: sent.id, url: sent.url, prize };
+}
+
+async function startGiveaway(message, parsed) {
+  const result = await createGiveaway({
+    guild: message.guild,
+    hostId: message.author.id,
+    parsed,
+  });
+  if (!result.ok) {
+    const reasons = {
+      permissions: `I need View Channel, Send Messages and Embed Links in ${parsed.channel}.`,
+      limit: `There are already ${MAX_ACTIVE_PER_GUILD} running giveaways in this server.`,
+      role: 'That required role does not exist in this server.',
+      send: 'I could not post the giveaway in that channel.',
+    };
+    return reply(message, reasons[result.reason] || 'I could not start that giveaway.');
+  }
+  return reply(message, `🎉 Giveaway for **${parsed.prize}** started in ${parsed.channel}. [Jump to it](${result.url})${parsed.prizeCode ? '\n🎁 The redeem code is attached and will be DM’d to the winner.' : ''}`);
 }
 
 async function endFromCommand(message, rest) {
@@ -562,15 +582,21 @@ async function pauseFromCommand(message, rest, paused) {
     : `▶️ Entries resumed for **${row.prize}**.`);
 }
 
+/** Delete a giveaway, its entries and the Discord message. */
+export async function deleteGiveaway(client, row) {
+  getDb().prepare("UPDATE giveaways SET status='deleted' WHERE message_id=?").run(row.message_id);
+  getDb().prepare('DELETE FROM giveaway_entries WHERE message_id=?').run(row.message_id);
+  const { message: posted } = await fetchChannelMessage(client, row);
+  if (posted) await posted.delete().catch(() => {});
+  return true;
+}
+
 async function deleteFromCommand(message, rest) {
   const id = parseMessageId(rest);
   if (!id) return reply(message, 'Usage: `gdelete <message id or link>`');
   const row = getGiveaway(id);
   if (!row || row.guild_id !== message.guild.id) return reply(message, 'I could not find that giveaway in this server.');
-  getDb().prepare("UPDATE giveaways SET status='deleted' WHERE message_id=?").run(row.message_id);
-  getDb().prepare('DELETE FROM giveaway_entries WHERE message_id=?').run(row.message_id);
-  const { message: posted } = await fetchChannelMessage(message.client, row);
-  if (posted) await posted.delete().catch(() => {});
+  await deleteGiveaway(message.client, row);
   return reply(message, `🗑 Deleted the giveaway for **${row.prize}**.`);
 }
 
@@ -646,18 +672,23 @@ async function claimFromCommand(message, rest) {
   return reply(message, '📬 Sent your redeem code by DM.');
 }
 
-async function listFromCommand(message) {
-  const rows = listActiveGiveaways(message.guild.id);
-  if (!rows.length) return reply(message, 'There are no running giveaways in this server.');
+/** The running-giveaway list, shared by `glist` and the giveaway panel. */
+export function buildGiveawayListEmbed(rows) {
+  if (!rows.length) return null;
   const lines = rows.slice(0, 15).map((row) => {
     const ends = `<t:${row.ends_at}:R>`;
     const paused = row.paused ? ' · ⏸ paused' : '';
     return `• **${row.prize}** — ${countEntries(row.message_id)} entries · ends ${ends}${paused} · [open](https://discord.com/channels/${row.guild_id}/${row.channel_id}/${row.message_id})`;
   });
-  const embed = new EmbedBuilder()
+  return new EmbedBuilder()
     .setColor(config.colors.brand)
     .setTitle(`🎉 Running giveaways (${rows.length})`)
     .setDescription(lines.join('\n').slice(0, 4000));
+}
+
+async function listFromCommand(message) {
+  const embed = buildGiveawayListEmbed(listActiveGiveaways(message.guild.id));
+  if (!embed) return reply(message, 'There are no running giveaways in this server.');
   return message.reply({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => {});
 }
 
