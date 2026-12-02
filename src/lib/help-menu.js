@@ -1,1 +1,3 @@
-PLACEHOLDER
+/**
+ * Category-based `/help`...
+ */
