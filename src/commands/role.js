@@ -1,5 +1,11 @@
-import { EmbedBuilder } from 'discord.js';
-import { slash, respond, safeExecute } from './util.js';
+import {
+  ActionRowBuilder, ChannelType, EmbedBuilder, MessageFlags, PermissionsBitField, StringSelectMenuBuilder,
+} from 'discord.js';
+import { embed, slash, respond, safeExecute } from './util.js';
+import { config } from '../lib/config.js';
+import {
+  discoverSelfRoles, panelEmbed, panelRow, toggleSelfRole,
+} from '../lib/self-roles.js';
 import { RARITIES, ROLE_ITEMS, itemName } from '../lib/rpg-catalog.js';
 import { getCollectible, hideCollectible, listCollectibles, transferCollectible } from '../lib/rpg-db.js';
 import { grantCardRole } from '../lib/rpg-roles.js';
@@ -9,7 +15,22 @@ const roleChoices = ROLE_ITEMS.map((entry) => ({
   value: entry.key,
 }));
 
-const builder = slash('role', 'Manage or gift the collectible roles you own')
+const PANEL_ID = 'selfroles:toggle';
+const PANEL_WINDOW_MS = 10 * 60_000;
+const PANEL_LIMIT = 25;
+
+const builder = slash('role', 'Manage your collectible role cards and this server’s self roles')
+  .addSubcommand((sub) =>
+    sub
+      .setName('panel')
+      .setDescription('List every self role in the role channels and toggle them')
+      .addChannelOption((option) =>
+        option
+          .setName('channel')
+          .setDescription('Read only this role channel (default: every role channel)')
+          .addChannelTypes(ChannelType.GuildText),
+      ),
+  )
   .addSubcommand((sub) =>
     sub
       .setName('manage')
@@ -51,9 +72,112 @@ function ownedEmbed(guildId, userId) {
     .setFooter({ text: 'Equip a card with /role manage role:<name> · hide it again at any time' });
 }
 
+function panelComponents(entries, member) {
+  if (!entries.length) return [];
+  return [
+    new ActionRowBuilder().addComponents(
+      new StringSelectMenuBuilder()
+        .setCustomId(PANEL_ID)
+        .setPlaceholder('Choose a ping to turn on or off')
+        .setMinValues(1)
+        .setMaxValues(1)
+        .addOptions(panelRow(entries, member)),
+    ),
+  ];
+}
+
+function panelPayload(guild, state, member, notice = '') {
+  const view = panelEmbed({
+    guild,
+    entries: state.entries,
+    channels: state.channels,
+    missing: state.missing,
+    member,
+    truncated: state.truncated,
+  });
+  if (notice) view.description = `${notice}\n\n${view.description}`;
+  return { embeds: [embed(view)], components: panelComponents(state.entries, member) };
+}
+
+async function runPanel(interaction) {
+  const guild = interaction.guild;
+  const me = guild.members.me;
+  if (!me?.permissions.has(PermissionsBitField.Flags.ManageRoles)) {
+    await respond(interaction, {
+      embeds: [embed({
+        title: '❌ Missing permission',
+        description: 'I need **Manage Roles** to read the self roles and hand them out. Grant it in Server Settings → Roles, then run this again.',
+        color: config.colors.danger,
+      })],
+      ephemeral: true,
+    });
+    return;
+  }
+
+  const chosen = interaction.options.getChannel('channel');
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const scan = await discoverSelfRoles({
+    guild,
+    channelIds: chosen ? [chosen.id] : null,
+    botHighestPosition: me.roles?.highest?.position ?? 0,
+  });
+  const state = {
+    entries: scan.entries,
+    channels: scan.channels,
+    missing: scan.missing,
+    truncated: scan.entries.length > PANEL_LIMIT,
+  };
+  let member = await guild.members.fetch(interaction.user.id).catch(() => interaction.member);
+  await interaction.editReply(panelPayload(guild, state, member));
+  if (!state.entries.length) return;
+
+  // The panel stays usable in this reply for ten minutes: each pick toggles the
+  // role and redraws the same card, so no global component route is needed.
+  let reply = await interaction.fetchReply().catch(() => null);
+  const deadline = Date.now() + PANEL_WINDOW_MS;
+  while (reply && Date.now() < deadline) {
+    let picked;
+    try {
+      picked = await reply.awaitMessageComponent({
+        filter: (component) => component.user.id === interaction.user.id && component.customId === PANEL_ID,
+        time: Math.max(1_000, deadline - Date.now()),
+      });
+    } catch {
+      break;
+    }
+
+    const roleId = picked.values?.[0];
+    const role = guild.roles.cache.get(roleId) || await guild.roles.fetch(roleId).catch(() => null);
+    let notice = '⚠️ That role no longer exists — run `/role panel` again.';
+    if (role) {
+      try {
+        const result = await toggleSelfRole(member, role);
+        notice = result === 'added'
+          ? `✅ You will now be pinged for **${role.name}**.`
+          : `🔕 **${role.name}** is off again.`;
+        member = await guild.members.fetch(interaction.user.id).catch(() => member);
+      } catch (error) {
+        notice = `❌ ${error.message || 'I could not change that role — check my role position.'}`;
+      }
+    }
+
+    try {
+      await picked.update(panelPayload(guild, state, member, notice));
+      reply = picked.message || reply;
+    } catch {
+      break;
+    }
+  }
+  await interaction.editReply({ components: [] }).catch(() => {});
+}
+
 export async function execute(interaction) {
   await safeExecute(interaction, async () => {
     const sub = interaction.options.getSubcommand();
+    if (sub === 'panel') {
+      await runPanel(interaction);
+      return;
+    }
     if (sub === 'give') {
       const itemKey = interaction.options.getString('role');
       const target = interaction.options.getUser('member');
