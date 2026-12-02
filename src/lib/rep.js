@@ -249,7 +249,8 @@ async function runRepMenu({ message, guildId }) {
 
   let submitted;
   try {
-    submitted = await picked.channel.awaitModalSubmit({
+    // `awaitModalSubmit` belongs to the interaction, not the channel.
+    submitted = await picked.awaitModalSubmit({
       filter: (component) => component.user.id === message.author.id && component.customId === MODAL_AMOUNT,
       time: 90_000,
     });
