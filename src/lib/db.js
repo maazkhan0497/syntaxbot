@@ -274,6 +274,32 @@ CREATE TABLE IF NOT EXISTS rpg_prestige (
 ) WITHOUT ROWID;
 `);
   if (version < 23) db.pragma('user_version = 23');
+  // v24: support tickets (channel-based) + ticket settings columns.
+  db.exec(`
+CREATE TABLE IF NOT EXISTS support_tickets (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id    TEXT NOT NULL,
+  channel_id  TEXT NOT NULL,
+  opener_id   TEXT NOT NULL,
+  status      TEXT NOT NULL DEFAULT 'open',
+  created_at  INTEGER NOT NULL DEFAULT 0,
+  closed_at   INTEGER,
+  closed_by   TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_support_tickets_guild ON support_tickets (guild_id, status);
+CREATE INDEX IF NOT EXISTS idx_support_tickets_channel ON support_tickets (channel_id);
+`);
+  const addCol = (table, column, sql) => {
+    const exists = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").all(table);
+    if (!exists.length) return;
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((r) => r.name);
+    if (!cols.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${sql}`);
+  };
+  addCol('staff_settings', 'ticket_category_id', 'ticket_category_id TEXT');
+  addCol('staff_settings', 'ticket_support_role_id', 'ticket_support_role_id TEXT');
+  addCol('staff_settings', 'ticket_max_per_user', 'ticket_max_per_user INTEGER NOT NULL DEFAULT 1');
+  addCol('staff_settings', 'ticket_naming', "ticket_naming TEXT NOT NULL DEFAULT 'ticket-{user}'");
+  if (version < 24) db.pragma('user_version = 24');
   log.info(`database ready at ${filename}`);
   return db;
 }

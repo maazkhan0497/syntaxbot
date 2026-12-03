@@ -26,6 +26,8 @@ export const SECRET_COMMANDS = [
   ['jail @member [reason]', 'Strip a member’s roles and lock them to #jail until they are unjailed.'],
   ['unjail @member', 'Give a jailed member their saved roles back and remove the Jail role.'],
   ['syncperms', 'Make every category and channel visible to @everyone, except Logs, Staff Central, Applications and #jail.'],
+  ['lock', 'Lock a channel so members cannot send messages (Manage Channels).'],
+  ['unlock', 'Unlock a channel so members can send messages again (Manage Channels).'],
   ['rep', 'Open the reputation card with Rep + and Rep - buttons and a member picker.'],
   ['rep [@member]', 'Show a member’s reputation score and your remaining points.'],
   ['rep+ @member [amount]', 'Give a member positive reputation from your daily points.'],
@@ -33,6 +35,12 @@ export const SECRET_COMMANDS = [
   ['aura [@member]', 'Show a member’s aura (level and XP).'],
   ['aura add @member <amount>', 'Add XP/aura to a member (Manage Server).'],
   ['aura remove @member <amount>', 'Remove XP/aura from a member (Manage Server).'],
+  ['tickets', 'Open the ticket studio: log handled tickets and check monthly counts.'],
+  ['ticket add @member [count]', 'Log handled tickets for a staff member (Manage Server).'],
+  ['ticket remove @member [count]', 'Correct a staff member’s ticket total (Manage Server).'],
+  ['ticket view [@member]', 'Show monthly tickets handled and the ticket quota.'],
+  ['support', 'Open the support panel to create a private ticket channel.'],
+  ['close', 'Close the support ticket in this channel.'],
 ];
 
 /**

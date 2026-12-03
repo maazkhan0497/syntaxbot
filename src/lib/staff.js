@@ -57,6 +57,7 @@ export function updateStaffSettings(guildId, patch) {
   const allowed = new Set([
     'announcement_channel_id', 'log_channel_id', 'announce_default', 'ping_default', 'message_template',
     'strikes_enabled', 'owner_role_id', 'coowner_role_id',
+    'ticket_category_id', 'ticket_support_role_id', 'ticket_max_per_user', 'ticket_naming',
   ]);
   const entries = Object.entries(patch).filter(([key]) => allowed.has(key));
   if (!entries.length) return getStaffSettings(guildId);
@@ -97,12 +98,18 @@ export function setStaffRank(guildId, {
 export function logStaffTickets({ guildId, userId, amount, updatedBy = null, now = Date.now() }) {
   const day = new Date(now).toISOString().slice(0, 10);
   const db = getDb();
-  db.prepare(`INSERT INTO staff_tickets (guild_id, user_id, day, count, updated_by, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?)
-    ON CONFLICT(guild_id, user_id, day) DO UPDATE SET
-      count=MAX(0, count + excluded.count), updated_by=excluded.updated_by, updated_at=excluded.updated_at`)
-    .run(guildId, userId, day, Math.trunc(amount), updatedBy, Math.floor(now / 1000));
-  return db.prepare('SELECT count FROM staff_tickets WHERE guild_id=? AND user_id=? AND day=?').get(guildId, userId, day)?.count || 0;
+  const delta = Math.trunc(amount);
+  const existing = db.prepare('SELECT count FROM staff_tickets WHERE guild_id=? AND user_id=? AND day=?').get(guildId, userId, day);
+  const next = Math.max(0, (existing?.count || 0) + delta);
+  if (existing) {
+    db.prepare(`UPDATE staff_tickets SET count=?, updated_by=?, updated_at=? WHERE guild_id=? AND user_id=? AND day=?`)
+      .run(next, updatedBy, Math.floor(now / 1000), guildId, userId, day);
+  } else {
+    db.prepare(`INSERT INTO staff_tickets (guild_id, user_id, day, count, updated_by, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?)`)
+      .run(guildId, userId, day, next, updatedBy, Math.floor(now / 1000));
+  }
+  return next;
 }
 
 /** Tickets handled per member in a day range: Map<userId, count>. */

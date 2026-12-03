@@ -66,11 +66,14 @@ import { clearAfkOnMessage, replyToAfkMentions } from './lib/afk.js';
 import { handleSnipeMessage, recordDeletedMessage, recordDeletedMessages } from './lib/snipe.js';
 import { handlePermissionMessage, syncChannelVisibilityOnce } from './lib/channel-visibility.js';
 import { handleJailMessage } from './lib/jail.js';
+import { handleLockMessage } from './lib/channel-lock.js';
 import { isBotPaused } from './lib/stop.js';
 import {
   handleGiveawayMessage, handleGiveawayReaction, handleGiveawayReactionRemove, startGiveawayScheduler,
 } from './lib/giveaway.js';
 import { handleGiveawayPanelComponent, handleGiveawayPanelMessage } from './lib/giveaway-panel.js';
+import { handleTicketPanelMessage, handleTicketPanelComponent } from './lib/ticket-panel.js';
+import { handleSupportMessage, handleSupportComponent, closeTicketCommand, closeTicket, getTicketByChannel } from './lib/support-tickets.js';
 import { handleRpgMessageCommand } from './lib/rpg-message-router.js';
 import { handleChannelDesignMessage, handleChannelDesignComponent } from './lib/channel-designs.js';
 
@@ -301,8 +304,24 @@ async function main() {
       if (await handlePermissionMessage(message)) return;
       if (await handleSnipeMessage(message)) return;
       if (await handleJailMessage(message)) return;
+      if (await handleLockMessage(message)) return;
       if (await handleGiveawayMessage(message)) return;
       if (await handleGiveawayPanelMessage(message)) return;
+      if (await handleTicketPanelMessage(message)) return;
+      if (await handleSupportMessage(message)) return;
+      // bare `close` inside a ticket channel closes it.
+      if (closeTicketCommand(message)) {
+        const row = getTicketByChannel(message.channel.id);
+        if (row && row.status === 'open') {
+          const member = message.member;
+          const isOpener = row.opener_id === message.author.id;
+          const canManage = member?.permissions?.has?.(PermissionFlagsBits.ManageChannels) || member?.permissions?.has?.(PermissionFlagsBits.ManageGuild) || member?.permissions?.has?.(PermissionFlagsBits.Administrator);
+          if (isOpener || canManage) {
+            await closeTicket({ channel: message.channel, closer: message.author, client: message.client });
+            return;
+          }
+        }
+      }
       if (await handleRpgMessageCommand(message)) return;
       if (await handleChannelDesignMessage(message)) return;
       if (message.content.trim().toLowerCase() === 'testlevel') {
@@ -556,6 +575,8 @@ async function main() {
     if (await handleSetupChannelsComponent(interaction)) return;
     if (await handleSetupPermissionsComponent(interaction)) return;
     if (await handleGiveawayPanelComponent(interaction)) return;
+    if (await handleTicketPanelComponent(interaction)) return;
+    if (await handleSupportComponent(interaction)) return;
     if (!interaction.isChatInputCommand()) return;
     // `/help` is public: it works in DMs and in any server, even when the bot is
     // running in private mode, so people can always look up how to use it.

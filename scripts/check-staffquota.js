@@ -133,7 +133,7 @@ assert.equal(modRank.weekly_invite_quota, 2);
 
 const period = quotaPeriod(guild.id, 'weekly').range;
 const db = getDb();
-const day = period.startDay;
+const day = new Date().toISOString().slice(0, 10);
 const insertMessages = db.prepare('INSERT INTO message_counts (guild_id,user_id,day,count) VALUES (?,?,?,?)');
 insertMessages.run(guild.id, good.id, day, 10);
 insertMessages.run(guild.id, behind.id, day, 1);
