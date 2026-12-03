@@ -26,6 +26,8 @@ export const SECRET_COMMANDS = [
   ['jail @member [reason]', 'Strip a member’s roles and lock them to #jail until they are unjailed.'],
   ['unjail @member', 'Give a jailed member their saved roles back and remove the Jail role.'],
   ['syncperms', 'Make every category and channel visible to @everyone, except Logs, Staff Central, Applications and #jail.'],
+  ['lock', 'Lock a channel so members cannot send messages (Manage Channels).'],
+  ['unlock', 'Unlock a channel so members can send messages again (Manage Channels).'],
   ['rep', 'Open the reputation card with Rep + and Rep - buttons and a member picker.'],
   ['rep [@member]', 'Show a member’s reputation score and your remaining points.'],
   ['rep+ @member [amount]', 'Give a member positive reputation from your daily points.'],
