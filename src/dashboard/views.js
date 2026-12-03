@@ -490,131 +490,89 @@ export function landingPage({ user, loginUrl, stats, flash, loginStatus, invite 
   const members = Number(network?.members ?? 0);
   const joinHref = invite || (user ? '/dashboard' : loginUrl);
   const ctaLabel = invite ? 'Add to Discord' : user ? 'Open the dashboard' : 'Sign in with Discord';
-  const railHtml = rail.length
-    ? [...rail, ...rail].map((server, index) => landingServer({ server, hidden: index >= rail.length })).join('')
-    : '';
-  const stack = rail
-    .slice(0, 5)
-    .map((server) => (server.icon
-      ? `<img src="${e(server.icon)}" alt="" loading="lazy">`
-      : `<span class="ph" aria-hidden="true">${e((server.name || '?').slice(0, 1).toUpperCase())}</span>`))
-    .join('');
 
-  const moduleCards = [
-    landingCard({ icon: '🛡️', title: 'Moderation & jail', tint: '#ef6b6f', body: 'Warns, timeouts, bans and a <span class="k">jail role</span> that keeps trouble out of every channel. Every action is <b>logged with a reason</b> and the staff member behind it.' }),
-    landingCard({ icon: '📈', title: 'Levels & XP', tint: '#f0b232', body: '<span class="k">XP for talking</span>, voice and boosts, with <b>role rewards</b>, rank cards and per-server multipliers.' }),
-    landingCard({ icon: '💠', title: 'Economy & shop', tint: '#7ee2a8', body: '<b>Titan Shards</b> from chatting, then <span class="k">gear, properties and role items</span> in one shop with dashboard pricing.' }),
-    landingCard({ icon: '🎉', title: 'Giveaways', tint: '#c4b5fd', body: '<span class="k">Timed giveaways</span> with role requirements, bonus entries, pauses, rerolls and winner DMs.' }),
-    landingCard({ icon: '👋', title: 'Welcome & verification', tint: '#67e8f9', body: '<b>Welcome messages</b>, autoroles and a one-click <span class="k">verification gate</span> for new members.' }),
-    landingCard({ icon: '🧹', title: 'Filters & logging', tint: '#fbbf24', body: '<span class="k">Filters that never sleep</span> — links, invites, spam and mentions — plus an audit feed of every change.' }),
-  ].join('');
+  const body = `<main class="greed-lp">
+  ${flashBlock(flash)}
+  ${loginNotice(loginStatus)}
 
-  const communityCards = [
-    landingCard({ icon: '🗡️', title: 'RPG adventures', tint: '#c084fc', body: '<b>Fights, gear and dungeons</b> run straight from Discord, with a <span class="k">dashboard control center</span> for every feature.' }),
-    landingCard({ icon: '🖼️', title: 'Rank cards', tint: '#f472b6', body: '<span class="k">Custom rank cards</span> rendered on the server — no external image API and no rate limits.' }),
-    landingCard({ icon: '🌀', title: 'Uwulock', tint: '#fda4af', body: '<b>For when someone has it coming.</b> Every message they send comes out <span class="k">uwuified</span>.' }),
-    landingCard({ icon: '📋', title: 'Staff & vouches', tint: '#93c5fd', body: '<b>Promotion tracking, quotas and vouch leaderboards</b>, so the work staff do stays <span class="k">visible</span>.' }),
-    landingCard({ icon: '💎', title: 'Boosters', tint: '#f9a8d4', body: '<b>Booster perks</b> with personal roles and a thank-you message when the boost lands.' }),
-    landingCard({ icon: '🏗️', title: 'Channel designs', tint: '#86efac', body: '<span class="k">Saved channel layouts</span> applied in one command when you build out a server.' }),
-  ].join('');
+  <nav class="greed-nav">
+    <a class="greed-pill" href="/commands"><span class="greed-ribbon" aria-hidden="true">★</span> New bot</a>
+    <a class="greed-addlure" href="${e(joinHref)}">Add lure <span aria-hidden="true">-&gt;</span></a>
+  </nav>
 
-  const minis = [
-    ['Markov text engine', 'Per-channel patterns in SQLite, so every channel keeps its own voice.'],
-    ['Memes & image generation', 'Impact memes, posters, quote cards and comics rendered on the server.'],
-    ['Automatic posting', 'After N messages, on a timer, on joins, on boosts or once a day.'],
-    ['AI chat', 'Ask questions and get answers without leaving the channel.'],
-    ['Snipe', 'Recover recently deleted and edited messages for staff.'],
-    ['AFK status', 'Tell people you are away and clear it the moment you type.'],
-    ['Server info & backup', 'Live structure, permissions and a restorable snapshot.'],
-    ['Prefixes', 'Slash commands plus a prefix your members already type.'],
-    ['Text effects', 'UwU, lisp and shaky text with permission checks that explain failures.'],
-    ['Media tools', 'Media-only channels and cleanup for the memes channel.'],
-    ['Web search', 'Look things up from chat and get an answer in an embed.'],
-    ['Privacy controls', 'Members export or delete their data; admins exclude channels.'],
-  ]
-    .map(([title, body]) => `<div><b>${title}</b><span>${body}</span></div>`)
-    .join('');
-
-  const body = `<main class="lp">
-  <section class="lp-hero">
-    ${flashBlock(flash)}
-    ${loginNotice(loginStatus)}
-    <span class="lp-eyebrow"><i aria-hidden="true"></i> Self-hosted · runs on your own hardware</span>
-    <h1 class="lp-title">SyntaxBot is Discord's <span class="lp-mark">all-in-one</span> server bot</h1>
-    <p class="lp-sub">SyntaxBot handles moderation, levels, economy, giveaways, welcome and logging, so you can spend time with your community instead of managing it. Free to add and set up in a minute.</p>
-    <div class="lp-actions">
-      <a class="btn" href="${e(joinHref)}">${ctaLabel}</a>
-      <a class="btn secondary" href="/commands">Browse commands</a>
-    </div>
-    <p class="lp-network">Running in <b>${servers.toLocaleString('en-US')}</b> servers${
-      members
-        ? ` with <b>${members.toLocaleString('en-US')}</b> members between them`
-        : ` with <b>${Number(stats.messages || 0).toLocaleString('en-US')}</b> messages learned`
-    }</p>
-    ${railHtml ? `<div class="lp-railclip"><div class="lp-track">${railHtml}</div></div>` : ''}
-  </section>
-
-  <section class="lp-section" id="modules">
-    <div class="lp-head">
-      <div class="orb" aria-hidden="true">🧩</div>
-      <h2>Everything your server<br><span class="dim">runs on, in one bot</span></h2>
-      <p>The modules servers lean on every day, set up from Discord or the dashboard.</p>
-    </div>
-    <div class="lp-cards">${moduleCards}</div>
-  </section>
-
-  <section class="lp-section" id="community">
-    <div class="lp-head">
-      <div class="orb" aria-hidden="true">💬</div>
-      <h2>Keep the chat<br><span class="dim">coming back</span></h2>
-      <p>The things that make people stick around, built in and ready when you are.</p>
-    </div>
-    <div class="lp-cards">${communityCards}</div>
-  </section>
-
-  <section class="lp-section" id="more">
-    <div class="lp-head">
-      <div class="orb" aria-hidden="true">✦</div>
-      <h2>Countless more<br><span class="dim">features</span></h2>
-      <p>Never worry about needing another bot. SyntaxBot covers the tools your server actually uses, in one place.</p>
-    </div>
-    <div class="lp-mini">${minis}</div>
-  </section>
-
-  ${rail.length ? `<section class="lp-section" id="servers">
-    <div class="lp-head">
-      <div class="orb" aria-hidden="true">🏠</div>
-      <h2>Trusted by the servers<br><span class="dim">that run it</span></h2>
-      <p>The communities running SyntaxBot right now.</p>
-    </div>
-    <div class="lp-servers">${rail.map((server) => landingServer({ server })).join('')}</div>
-  </section>` : ''}
-
-  <section class="lp-section">
-    <div class="lp-cta-card">
-      <div>
-        ${stack ? `<div class="lp-stack">${stack}<small>Trusted by ${servers.toLocaleString('en-US')} servers</small></div>` : ''}
-        <h2>Bring SyntaxBot to your server.</h2>
-        <p>Moderation, levels, economy and much more, set up in a minute. Free to add.</p>
+  <section class="greed-card">
+    <header class="greed-card-head">
+      <div class="greed-identity">
+        <span class="greed-avatar" aria-hidden="true">S</span>
+        <span class="greed-name">SyntaxBot</span>
       </div>
-      <div class="lp-actions" style="justify-content:flex-start">
-        <a class="btn" href="${e(joinHref)}">${ctaLabel}</a>
-        <a class="btn secondary" href="/commands">Browse commands</a>
-      </div>
+      <button class="greed-burger" type="button" aria-label="Menu"><span></span><span></span><span></span></button>
+    </header>
+
+    <div class="greed-hero">
+      <h1 class="greed-title">
+        SyntaxBot <span class="greed-avatar-inline" aria-hidden="true">S</span> is<br>
+        Discord's<br>
+        powerful<br>
+        <span class="greed-badge">all-in-one</span> app
+      </h1>
     </div>
+
+    <p class="greed-sub">
+      SyntaxBot handles moderation, levels, economy, giveaways, welcome and logging,
+      so you can spend time with your community instead of managing it. Free to add and set up in a minute.
+    </p>
+
+    <div class="greed-cta-wrap">
+      <a class="greed-cta" href="${e(joinHref)}">
+        <span class="greed-discord-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M20.317 4.369a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.292a.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.099.246.197.373.291a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03z"/></svg>
+        </span>
+        ${ctaLabel}
+      </a>
+    </div>
+
+    <p class="greed-meta">Running in <b>${servers.toLocaleString('en-US')}</b> servers${members ? ` with <b>${members.toLocaleString('en-US')}</b> members` : ''}</p>
   </section>
+
+  <div class="greed-stripes" aria-hidden="true"></div>
 </main>`;
 
-  const banner = `<aside class="lp-band"><span class="tag">New</span> RPG, economy and channel designs are live. <a href="/commands">See every command →</a></aside>`;
-  const footer = landingFooter({ user, loginUrl, invite, servers, members, rail });
-  return layout({ title: "Discord's all-in-one server bot", user, loginUrl, body, banner, footer, invite });
+  // Extra CSS for the greed-style landing, injected via a style tag in the body.
+  const greedCss = `<style>
+    .greed-lp{min-height:100vh;background:#0c0c0e;color:#ececee;font:15px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;position:relative;overflow:hidden;padding:20px 16px 60px}
+    .greed-lp .greed-stripes{position:fixed;inset:0;pointer-events:none;z-index:0;opacity:.35;background:
+      repeating-linear-gradient(135deg,transparent 0 40px,rgba(239,68,68,.18) 40px 42px,transparent 42px 80px),
+      repeating-linear-gradient(45deg,transparent 0 60px,rgba(34,197,94,.12) 60px 62px,transparent 62px 120px)}
+    .greed-nav{position:relative;z-index:2;display:flex;align-items:center;justify-content:space-between;max-width:420px;margin:0 auto 18px}
+    .greed-pill{display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;background:#16161a;color:#fff;font-size:13px;font-weight:600;text-decoration:none;border:1px solid #2a2a30}
+    .greed-ribbon{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:#ef4444;color:#fff;font-size:11px}
+    .greed-addlure{color:#fff;font-size:14px;font-weight:600;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+    .greed-card{position:relative;z-index:2;max-width:420px;margin:0 auto;background:#121216;border:1px solid #23232a;border-radius:24px;padding:18px 18px 24px;box-shadow:0 30px 80px -40px #000}
+    .greed-card-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+    .greed-identity{display:flex;align-items:center;gap:10px}
+    .greed-avatar{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;font-weight:700;font-size:15px}
+    .greed-name{font-weight:700;font-size:16px;color:#fff}
+    .greed-burger{background:#1a1a20;border:1px solid #2a2a30;border-radius:12px;width:38px;height:38px;display:grid;place-items:center;gap:4px;padding:10px;cursor:pointer}
+    .greed-burger span{display:block;width:100%;height:2px;background:#fff;border-radius:2px}
+    .greed-hero{margin:8px 0 14px}
+    .greed-title{font-size:34px;line-height:1.05;font-weight:800;letter-spacing:-.03em;margin:0;color:#fff}
+    .greed-avatar-inline{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;font-weight:700;font-size:13px;vertical-align:middle;margin:0 4px}
+    .greed-badge{display:inline-block;background:#ef4444;color:#fff;font-weight:800;padding:2px 10px;border-radius:10px;font-size:30px;vertical-align:middle}
+    .greed-sub{color:#a1a1aa;font-size:14px;line-height:1.55;margin:0 0 18px}
+    .greed-cta-wrap{display:flex;justify-content:center;margin:18px 0 12px}
+    .greed-cta{display:inline-flex;align-items:center;gap:10px;padding:13px 22px;border-radius:14px;background:#7c3aed;color:#fff;font-weight:700;font-size:15px;text-decoration:none;box-shadow:0 12px 30px -12px #7c3aed}
+    .greed-cta:hover{text-decoration:none;background:#6d28d9}
+    .greed-discord-icon{display:inline-grid;place-items:center}
+    .greed-meta{color:#71717a;font-size:12.5px;text-align:center;margin:4px 0 0}
+    .greed-meta b{color:#ececee}
+  </style>`;
+
+  const banner = ``;
+  const footer = ``;
+  return layout({ title: "Discord's powerful all-in-one app", user, loginUrl, body: greedCss + body, banner, footer, invite });
 }
 
-/**
- * Shown when Discord will not accept the OAuth2 callback (usually a redirect URL
- * that was never registered). Explains the exact fix instead of letting people
- * land on Discord's generic "Invalid OAuth2 redirect_uri" page.
- */
 export function loginNotice(status) {
   if (!status || status.ok) return '';
   if (!status.checked) return '';
