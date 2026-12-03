@@ -15,6 +15,7 @@ import {
 import { limitsFor } from '../lib/premium.js';
 import { c, languageLabel } from '../lib/i18n.js';
 import { timeLeft } from './util.js';
+import { isBotPaused, setBotPaused } from '../lib/stop.js';
 
 const messages = {
   en: {
@@ -57,6 +58,13 @@ const set = new SlashCommandSubcommandBuilder()
 
 const reset = new SlashCommandSubcommandBuilder().setName('reset').setDescription('Reset all server settings to defaults');
 
+const ai = new SlashCommandSubcommandBuilder()
+  .setName('ai')
+  .setDescription('Pause or resume the bot\'s AI/chat replies in this server')
+  .addBooleanOption((option) =>
+    option.setName('enabled').setDescription('Turn AI replies on (true) or off (false)').setRequired(true),
+  );
+
 const channel = new SlashCommandSubcommandBuilder()
   .setName('channel')
   .setDescription('Configure a single channel')
@@ -80,7 +88,8 @@ export const data = slash('config', 'View and change bot configuration')
   .addSubcommand(view)
   .addSubcommand(set)
   .addSubcommand(reset)
-  .addSubcommand(channel);
+  .addSubcommand(channel)
+  .addSubcommand(ai);
 
 export async function execute(interaction) {
   const lang = langOf(interaction);
@@ -115,6 +124,7 @@ export async function execute(interaction) {
           },
           { name: 'Mentions', value: settings.mentions_enabled ? c(lang, 'on') : c(lang, 'off'), inline: true },
           { name: 'Links', value: settings.links_enabled ? c(lang, 'on') : c(lang, 'off'), inline: true },
+          { name: 'AI replies', value: isBotPaused(interaction.guildId) ? 'Paused' : 'Running', inline: true },
           {
             name: 'Corpus',
             value: `${stats.messages} messages · ${stats.transitions} transitions · ${stats.images} images`,
@@ -134,6 +144,18 @@ export async function execute(interaction) {
         return;
       }
       if (!(await cooldownGate(interaction, 'config', lang))) return;
+
+      if (sub === 'ai') {
+        const enabled = interaction.options.getBoolean('enabled', true);
+        setBotPaused(interaction.guildId, !enabled);
+        await respond(interaction, {
+          content: enabled
+            ? '✅ AI responses resumed in this server.'
+            : '🛑 AI responses paused in this server. Slash commands, XP and learning keep working.',
+          ephemeral: true,
+        });
+        return;
+      }
 
       if (sub === 'reset') {
         updateGuildSettings(interaction.guildId, {
