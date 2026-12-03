@@ -74,6 +74,7 @@ import {
 import { handleGiveawayPanelComponent, handleGiveawayPanelMessage } from './lib/giveaway-panel.js';
 import { handleTicketPanelMessage, handleTicketPanelComponent } from './lib/ticket-panel.js';
 import { handleSupportMessage, handleSupportComponent, closeTicketCommand, closeTicket, getTicketByChannel } from './lib/support-tickets.js';
+import { handleApplicationMessage, handleApplicationComponent } from './lib/applications.js';
 import { handleRpgMessageCommand } from './lib/rpg-message-router.js';
 import { handleChannelDesignMessage, handleChannelDesignComponent } from './lib/channel-designs.js';
 
@@ -309,6 +310,7 @@ async function main() {
       if (await handleGiveawayPanelMessage(message)) return;
       if (await handleTicketPanelMessage(message)) return;
       if (await handleSupportMessage(message)) return;
+      if (await handleApplicationMessage(message)) return;
       // bare `close` inside a ticket channel closes it.
       if (closeTicketCommand(message)) {
         const row = getTicketByChannel(message.channel.id);
@@ -577,6 +579,7 @@ async function main() {
     if (await handleGiveawayPanelComponent(interaction)) return;
     if (await handleTicketPanelComponent(interaction)) return;
     if (await handleSupportComponent(interaction)) return;
+    if (await handleApplicationComponent(interaction)) return;
     if (!interaction.isChatInputCommand()) return;
     // `/help` is public: it works in DMs and in any server, even when the bot is
     // running in private mode, so people can always look up how to use it.
