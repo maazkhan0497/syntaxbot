@@ -73,7 +73,7 @@ import {
 } from './lib/giveaway.js';
 import { handleGiveawayPanelComponent, handleGiveawayPanelMessage } from './lib/giveaway-panel.js';
 import { handleTicketPanelMessage, handleTicketPanelComponent } from './lib/ticket-panel.js';
-import { handleSupportMessage, handleSupportComponent, closeTicketCommand, closeTicket, getTicketByChannel } from './lib/support-tickets.js';
+import { handleSupportMessage, handleSupportComponent, handleTicketTextCommand, closeTicketCommand, closeTicket, getTicketByChannel, touchTicket, runAutoclose, handleMemberLeave } from './lib/support-tickets.js';
 import { handleApplicationMessage, handleApplicationComponent } from './lib/applications.js';
 import { handleRpgMessageCommand } from './lib/rpg-message-router.js';
 import { handleChannelDesignMessage, handleChannelDesignComponent } from './lib/channel-designs.js';
@@ -196,6 +196,7 @@ async function main() {
     startStaffStrikeScheduler(ready);
     startRpgScheduler();
     startGiveawayScheduler(ready);
+    setInterval(() => runAutoclose(ready).catch(() => {}), 10 * 60 * 1000);
     log.info(`help desk ready: ${commandPayload.length} commands, ping the bot for it`);
     await registerCommands(ready);
 
@@ -311,19 +312,10 @@ async function main() {
       if (await handleTicketPanelMessage(message)) return;
       if (await handleSupportMessage(message)) return;
       if (await handleApplicationMessage(message)) return;
-      // bare `close` inside a ticket channel closes it.
-      if (closeTicketCommand(message)) {
-        const row = getTicketByChannel(message.channel.id);
-        if (row && row.status === 'open') {
-          const member = message.member;
-          const isOpener = row.opener_id === message.author.id;
-          const canManage = member?.permissions?.has?.(PermissionFlagsBits.ManageChannels) || member?.permissions?.has?.(PermissionFlagsBits.ManageGuild) || member?.permissions?.has?.(PermissionFlagsBits.Administrator);
-          if (isOpener || canManage) {
-            await closeTicket({ channel: message.channel, closer: message.author, client: message.client });
-            return;
-          }
-        }
-      }
+      // Touch ticket activity for autoclose tracking.
+      try { touchTicket(message.channel.id); } catch {}
+      // Bare-text ticket commands (claim, add, rename, close, ...).
+      if (await handleTicketTextCommand(message)) return;
       if (await handleRpgMessageCommand(message)) return;
       if (await handleChannelDesignMessage(message)) return;
       if (message.content.trim().toLowerCase() === 'testlevel') {
@@ -444,7 +436,9 @@ async function main() {
         const rest = address.replace(/\bpaths?\b/gi, ' ').replace(/\s+/g, ' ').trim();
         if (rest.length < 2) {
           if (!claimPathsCooldown(message.guild.id, message.author.id, Date.now(), owner)) return;
-          await message.reply({ content: pathsGreeting(), allowedMentions: { parse: [] } }).catch(() => {});
+          await message.reply({ content: pathsGreeting(), allowedMentions: { parse: [] } }).catch((error) => {
+            log.error(`could not greet ${message.author.tag}'s ping`, error);
+          });
           return;
         }
         await answerChat(message, address, owner);
@@ -705,6 +699,7 @@ async function main() {
     if (member.user?.bot || !isGuildAllowed(member.guild.id)) return;
     await cleanupBoosterRole(member, 'Remove the member’s personal booster role after they leave')
       .catch((error) => log.error('could not clean up the departing member’s booster role', error));
+    await handleMemberLeave(member).catch((error) => log.error('ticket leave handling failed', error));
     await triggerEvent(member.guild, 'member_leave').catch((error) => log.error('member_leave event failed', error));
   });
 
