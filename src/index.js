@@ -66,6 +66,7 @@ import { clearAfkOnMessage, replyToAfkMentions } from './lib/afk.js';
 import { handleSnipeMessage, recordDeletedMessage, recordDeletedMessages } from './lib/snipe.js';
 import { handlePermissionMessage, syncChannelVisibilityOnce } from './lib/channel-visibility.js';
 import { handleJailMessage } from './lib/jail.js';
+import { isBotPaused } from './lib/stop.js';
 import {
   handleGiveawayMessage, handleGiveawayReaction, handleGiveawayReactionRemove, startGiveawayScheduler,
 } from './lib/giveaway.js';
@@ -74,6 +75,8 @@ import { handleRpgMessageCommand } from './lib/rpg-message-router.js';
 import { handleChannelDesignMessage, handleChannelDesignComponent } from './lib/channel-designs.js';
 
 const log = logger.child('bot');
+// Global kill switch for AI/chat replies. Flip to false to re-enable AI.
+const AI_GLOBALLY_DISABLED = true;
 const startedAt = Date.now();
 const AMBIENT_COOLDOWN_MS = 12_000;
 const ambientCooldowns = new Map();
@@ -209,6 +212,10 @@ async function main() {
 
   /** AI chat first, then the canned replies when no key or the request fails. */
   const answerChat = async (message, text, owner, { spoilerApproved = false } = {}) => {
+    // `stop` pauses AI/chat replies so a flooding bot can be silenced without
+    // turning off slash commands, XP or message learning.
+    if (AI_GLOBALLY_DISABLED) return;
+    if (isBotPaused(message.guild.id)) return;
     // Major story spoilers need a yes/no first; the gate also handles the reply.
     // After "yes" the original question is answered, not the bare "yes" — and
     // that re-entry must not warn a second time.
@@ -441,6 +448,8 @@ async function main() {
       const isQuestionMsg = /\?/.test(message.content) || /^(what|who|when|where|why|how|is|are|does|do|can|could|would|should)\b/i.test(message.content.trim());
       if (
         canProactive &&
+        !AI_GLOBALLY_DISABLED &&
+        !isBotPaused(message.guild.id) &&
         message.content.trim().length >= 4 &&
         !message.content.trim().startsWith(config.prefix || '!') &&
         Math.random() < (isQuestionMsg ? 0.55 : 0.12)

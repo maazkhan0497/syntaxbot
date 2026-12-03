@@ -9,10 +9,15 @@ import {
   TEMPLATE_LABELS, getStaffRoleSpecs, applyStaffRolePlan, permissionNames, planStaffRoles, planSummary,
   setupEmbedFields,
 } from '../lib/staff-roles.js';
+import {
+  getStaffDesign, staffDesignTemplates, designRoleSpecs, planDesignRoles,
+} from '../lib/staff-role-designs.js';
 
 const log = logger.child('staffroles');
 
 const PREFIX = 'setupstaffroles:';
+
+const STAFF_DESIGN_TEMPLATES = staffDesignTemplates();
 
 export const data = slash('setupstaffroles', 'Create, colour and arrange the full staff role hierarchy')
   .addStringOption((o) => o
@@ -22,12 +27,32 @@ export const data = slash('setupstaffroles', 'Create, colour and arrange the ful
     .addChoices(
       { name: '⚔️ AOTR Type 1', value: TEMPLATE_AOTR },
       { name: '🌊 Member Rush 1', value: TEMPLATE_MEMBER_RUSH },
-    ));
+    ))
+  .addStringOption((o) => o
+    .setName('design')
+    .setDescription('One of the ten saved staff-role designs')
+    .setRequired(false)
+    .addChoices(...STAFF_DESIGN_TEMPLATES.map(({ label, template }) => ({ name: label.slice(0, 100), value: template }))));
 
-function templateLabel(template) { return TEMPLATE_LABELS[template] || template; }
+function templateLabel(template) {
+  const design = STAFF_DESIGN_TEMPLATES.find((choice) => choice.template === template);
+  return design ? design.label : TEMPLATE_LABELS[template] || template;
+}
+
+/** Role specs for either a hand-written template or one of the designs. */
+function specsForTemplate(template) {
+  return getStaffDesign(template) ? designRoleSpecs(template) : getStaffRoleSpecs(template);
+}
+
+/** Accepts 'aotr', 'member_rush' or 'roles:<design>'; anything else is AOTR. */
+function resolveTemplate(value) {
+  if (value === TEMPLATE_MEMBER_RUSH) return TEMPLATE_MEMBER_RUSH;
+  if (getStaffDesign(value)) return value;
+  return TEMPLATE_AOTR;
+}
 
 function previewEmbed(plan, template) {
-  const specs = getStaffRoleSpecs(template);
+  const specs = specsForTemplate(template);
   const creating = plan.actions.filter((action) => !action.role).length;
   const fields = plan.ok
     ? [
@@ -48,14 +73,16 @@ function previewEmbed(plan, template) {
 }
 
 function confirmRow(userId, template = TEMPLATE_AOTR) {
+  // Design ids contain ':' (roles:<key>), so encode them into the custom id.
+  const encoded = encodeURIComponent(template);
   return new ActionRowBuilder().addComponents(
     new ButtonBuilder()
-      .setCustomId(`${PREFIX}confirm:${userId}:${template}`)
+      .setCustomId(`${PREFIX}confirm:${userId}:${encoded}`)
       .setLabel('Confirm setup')
       .setEmoji('✅')
       .setStyle(ButtonStyle.Success),
     new ButtonBuilder()
-      .setCustomId(`${PREFIX}cancel:${userId}:${template}`)
+      .setCustomId(`${PREFIX}cancel:${userId}:${encoded}`)
       .setLabel('Cancel')
       .setEmoji('✖️')
       .setStyle(ButtonStyle.Secondary),
@@ -67,15 +94,16 @@ async function buildPlan(guild, member = null, template = TEMPLATE_AOTR) {
   const cache = guild.roles.cache;
   const roles = cache && typeof cache.values === 'function' ? [...cache.values()] : [];
   const me = member || guild.members.me || (await guild.members.fetchMe().catch(() => null));
-  return {
-    me,
-    plan: planStaffRoles({ roles, botHighestPosition: me?.roles?.highest?.position ?? 0, template }),
-  };
+  const botHighestPosition = me?.roles?.highest?.position ?? 0;
+  const plan = getStaffDesign(template)
+    ? planDesignRoles({ roles, botHighestPosition, template })
+    : planStaffRoles({ roles, botHighestPosition, template });
+  return { me, plan };
 }
 
 function successEmbed(results, template = TEMPLATE_AOTR) {
   const { created, updated, failed, list } = setupEmbedFields(results);
-  const specs = getStaffRoleSpecs(template);
+  const specs = specsForTemplate(template);
   return new EmbedBuilder()
     .setColor(failed ? config.colors.warn : config.colors.success)
     .setTitle('✅ Staff Roles Successfully Configured!')
@@ -110,7 +138,8 @@ export async function execute(interaction) {
     if (!interaction.guild) return;
 
     const templateOption = interaction.options?.getString?.('template');
-    const template = templateOption === TEMPLATE_MEMBER_RUSH ? TEMPLATE_MEMBER_RUSH : TEMPLATE_AOTR;
+    const designOption = interaction.options?.getString?.('design');
+    const template = resolveTemplate(designOption || templateOption);
 
     const { me, plan } = await buildPlan(interaction.guild, null, template);
     if (!me.permissions.has(PermissionsBitField.Flags.ManageRoles) && plan.ok) {
@@ -138,7 +167,7 @@ export async function handleSetupStaffRolesComponent(interaction) {
   if (!interaction.isButton() || !interaction.customId.startsWith(PREFIX)) return false;
 
   const [action, userId, templatePart] = interaction.customId.slice(PREFIX.length).split(':');
-  const template = templatePart === TEMPLATE_MEMBER_RUSH ? TEMPLATE_MEMBER_RUSH : TEMPLATE_AOTR;
+  const template = resolveTemplate(decodeURIComponent(templatePart || ''));
   if (userId !== interaction.user.id) {
     await interaction.reply({ content: 'Run `/setupstaffroles` yourself if you want to change the roles.', ephemeral: true }).catch(() => {});
     return true;

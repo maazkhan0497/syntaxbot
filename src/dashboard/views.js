@@ -4,85 +4,87 @@ import { createHash } from 'node:crypto';
 import { escapeHtml as e } from './html.js';
 
 const CSS = `
-:root{--bg:#06070d;--bg2:#0a0c15;--panel:#12141f;--panel2:#171a28;--line:#252a3d;--line2:#333953;
---text:#eef0f8;--muted:#98a0ba;--brand:#6366f1;--brand2:#a78bfa;--accent:#22d3ee;
---ok:#34d399;--warn:#fbbf24;--danger:#f87171;--radius:18px;
---shadow:0 24px 60px -32px rgba(0,0,0,.95);
---mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+:root{--bg:#050506;--bg2:#0a0a0c;--surface:#0a0a0c;--surface-hi:#111114;--surface-top:#16161a;--surface-raise:#1d1d22;
+--panel:#0b0b0c;--panel2:#111114;--line:#ffffff12;--line2:#ffffff24;--hover:#ffffff0f;
+--text:#ececee;--muted:#ececee9e;--subtle:#ececee6b;--brand:#5865f2;--brand2:#ececee;--accent:#d6d6db;
+--ok:#7ee2a8;--warn:#f0b232;--danger:#ef6b6f;--radius:20px;--card-radius:20px;
+--shadow:0 24px 60px -20px #000000d9;
+--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+--spring:cubic-bezier(.34,1.56,.64,1);--spring-soft:cubic-bezier(.22,1.4,.38,1);--ease-out:cubic-bezier(.2,.9,.25,1)}
 *{box-sizing:border-box}
-html{scroll-behavior:smooth}
-body{margin:0;min-height:100vh;background:
-radial-gradient(1100px 640px at 8% -12%,rgba(99,102,241,.26) 0%,transparent 62%),
-radial-gradient(980px 620px at 96% -8%,rgba(168,85,247,.22) 0%,transparent 58%),
-radial-gradient(900px 700px at 50% 118%,rgba(34,211,238,.10) 0%,transparent 60%),
-var(--bg);
-color:var(--text);font:15px/1.62 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+html{scroll-behavior:smooth;scrollbar-color:#4a4a52 #0a0a0c}
+body{margin:0;min-height:100vh;background:var(--bg);
+color:var(--text);font:15px/1.6 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
 -webkit-font-smoothing:antialiased;overflow-x:hidden}
-body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;opacity:.5;
-background-image:linear-gradient(rgba(148,163,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(148,163,255,.05) 1px,transparent 1px);
-background-size:56px 56px;
-mask-image:radial-gradient(circle at 50% 0%,#000 0%,transparent 72%);
--webkit-mask-image:radial-gradient(circle at 50% 0%,#000 0%,transparent 72%)}
-.glow{position:fixed;top:-24%;left:-10%;width:120%;height:92vh;z-index:0;pointer-events:none;opacity:.5;
-background:radial-gradient(520px 360px at 24% 22%,rgba(99,102,241,.45),transparent 62%),
-radial-gradient(480px 340px at 76% 8%,rgba(168,85,247,.4),transparent 62%);
-filter:blur(26px);animation:drift 20s ease-in-out infinite alternate}
-@keyframes drift{from{transform:translate3d(-2%,0,0) scale(1)}to{transform:translate3d(2%,4%,0) scale(1.07)}}
+.glow{position:fixed;top:-46vh;left:50%;transform:translateX(-50%);width:min(1600px,120vw);height:90vh;z-index:0;pointer-events:none;
+background:radial-gradient(closest-side,rgba(255,255,255,.07),transparent 72%)}
 header.top,main,footer.foot{position:relative;z-index:1}
 a{color:var(--brand2);text-decoration:none}a:hover{text-decoration:underline}
 :focus-visible{outline:2px solid var(--brand2);outline-offset:2px}
-header.top{display:flex;align-items:center;gap:14px;padding:14px 22px;border-bottom:1px solid var(--line);
-background:rgba(8,10,18,.72);position:sticky;top:0;z-index:30;backdrop-filter:blur(16px) saturate(1.2)}
-.brand{font-weight:800;letter-spacing:.2px;font-size:16.5px;display:flex;align-items:center;gap:10px;color:var(--text)}
-.logo{width:32px;height:32px;border-radius:11px;background:linear-gradient(140deg,#6d5efc,#a855f7 55%,#22d3ee);display:grid;place-items:center;
-font-size:17px;color:#fff;box-shadow:0 10px 24px -10px rgba(109,94,252,.95)}
-.top nav{display:flex;gap:6px;margin-left:auto;align-items:center;font-size:14px}
-.top nav>a:not(.btn){padding:8px 12px;border-radius:10px;color:var(--muted);transition:background .16s,color .16s}
-.top nav>a:not(.btn):hover{background:rgba(255,255,255,.05);color:var(--text);text-decoration:none}
-.user{display:flex;align-items:center;gap:8px;color:var(--text);padding:5px 10px 5px 5px;border:1px solid var(--line);border-radius:999px;background:#0e1119}
-.user img{width:26px;height:26px;border-radius:50%;border:1px solid var(--line)}
-main{max-width:1160px;margin:0 auto;padding:36px 20px 88px}
-h1{font-size:30px;letter-spacing:-.7px;margin:0 0 6px;line-height:1.15;font-weight:800}
-h2{font-size:17.5px;margin:0 0 14px;letter-spacing:-.25px;font-weight:750}
+header.top{position:sticky;top:12px;z-index:40;display:flex;align-items:center;gap:16px;width:min(1200px,calc(100% - 32px));
+margin:12px auto 0;padding:9px 10px 9px 12px;border-radius:18px;background:rgba(10,10,12,.82);
+-webkit-backdrop-filter:blur(20px) saturate(1.4);backdrop-filter:blur(20px) saturate(1.4);
+box-shadow:inset 0 0 0 1px var(--line),0 20px 50px -34px #000}
+.brand{font-weight:650;letter-spacing:-.02em;font-size:16px;display:flex;align-items:center;gap:10px;color:var(--text);white-space:nowrap}
+.brand:hover{text-decoration:none;color:#fff}
+.logo{width:30px;height:30px;border-radius:10px;background:var(--surface-top);display:grid;place-items:center;
+font-size:15px;color:var(--text);box-shadow:inset 0 0 0 1px var(--line2),inset 0 1px 0 #ffffff1f}
+.top nav{display:flex;gap:2px;margin:0 auto;align-items:center;font-size:14px}
+.top nav>a{padding:8px 14px;border-radius:999px;color:var(--muted);font-weight:500;transition:background .18s,color .18s}
+.top nav>a:hover,.top nav>a.on{background:var(--hover);color:var(--text);text-decoration:none}
+.top-actions{display:flex;align-items:center;gap:8px;margin-left:auto}
+.user{display:flex;align-items:center;gap:8px;color:var(--text);padding:4px 12px 4px 4px;border-radius:999px;
+box-shadow:inset 0 0 0 1px var(--line);transition:box-shadow .18s;max-width:min(280px,34vw)}
+.user-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.user:hover{text-decoration:none;box-shadow:inset 0 0 0 1px var(--line2)}
+.user img{width:26px;height:26px;border-radius:50%;object-fit:cover}
+.ghost{padding:8px 12px;border-radius:999px;font-size:13.5px;color:var(--muted);white-space:nowrap}
+.ghost:hover{color:var(--text);text-decoration:none;background:var(--hover)}
+main{max-width:1200px;margin:0 auto;padding:36px 20px 88px}
+h1{font-size:30px;letter-spacing:-.03em;margin:0 0 6px;line-height:1.15;font-weight:700}
+h2{font-size:17.5px;margin:0 0 14px;letter-spacing:-.02em;font-weight:650}
 h3{font-size:12px;margin:0 0 10px;color:var(--muted);text-transform:uppercase;letter-spacing:.14em}
 p.lead{color:var(--muted);margin:0 0 24px;max-width:74ch}
 .grid{display:grid;gap:16px}
 .cols-2{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
 .cols-3{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
-.card{position:relative;background:linear-gradient(180deg,rgba(23,26,40,.94),rgba(14,16,26,.96));border:1px solid var(--line);
-border-radius:var(--radius);padding:22px;box-shadow:var(--shadow)}
+.card{position:relative;background:var(--surface);border:1px solid var(--line);
+border-radius:var(--radius);padding:22px;box-shadow:inset 0 1px 0 #ffffff0a}
 .card:hover{border-color:var(--line2)}
-.stat{font-size:34px;font-weight:800;letter-spacing:-1.2px;background:linear-gradient(135deg,#fff,#b7c0ff 60%,#a78bfa);-webkit-background-clip:text;background-clip:text;color:transparent}
+.stat{font-size:34px;font-weight:700;letter-spacing:-.04em;background:linear-gradient(180deg,#fff,#c9c9d1);-webkit-background-clip:text;background-clip:text;color:transparent}
 .stat-label{color:var(--muted);font-size:13px}
 .badge{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:700;
-background:#222937;color:#c7d0e2;border:1px solid var(--line);letter-spacing:.02em}
+background:#ffffff0f;color:#d7d7dd;border:1px solid var(--line);letter-spacing:.02em}
 .badge.ok{background:rgba(59,165,93,.14);color:#6fe08f;border-color:rgba(59,165,93,.35)}
 .badge.warn{background:rgba(250,166,26,.12);color:#ffc861;border-color:rgba(250,166,26,.32)}
-.badge.off{background:#1b2130;color:#8d97ad;border-color:#2b3344}
+.badge.off{background:#ffffff0a;color:#8d8d96;border-color:var(--line)}
 .badge.premium{background:linear-gradient(135deg,rgba(250,166,26,.2),rgba(168,85,247,.2));color:#ffd479;border-color:rgba(250,166,26,.35)}
 label{display:block;font-size:12.5px;color:var(--muted);margin:0 0 6px;font-weight:600}
-input[type=text],input[type=number],input[type=search],select,textarea{width:100%;padding:11px 13px;border-radius:12px;border:1px solid var(--line);
-background:#0e121a;color:var(--text);font-size:14px;font-family:inherit;transition:border-color .15s,box-shadow .15s}
+input[type=text],input[type=number],input[type=search],input:not([type]),select,select[multiple],textarea{width:100%;padding:11px 13px;border-radius:12px;border:1px solid var(--line);
+background:#0d0d10;color:var(--text);font-size:14px;font-family:inherit;transition:border-color .15s,box-shadow .15s}
+select[multiple]{min-height:112px;padding:8px;scrollbar-color:#4a4a52 #0d0d10}
 textarea{resize:vertical;line-height:1.5}
-input:hover,select:hover,textarea:hover{border-color:#323b4d}
+input:hover,select:hover,textarea:hover{border-color:var(--line2)}
 input:focus,select:focus,textarea:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px rgba(88,101,242,.25)}
-.preview{border:1px dashed var(--line);border-radius:12px;padding:16px;background:#0e121a}
+.preview{border:1px dashed var(--line);border-radius:12px;padding:16px;background:var(--surface-hi)}
 .preview b{font-size:16px}
 .field{margin-bottom:14px}
 .row{display:flex;gap:12px;flex-wrap:wrap}.row>*{flex:1;min-width:150px}
-.check{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#10141c;margin-bottom:8px}
-.check:hover{border-color:#323b4d}
+.check{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface-hi);margin-bottom:8px}
+.check:hover{border-color:var(--line2)}
 .check input{accent-color:var(--brand);width:17px;height:17px}
 .check span{font-size:14px;color:var(--text)}
-button,.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:11px 18px;border-radius:12px;border:0;
-background:linear-gradient(135deg,var(--brand),#6f7bff);color:#fff;font-weight:700;font-size:14px;cursor:pointer;text-decoration:none;
-transition:transform .12s,filter .12s,box-shadow .12s;box-shadow:0 10px 20px -14px rgba(88,101,242,1)}
-button:hover,.btn:hover{filter:brightness(1.08);text-decoration:none;transform:translateY(-1px)}
-button:active,.btn:active{transform:translateY(0)}
-.btn.secondary{background:#212836;color:var(--text);border:1px solid var(--line);box-shadow:none}
-.btn.secondary:hover{background:#28303f;filter:none}
+button,.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:10px 18px;border-radius:999px;border:0;
+background:var(--brand);color:#fff;font-weight:650;font-size:14px;cursor:pointer;text-decoration:none;
+transition:background .18s,box-shadow .18s;
+box-shadow:inset 0 0 0 1px #ffffff14,inset 0 1px 0 #ffffff59,0 10px 24px -14px rgba(88,101,242,.9)}
+button:hover,.btn:hover{background:#6673f4;text-decoration:none;transform:none}
+button:active,.btn:active{transform:none}
+.btn.secondary{background:var(--surface-top);color:var(--text);box-shadow:inset 0 0 0 1px var(--line),inset 0 1px 0 #ffffff1f}
+.btn.secondary:hover{background:var(--surface-raise);filter:none}
 .btn.danger{background:linear-gradient(135deg,#c0392f,#ed4245);box-shadow:none}
-.btn.small{padding:7px 12px;font-size:13px;border-radius:10px}
+.btn.small{padding:7px 12px;font-size:13px;border-radius:999px}
+.table-scroll{overflow-x:auto;border-radius:14px}
 button[disabled]{opacity:.55;cursor:not-allowed;transform:none}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{text-align:left;padding:11px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
@@ -90,20 +92,20 @@ th{color:var(--muted);font-weight:700;font-size:11px;text-transform:uppercase;le
 tbody tr:hover{background:rgba(255,255,255,.018)}
 tr:last-child td{border-bottom:0}
 .muted{color:var(--muted)}small.muted{font-size:12.5px}
-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;background:#0e121a;border:1px solid var(--line);
-padding:2px 6px;border-radius:7px;color:#cdd4ff}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;background:#0d0d10;border:1px solid var(--line);
+padding:2px 6px;border-radius:7px;color:#d6d6de}
 .flash{padding:12px 16px;border-radius:12px;margin-bottom:18px;font-size:14px;border:1px solid;display:flex;gap:10px;align-items:flex-start}
 .flash.ok{background:rgba(59,165,93,.12);border-color:rgba(59,165,93,.4);color:#8bf0a7}
 .flash.error{background:rgba(237,66,69,.12);border-color:rgba(237,66,69,.4);color:#ff9a9c}
 nav.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 22px;padding-bottom:12px;border-bottom:1px solid var(--line)}
 nav.tabs a{padding:8px 13px;border-radius:999px;font-size:13.5px;color:var(--muted);border:1px solid transparent}
-nav.tabs a:hover{background:#151a24;text-decoration:none;color:var(--text)}
-nav.tabs a.active{background:rgba(88,101,242,.16);border-color:rgba(88,101,242,.5);color:#cfd5ff;font-weight:600}
+nav.tabs a:hover{background:var(--hover);text-decoration:none;color:var(--text)}
+nav.tabs a.active{background:#ffffff14;border-color:var(--line2);color:#fff;font-weight:600}
 .guilds{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
 .guild{display:flex;align-items:center;gap:14px;padding:16px;border:1px solid var(--line);border-radius:var(--radius);
 background:linear-gradient(180deg,var(--panel),var(--panel2));transition:transform .15s,border-color .15s;box-shadow:var(--shadow)}
-.guild:hover{border-color:rgba(88,101,242,.55);transform:translateY(-2px);text-decoration:none}
-.avatar{width:44px;height:44px;border-radius:12px;background:#2a3243;display:grid;place-items:center;font-weight:800;overflow:hidden;flex:none}
+.guild:hover{border-color:var(--line2);transform:translateY(-2px);text-decoration:none}
+.avatar{width:44px;height:44px;border-radius:12px;background:var(--surface-raise);display:grid;place-items:center;font-weight:800;overflow:hidden;flex:none}
 .avatar img{width:100%;height:100%;object-fit:cover}
 .hero{padding:64px 24px 40px;text-align:center;position:relative}
 .hero h1{font-size:clamp(30px,4.6vw,50px);letter-spacing:-1.8px;margin-bottom:18px;line-height:1.06;
@@ -123,7 +125,7 @@ background:rgba(18,21,33,.8);font-size:13px;color:var(--muted)}
 .feature b{display:block;margin-bottom:4px}
 .price{font-size:13px;color:var(--muted)}
 .chart{width:100%;height:170px}
-footer.foot{color:#5f6a7f;font-size:12.5px;text-align:center;padding:26px;border-top:1px solid var(--line)}
+footer.foot{position:relative;z-index:1;color:var(--subtle);font-size:12.5px;text-align:center;padding:26px;border-top:1px solid var(--line)}
 .checklist{max-height:440px;overflow:auto;padding-right:6px}
 .checklist .check{align-items:flex-start}
 .checklist .check span{display:block}
@@ -132,41 +134,40 @@ footer.foot{color:#5f6a7f;font-size:12.5px;text-align:center;padding:26px;border
 .toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:0 0 18px}
 .toolbar input[type=search]{max-width:420px}
 .searchfield{position:relative;flex:1;min-width:260px;max-width:460px}
-.searchfield input{padding-left:40px;height:46px;border-radius:13px;background:#0c0f19}
+.searchfield input{padding-left:40px;height:46px;border-radius:13px;background:#0b0b0d}
 .searchfield span{position:absolute;left:14px;top:50%;transform:translateY(-50%);color:#6b7694;font-size:15px;pointer-events:none}
 .catfilters{display:flex;gap:7px;flex-wrap:wrap;margin:0 0 22px}
-.catfilters button{display:inline-flex;align-items:center;gap:7px;background:rgba(17,20,31,.9);border:1px solid var(--line);color:var(--muted);
+.catfilters button{display:inline-flex;align-items:center;gap:7px;background:#0b0b0d;border:1px solid var(--line);color:var(--muted);
 font-weight:600;font-size:12.5px;padding:8px 13px;border-radius:999px;box-shadow:none;transition:color .16s,background .16s,border-color .16s}
 .catfilters button .muted{font-size:11.5px;opacity:.75}
-.catfilters button:hover{filter:none;background:rgba(31,36,54,.95);color:var(--text);transform:none;border-color:var(--line2)}
-.catfilters button.active{background:linear-gradient(135deg,rgba(99,102,241,.3),rgba(168,85,247,.24));border-color:rgba(129,140,248,.65);color:#e4e7ff;
-box-shadow:0 0 0 1px rgba(129,140,248,.12) inset,0 10px 26px -18px rgba(99,102,241,.9)}
+.catfilters button:hover{filter:none;background:#15151a;color:var(--text);transform:none;border-color:var(--line2)}
+.catfilters button.active{background:#ffffff14;border-color:var(--line2);color:#fff;box-shadow:none}
 .command-grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(302px,1fr))}
 .command{position:relative;display:flex;flex-direction:column;gap:12px;padding:20px;border-radius:16px;
-border:1px solid var(--line);background:linear-gradient(158deg,rgba(24,27,42,.96),rgba(12,14,22,.97));overflow:hidden;
+border:1px solid var(--line);background:linear-gradient(158deg,#0b0b0d,#08080a);overflow:hidden;
 transition:transform .22s cubic-bezier(.2,.7,.3,1),border-color .22s,box-shadow .22s;animation:rise .5s both;animation-delay:calc(var(--i,0)*16ms)}
 .command::before{content:"";position:absolute;inset:0 0 auto;height:2px;opacity:.55;
 background:linear-gradient(90deg,transparent,var(--cat,#6366f1),transparent)}
 .command::after{content:"";position:absolute;inset:-46% -18% auto;height:230px;pointer-events:none;opacity:0;transition:opacity .25s;
 background:radial-gradient(closest-side,color-mix(in srgb,var(--cat,#6366f1) 26%,transparent),transparent)}
-.command:hover{transform:translateY(-4px);border-color:rgba(129,140,248,.5);box-shadow:0 32px 60px -34px rgba(79,70,229,.6)}
+.command:hover{transform:translateY(-4px);border-color:var(--line2);box-shadow:0 32px 60px -40px #000}
 .command:hover::after{opacity:1}
 .command-head{display:flex;align-items:center;gap:9px;flex-wrap:wrap;position:relative}
-.command-head code{background:rgba(9,11,19,.9);border-color:rgba(129,140,248,.28);color:#dfe3ff;font-weight:600;font-size:13px}
+.command-head code{background:#0d0d10;border-color:var(--line);color:#e6e6ea;font-weight:600;font-size:13px}
 .command-title{display:flex;align-items:center;gap:11px;min-width:0}
-.command-name{font-family:var(--mono);font-size:15px;font-weight:700;color:#e9ecff;letter-spacing:-.2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.command-name{font-family:var(--mono);font-size:15px;font-weight:700;color:var(--text);letter-spacing:-.2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cat-tile{width:38px;height:38px;flex:none;border-radius:12px;display:grid;place-items:center;font-size:18px;line-height:1;
 background:color-mix(in srgb,var(--cat,#6366f1) 16%,#0d1019);border:1px solid color-mix(in srgb,var(--cat,#6366f1) 42%,transparent)}
-.command p{margin:0;color:#a3abc4;font-size:13.5px;line-height:1.55;position:relative}
+.command p{margin:0;color:var(--muted);font-size:13.5px;line-height:1.55;position:relative}
 .command-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:auto}
 .command-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;padding-top:12px;
 border-top:1px solid rgba(255,255,255,.05)}
-.chip{font-family:var(--mono);font-size:11.5px;padding:5px 9px;border-radius:8px;background:#0b0e19;border:1px solid var(--line);
-color:#bac2e8;cursor:pointer;transition:border-color .15s,color .15s,background .15s}
-.chip:hover{border-color:rgba(129,140,248,.55);color:#fff;background:#131829}
-.preview-btn{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:9px;font-size:12.5px;font-weight:650;
-border:1px solid rgba(129,140,248,.35);background:rgba(99,102,241,.12);color:#c7cdff;cursor:pointer;transition:background .16s,border-color .16s,color .16s;box-shadow:none}
-.preview-btn:hover{background:rgba(99,102,241,.24);border-color:rgba(129,140,248,.7);color:#fff;transform:none;filter:none}
+.chip{font-family:var(--mono);font-size:11.5px;padding:5px 9px;border-radius:8px;background:#0b0b0d;border:1px solid var(--line);
+color:#c9c9d1;cursor:pointer;transition:border-color .15s,color .15s,background .15s}
+.chip:hover{border-color:var(--line2);color:#fff;background:#15151a}
+.preview-btn{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;font-size:12.5px;font-weight:650;
+border:1px solid var(--line);background:#ffffff0a;color:#dcdce2;cursor:pointer;transition:background .16s,border-color .16s,color .16s;box-shadow:none}
+.preview-btn:hover{background:#ffffff14;border-color:var(--line2);color:#fff;transform:none;filter:none}
 .copy-status{font-size:11.5px;color:var(--ok);min-height:0}
 .no-results{display:none;text-align:center;padding:34px 20px;color:var(--muted)}
 .no-results b{color:var(--text)}
@@ -174,13 +175,13 @@ border:1px solid rgba(129,140,248,.35);background:rgba(99,102,241,.12);color:#c7
 background:rgba(4,6,12,.74);backdrop-filter:blur(9px);transition:opacity .2s}
 .preview-modal[data-open=true]{opacity:1;pointer-events:auto}
 .preview-panel{width:min(580px,100%);max-height:88vh;overflow:auto;border-radius:20px;padding:20px;
-border:1px solid var(--line2);background:linear-gradient(180deg,#171b2b,#0d0f18);
+border:1px solid var(--line2);background:linear-gradient(180deg,#111114,#0a0a0c);
 box-shadow:0 50px 100px -44px #000;transform:translateY(14px) scale(.985);transition:transform .24s cubic-bezier(.2,.7,.3,1)}
 .preview-modal[data-open=true] .preview-panel{transform:none}
 .preview-panel-head{display:flex;align-items:center;gap:10px;margin-bottom:16px}
 .preview-panel-head h3{margin:0;font-size:15px;letter-spacing:0;text-transform:none;color:var(--text)}
-.preview-close{margin-left:auto;width:32px;height:32px;padding:0;border-radius:9px;background:#1b2032;border:1px solid var(--line);color:var(--muted);font-size:16px;box-shadow:none}
-.preview-close:hover{filter:none;color:#fff;transform:none;background:#242b42}
+.preview-close{margin-left:auto;width:32px;height:32px;padding:0;border-radius:10px;background:var(--surface-top);border:1px solid var(--line);color:var(--muted);font-size:16px;box-shadow:none;display:grid;place-items:center}
+.preview-close:hover{filter:none;color:#fff;transform:none;background:var(--surface-raise)}
 .dc{display:flex;gap:11px;padding:15px;border-radius:14px;background:#313338;color:#dbdee1;font-size:13.5px;text-align:left}
 .dc-avatar{width:40px;height:40px;border-radius:50%;flex:none;display:grid;place-items:center;font-weight:800;color:#fff;
 background:linear-gradient(140deg,#6d5efc,#a855f7 60%,#22d3ee)}
@@ -202,20 +203,188 @@ background:linear-gradient(140deg,#6d5efc,#a855f7 60%,#22d3ee)}
 .setup-steps{counter-reset:step;list-style:none;padding:0;margin:0 0 18px}
 .setup-steps li{position:relative;padding:0 0 16px 42px;color:var(--muted)}
 .setup-steps li:before{counter-increment:step;content:counter(step);position:absolute;left:0;top:-2px;width:26px;height:26px;border-radius:50%;
-display:grid;place-items:center;background:rgba(88,101,242,.2);border:1px solid rgba(88,101,242,.5);color:#cfd5ff;font-weight:700;font-size:12.5px}
+display:grid;place-items:center;background:#ffffff14;border:1px solid var(--line2);color:#fff;font-weight:700;font-size:12.5px}
 .setup-steps b{color:var(--text)}
 .copyrow{display:flex;gap:8px;flex-wrap:wrap}
 .copyrow input{flex:1;min-width:240px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px}
-@media(max-width:760px){
-/* Fixed blurred/backdrop layers and 98 staggered card animations are the
-   main source of scroll jank on phones, so keep the layout and drop them. */
-body::before,.glow{display:none}
-header.top{flex-wrap:wrap;padding:12px 14px;backdrop-filter:none;background:#080a12}
+@media(max-width:820px){
+/* Fixed blurred layers and 98 staggered card animations are the main source
+   of scroll jank on phones, so keep the layout and drop them. */
+.glow{display:none}
+header.top{width:calc(100% - 20px);margin-top:8px;padding:7px 8px 7px 10px;gap:8px}
+.top nav{display:none}
+.top-actions .ghost{display:none}
 .command{animation:none}
-.top nav{width:100%;margin-left:0;justify-content:flex-start;flex-wrap:wrap}
 main{padding:22px 14px 70px}table{font-size:13px}
 nav.tabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:10px}
 nav.tabs a{white-space:nowrap}
+}
+/* ---- public site, styled after greed.best ---- */
+.lp-band{position:relative;z-index:41;display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;
+min-height:44px;padding:8px 16px;font-size:13px;color:var(--muted);background:var(--surface-top);
+box-shadow:inset 0 1px 0 #ffffff17,inset 0 -1px 0 #ffffff0f}
+.lp-band .tag{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:700;
+background:#ffffff14;color:var(--text);box-shadow:inset 0 0 0 1px #ffffff1f}
+.lp-band a{color:var(--text);font-weight:600;white-space:nowrap}
+.lp{position:relative;z-index:1;max-width:none;padding:0;overflow:hidden}
+.lp-hero{position:relative;max-width:1200px;margin:0 auto;padding:104px 24px 20px;text-align:center}
+.lp-hero::before{content:"";position:absolute;inset:-120px -10% auto;height:780px;z-index:-1;pointer-events:none;
+background:repeating-radial-gradient(circle at 50% 122%,transparent 0 34px,#ffffff09 34px 35px);
+mask-image:radial-gradient(closest-side,#000,transparent 78%);
+-webkit-mask-image:radial-gradient(closest-side,#000,transparent 78%)}
+.lp-eyebrow{display:inline-flex;align-items:center;gap:8px;padding:5px 12px;border-radius:999px;font-size:12px;font-weight:600;
+color:var(--muted);background:#ffffff0a;box-shadow:inset 0 0 0 1px var(--line);margin-bottom:26px}
+.lp-eyebrow i{width:6px;height:6px;border-radius:50%;background:var(--ok);box-shadow:0 0 10px 1px rgba(126,226,168,.8)}
+.lp-title{margin:0 auto 24px;max-width:1020px;font-size:clamp(38px,5.8vw,84px);line-height:1;letter-spacing:-.045em;
+font-weight:700;color:#fff;text-wrap:balance}
+.lp-mark{display:inline-block;padding:0 .13em .03em;margin:0 .02em;border-radius:.16em;background:#d8343f;color:#fff5e8;
+box-shadow:inset 0 1px 0 #ffffff4d,inset 0 -2px 0 #00000033;transform:rotate(-1.2deg)}
+.lp-sub{max-width:640px;margin:0 auto 30px;color:var(--muted);font-size:16.5px;line-height:1.6;text-wrap:pretty}
+.lp-actions{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap}
+.lp-actions .btn{height:50px;padding:0 24px;font-size:14.5px}
+.lp-network{margin:44px auto 0;color:var(--subtle);font-size:13.5px}
+.lp-network b{color:var(--text);font-weight:600}
+.lp-railclip{margin-top:22px;overflow:hidden;
+mask-image:linear-gradient(90deg,transparent,#000 10%,#000 90%,transparent);
+-webkit-mask-image:linear-gradient(90deg,transparent,#000 10%,#000 90%,transparent)}
+.lp-track{display:flex;gap:34px;width:max-content;animation:lp-crawl 64s linear infinite}
+.lp-railclip:hover .lp-track{animation-play-state:paused}
+@keyframes lp-crawl{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+.lp-server{display:flex;align-items:center;gap:11px;padding:6px 14px 6px 6px;border-radius:999px;white-space:nowrap}
+.lp-server img,.lp-server .ph{width:38px;height:38px;border-radius:50%;object-fit:cover;background:var(--surface-top);
+display:grid;place-items:center;font-size:14px;font-weight:700;color:var(--muted);flex:none}
+.lp-server b{display:block;font-size:13.5px;font-weight:600;color:var(--text)}
+.lp-server span span{display:block;font-size:11.5px;color:var(--subtle)}
+.lp-section{position:relative;max-width:1200px;margin:0 auto;padding:76px 24px 8px;scroll-margin-top:96px}
+.lp-head{max-width:720px;margin:0 auto 38px;text-align:center}
+.lp-head .orb{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;margin:0 auto 20px;font-size:22px;
+background:var(--surface);box-shadow:inset 0 0 0 1px #ffffff1f,0 0 34px -12px #ffffff40}
+.lp-head h2{margin:0 0 12px;font-size:clamp(27px,3.6vw,38px);line-height:1.12;letter-spacing:-.04em;font-weight:600}
+.lp-head h2 .dim{color:var(--subtle)}
+.lp-head p{margin:0;color:var(--muted);font-size:15px;line-height:1.6}
+.lp-cards{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+.lp-card{position:relative;overflow:hidden;padding:28px;border-radius:34px;background:var(--surface);
+box-shadow:inset 0 0 0 1px var(--line);transition:box-shadow .3s,transform .3s}
+.lp-card:hover{transform:translateY(-3px);box-shadow:inset 0 0 0 1px var(--line-hi)}
+.lp-card::after{content:"";position:absolute;left:-20%;right:-20%;bottom:-140px;height:240px;pointer-events:none;
+background:radial-gradient(closest-side,var(--tint),transparent 72%);opacity:.28}
+.lp-card-top{display:flex;align-items:center;gap:14px;margin-bottom:14px;position:relative}
+.lp-card-ico{width:50px;height:50px;flex:none;border-radius:15px;display:grid;place-items:center;font-size:22px;
+background:#0f0f12;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tint) 40%,transparent),0 0 26px -14px var(--tint)}
+.lp-card h3{margin:0;font-size:19px;font-weight:600;letter-spacing:-.02em;text-transform:none;color:var(--text)}
+.lp-card p{position:relative;margin:0;font-size:14.5px;line-height:1.62;color:var(--muted)}
+.lp-card p b{color:var(--text);font-weight:600}
+.lp-card p .k{color:color-mix(in srgb,var(--tint) 72%,#fff);font-weight:600}
+.lp-servers{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
+.lp-servers .lp-server{min-width:0;background:#09090b;box-shadow:inset 0 0 0 1px #ffffff0f;border-radius:18px}
+.lp-servers .lp-server>span{min-width:0}
+.lp-servers .lp-server b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lp-railclip .lp-server{max-width:340px}
+.lp-mini{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(228px,1fr))}
+.lp-mini>div{padding:18px 20px;border-radius:18px;background:#09090b;box-shadow:inset 0 0 0 1px #ffffff0f}
+.lp-mini b{display:block;margin-bottom:4px;font-size:14px;font-weight:600}
+.lp-mini span{font-size:13px;line-height:1.5;color:var(--subtle)}
+.lp-cta-card{position:relative;display:flex;align-items:center;justify-content:space-between;gap:28px;flex-wrap:wrap;
+padding:34px 38px;border-radius:28px;background:#09090b;box-shadow:inset 0 0 0 1px var(--line);overflow:hidden}
+.lp-cta-card::before{content:"";position:absolute;inset:0;pointer-events:none;
+background:radial-gradient(60% 120% at 10% 0%,#ffffff0f,transparent 60%)}
+.lp-cta-card h2{margin:0 0 8px;font-size:clamp(26px,3.2vw,38px);letter-spacing:-.04em;font-weight:700}
+.lp-cta-card p{margin:0;color:var(--muted);font-size:14.5px}
+.lp-stack{display:flex;align-items:center;margin-bottom:14px}
+.lp-stack img,.lp-stack .ph{width:30px;height:30px;border-radius:50%;object-fit:cover;border:2px solid #09090b;
+background:var(--surface-top);display:grid;place-items:center;font-size:11px;color:var(--muted);margin-left:-8px;flex:none}
+.lp-stack img:first-child,.lp-stack .ph:first-child{margin-left:0}
+.lp-stack small{margin-left:12px;color:var(--subtle);font-size:12.5px}
+.lp-foot{position:relative;z-index:1;max-width:1200px;margin:64px auto 0;padding:0 24px}
+.lp-foot-grid{display:grid;gap:30px;grid-template-columns:1.1fr .85fr .85fr .85fr 1.1fr;
+padding-top:44px;border-top:1px solid var(--line)}
+.lp-foot-brand .logo{width:44px;height:44px;border-radius:14px;font-size:20px;margin-bottom:14px}
+.lp-foot-brand p{margin:0;color:var(--subtle);font-size:13px;max-width:24ch;line-height:1.55}
+.lp-foot-col h4{margin:0 0 14px;font-size:12.5px;font-weight:600;color:var(--muted)}
+.lp-foot-col a{display:block;margin-bottom:9px;font-size:13.5px;color:var(--text)}
+.lp-foot-col a:hover{text-decoration:none;opacity:.8}
+.lp-foot-col a span{color:var(--subtle);font-size:11px;margin-left:5px}
+.lp-foot-col .btn{margin-bottom:16px}
+.lp-watermark{margin:56px 0 0;text-align:center;font-size:clamp(64px,13vw,180px);line-height:.8;font-weight:800;
+letter-spacing:-.07em;color:transparent;background:linear-gradient(180deg,#ffffff14,#ffffff00 88%);
+-webkit-background-clip:text;background-clip:text;user-select:none}
+.lp-legal{margin-top:14px;padding:22px 0 34px;border-top:1px solid var(--line);display:flex;align-items:center;
+justify-content:space-between;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--subtle)}
+.lp-legal nav{display:flex;gap:18px}
+.lp-legal a{color:var(--muted)}
+@media(max-width:900px){
+.lp-foot-grid{grid-template-columns:repeat(2,1fr)}
+.lp-hero{padding-top:64px}
+.lp-section{padding-top:56px}
+.lp-cta-card{padding:26px 22px}
+}
+/* ---- motion: spring curves, so hovers, presses and page loads settle
+   like a damped spring instead of snapping. Hardware-friendly properties only. */
+header.top{animation:header-in .72s var(--spring) both}
+header.top nav>a,button,.btn,.user,.ghost,nav.tabs a{transition-timing-function:var(--spring-soft)}
+header.top nav>a,button,.btn{
+transition:transform .52s var(--spring),background .24s var(--ease-out),color .2s,
+box-shadow .32s var(--ease-out),border-color .28s var(--ease-out),border-radius .3s var(--ease-out)}
+header.top nav>a.on{box-shadow:inset 0 0 0 1px var(--line2),0 8px 20px -14px #000;animation:nav-set .5s var(--spring) both}
+.user,.ghost{transition:transform .48s var(--spring),background .24s var(--ease-out),color .2s,box-shadow .3s var(--ease-out)}
+.command,.guild,.lp-card,.lp-server,.card{
+transition:transform .55s var(--spring),border-color .3s var(--ease-out),box-shadow .42s var(--ease-out)}
+nav.tabs a{transition:transform .45s var(--spring),background .22s var(--ease-out),color .2s,border-color .22s}
+nav.tabs a.active{animation:nav-set .46s var(--spring) both}
+@media(hover:hover){
+header.top nav>a:hover,button:hover,.btn:hover,.user:hover,.ghost:hover,nav.tabs a:hover{transform:translateY(-1px)}
+header.top nav>a:hover{transform:translateY(-1px) scale(1.035)}
+nav.tabs a:hover{transform:translateY(-1px)}
+.command:hover,.guild:hover,.lp-card:hover{transform:translateY(-4px) scale(1.006)}
+.lp-server:hover{transform:translateY(-2px)}
+}
+header.top nav>a:active,button:active,.btn:active,nav.tabs a:active{transform:translateY(0) scale(.95);transition-duration:.1s}
+.command:active,.guild:active{transform:translateY(-1px) scale(.994);transition-duration:.12s}
+@keyframes header-in{from{opacity:0;transform:translateY(-16px) scale(.99)}to{opacity:1;transform:none}}
+@keyframes nav-set{from{transform:scale(.9)}to{transform:none}}
+@media(hover:none){
+header.top nav>a:hover,button:hover,.btn:hover,.command:hover,.guild:hover,.lp-card:hover,
+.user:hover,.ghost:hover,nav.tabs a:hover{transform:none}
+}
+@media(max-width:640px){
+header.top{position:sticky;top:0;width:100%;margin:0;padding:7px 12px;border-radius:0;gap:8px}
+.brand{font-size:14.5px;min-width:0}
+.logo{width:28px;height:28px;border-radius:9px;font-size:14px}
+.top-actions{margin-left:auto;gap:6px;min-width:0}
+.top-actions .ghost{display:none}
+.top-actions>.btn,.top-actions .btn.small{padding:7px 11px;font-size:12.5px;white-space:nowrap;min-height:36px}
+.user{padding:4px;max-width:none;min-height:40px;border-radius:999px}
+.user .user-name{display:none}
+.user img{width:28px;height:28px}
+nav.tabs{scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;scrollbar-width:none;
+mask-image:linear-gradient(90deg,#000 calc(100% - 26px),transparent);
+-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 26px),transparent)}
+nav.tabs::-webkit-scrollbar{width:0;height:0;display:none}
+nav.tabs a{scroll-snap-align:start;min-height:42px;display:inline-flex;align-items:center}
+main{padding:20px 12px 64px}
+h1{font-size:24px}
+.card{padding:16px;border-radius:16px}
+.stat{font-size:28px}
+.command{padding:16px;border-radius:14px}
+.command-grid,.guilds,.cols-2,.cols-3{grid-template-columns:1fr}
+button,.btn{min-height:44px}
+button.small,.btn.small{min-height:36px}
+.lp-hero{padding:54px 16px 16px}
+.lp-title{font-size:clamp(30px,9.2vw,40px);letter-spacing:-.035em}
+.lp-sub{font-size:15px}
+.lp-actions{flex-direction:column;align-items:stretch}
+.lp-actions .btn{width:100%;justify-content:center}
+.lp-section{padding:46px 16px 4px}
+.lp-head h2{font-size:clamp(24px,7.4vw,30px)}
+.lp-cards,.lp-mini,.lp-servers{grid-template-columns:1fr}
+.lp-card{padding:22px;border-radius:26px}
+.lp-cta-card{padding:22px 18px;border-radius:22px;gap:16px}
+.lp-cta-card .btn,.lp-foot-col .btn{width:100%;justify-content:center}
+.lp-foot{padding:0 16px}
+.lp-foot-grid{grid-template-columns:1fr;gap:22px}
+.lp-legal{flex-direction:column;align-items:flex-start}
+.lp-watermark{font-size:clamp(46px,22vw,92px)}
+.table-scroll{-webkit-overflow-scrolling:touch}
 }
 `;
 
@@ -224,25 +393,34 @@ nav.tabs a{white-space:nowrap}
 export const DASHBOARD_CSS = CSS;
 export const DASHBOARD_CSS_VERSION = createHash('sha256').update(CSS).digest('hex').slice(0, 12);
 
-function nav({ user, loginUrl, active }) {
-  const link = (href, label, key) => `<a href="${href}"${active === key ? ' style="color:var(--text);background:rgba(255,255,255,.06)"' : ''}>${label}</a>`;
+function nav({ user, loginUrl, active, invite }) {
+  const link = (href, label, key) => `<a href="${href}"${active === key ? ' class="on"' : ''}>${label}</a>`;
+  const primary = invite
+    ? `<a class="btn small" href="${e(invite)}">Add to Discord</a>`
+    : user
+      ? `<a class="btn small" href="/dashboard">Open dashboard</a>`
+      : `<a class="btn small" href="${e(loginUrl)}">Sign in</a>`;
   return `<header class="top">
-    <a class="brand" href="/"><span class="logo">∿</span> SyntaxBot</a>
+    <a class="brand" href="/"><span class="logo">∿</span>SyntaxBot</a>
     <nav>
       ${link('/commands', 'Commands', 'commands')}
+      ${link('/shop', 'Shop', 'shop')}
       ${user ? link('/dashboard', 'Servers', 'dashboard') : ''}
-      ${user?.owner ? link('/admin', 'Owner panel', 'admin') : ''}
+      ${user?.owner ? link('/admin', 'Owner', 'admin') : ''}
+    </nav>
+    <div class="top-actions">
       ${
         user
-          ? `<span class="user"><img src="${e(user.avatar)}" alt=""> ${e(user.username)}</span>
-             <a href="/auth/logout" class="btn small secondary">Sign out</a>`
-          : `<a href="${e(loginUrl)}" class="btn small">Sign in with Discord</a>`
+          ? `<a class="user" href="/dashboard"><img src="${e(user.avatar)}" alt=""> <span class="user-name">${e(user.username)}</span></a>
+             <a href="/auth/logout" class="ghost">Sign out</a>`
+          : `<a href="${e(loginUrl)}" class="ghost">Log in</a>`
       }
-    </nav>
+      ${primary}
+    </div>
   </header>`;
 }
 
-export function layout({ title, user, loginUrl, body, active = '', flash = null }) {
+export function layout({ title, user, loginUrl, body, active = '', flash = null, banner = '', footer = null, invite = null }) {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -254,9 +432,10 @@ export function layout({ title, user, loginUrl, body, active = '', flash = null 
 </head>
 <body>
 <div class="glow" aria-hidden="true"></div>
-${nav({ user, loginUrl, active })}
+${banner}
+${nav({ user, loginUrl, active, invite })}
 ${body}
-<footer class="foot">SyntaxBot · self-hosted Discord bot · original implementation</footer>
+${footer || '<footer class="foot">SyntaxBot · self-hosted Discord bot · original implementation</footer>'}
 </body>
 </html>`;
 }
@@ -266,49 +445,169 @@ export function flashBlock(flash) {
   return `<div class="flash ${flash.type === 'error' ? 'error' : 'ok'}">${e(flash.message)}</div>`;
 }
 
-export function landingPage({ user, loginUrl, stats, flash, loginStatus }) {
-  const body = `<main>
-  ${flashBlock(flash)}
-  ${loginNotice(loginStatus)}
-  <section class="hero">
-    <span class="eyebrow">Self-hosted Discord bot</span>
-    <h1>Your server already has a voice.<br>Let it speak for itself.</h1>
-    <p>SyntaxBot learns the way your members actually type, then generates sentences, memes, quote cards and comics from those patterns — on demand or automatically. Free to add, set up in a minute.</p>
-    <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-bottom:18px">
-      <a class="btn" href="${user ? '/dashboard' : e(loginUrl)}">${user ? 'Open the dashboard' : 'Add to Discord'}</a>
+/** One feature card: icon tile, title, and copy with highlighted keywords. */
+function landingCard({ icon, title, tint, body }) {
+  return `<article class="lp-card" style="--tint:${tint}">
+    <div class="lp-card-top"><span class="lp-card-ico" aria-hidden="true">${icon}</span><h3>${title}</h3></div>
+    <p>${body}</p>
+  </article>`;
+}
+
+function landingServer({ server, hidden = false }) {
+  return `<div class="lp-server"${hidden ? ' aria-hidden="true"' : ''}>${
+    server.icon
+      ? `<img src="${e(server.icon)}" alt="" loading="lazy">`
+      : `<span class="ph" aria-hidden="true">${e((server.name || '?').slice(0, 1).toUpperCase())}</span>`
+  }<span><b>${e(server.name)}</b><span>${Number(server.members || 0).toLocaleString('en-US')} members</span></span></div>`;
+}
+
+function landingFooter({ user, loginUrl, invite, servers, members, rail }) {
+  const column = (title, links) => `<div class="lp-foot-col"><h4>${title}</h4>${links
+    .map(([label, href, note]) => `<a href="${e(href)}">${e(label)}${note ? `<span>${e(note)}</span>` : ''}</a>`)
+    .join('')}</div>`;
+  return `<footer class="lp-foot">
+  <div class="lp-foot-grid">
+    <div class="lp-foot-brand"><span class="logo" aria-hidden="true">∿</span><p>SyntaxBot · the self-hosted bot that runs your whole server, in one place.</p></div>
+    ${column('Product', [['Commands', '/commands'], ['Shop', '/shop'], ['Dashboard', '/dashboard'], ['Owner panel', '/admin']])}
+    ${column('Features', [['Moderation', '/#modules'], ['Levels & economy', '/#modules'], ['Giveaways', '/#community'], ['Everything else', '/#more']])}
+    ${column('Account', [['Sign in', '/auth/login'], ['Status', '/healthz'], ['Server count', '/#servers']])}
+    <div class="lp-foot-col"><h4>Community</h4>
+      <a class="btn" href="${e(invite || (user ? '/dashboard' : loginUrl))}">${invite ? 'Add to Discord' : 'Open dashboard'}</a>
+      <a href="/#servers">${servers.toLocaleString('en-US')} servers · ${members.toLocaleString('en-US')} members</a>
+      ${rail.length ? `<a href="/#servers">Meet the servers →</a>` : ''}
+    </div>
+  </div>
+  <p class="lp-watermark" aria-hidden="true">syntaxbot</p>
+  <div class="lp-legal">
+    <span>SyntaxBot is an independent, self-hosted Discord bot. Not affiliated with or endorsed by Discord Inc.</span>
+    <nav><a href="/commands">Commands</a><a href="/shop">Shop</a><a href="/healthz">Status</a></nav>
+  </div>
+</footer>`;
+}
+
+export function landingPage({ user, loginUrl, stats, flash, loginStatus, invite = null, rail = [], network = null }) {
+  const servers = Number(network?.servers ?? stats.guilds ?? 0);
+  const members = Number(network?.members ?? 0);
+  const joinHref = invite || (user ? '/dashboard' : loginUrl);
+  const ctaLabel = invite ? 'Add to Discord' : user ? 'Open the dashboard' : 'Sign in with Discord';
+  const railHtml = rail.length
+    ? [...rail, ...rail].map((server, index) => landingServer({ server, hidden: index >= rail.length })).join('')
+    : '';
+  const stack = rail
+    .slice(0, 5)
+    .map((server) => (server.icon
+      ? `<img src="${e(server.icon)}" alt="" loading="lazy">`
+      : `<span class="ph" aria-hidden="true">${e((server.name || '?').slice(0, 1).toUpperCase())}</span>`))
+    .join('');
+
+  const moduleCards = [
+    landingCard({ icon: '🛡️', title: 'Moderation & jail', tint: '#ef6b6f', body: 'Warns, timeouts, bans and a <span class="k">jail role</span> that keeps trouble out of every channel. Every action is <b>logged with a reason</b> and the staff member behind it.' }),
+    landingCard({ icon: '📈', title: 'Levels & XP', tint: '#f0b232', body: '<span class="k">XP for talking</span>, voice and boosts, with <b>role rewards</b>, rank cards and per-server multipliers.' }),
+    landingCard({ icon: '💠', title: 'Economy & shop', tint: '#7ee2a8', body: '<b>Titan Shards</b> from chatting, then <span class="k">gear, properties and role items</span> in one shop with dashboard pricing.' }),
+    landingCard({ icon: '🎉', title: 'Giveaways', tint: '#c4b5fd', body: '<span class="k">Timed giveaways</span> with role requirements, bonus entries, pauses, rerolls and winner DMs.' }),
+    landingCard({ icon: '👋', title: 'Welcome & verification', tint: '#67e8f9', body: '<b>Welcome messages</b>, autoroles and a one-click <span class="k">verification gate</span> for new members.' }),
+    landingCard({ icon: '🧹', title: 'Filters & logging', tint: '#fbbf24', body: '<span class="k">Filters that never sleep</span> — links, invites, spam and mentions — plus an audit feed of every change.' }),
+  ].join('');
+
+  const communityCards = [
+    landingCard({ icon: '🗡️', title: 'RPG adventures', tint: '#c084fc', body: '<b>Fights, gear and dungeons</b> run straight from Discord, with a <span class="k">dashboard control center</span> for every feature.' }),
+    landingCard({ icon: '🖼️', title: 'Rank cards', tint: '#f472b6', body: '<span class="k">Custom rank cards</span> rendered on the server — no external image API and no rate limits.' }),
+    landingCard({ icon: '🌀', title: 'Uwulock', tint: '#fda4af', body: '<b>For when someone has it coming.</b> Every message they send comes out <span class="k">uwuified</span>.' }),
+    landingCard({ icon: '📋', title: 'Staff & vouches', tint: '#93c5fd', body: '<b>Promotion tracking, quotas and vouch leaderboards</b>, so the work staff do stays <span class="k">visible</span>.' }),
+    landingCard({ icon: '💎', title: 'Boosters', tint: '#f9a8d4', body: '<b>Booster perks</b> with personal roles and a thank-you message when the boost lands.' }),
+    landingCard({ icon: '🏗️', title: 'Channel designs', tint: '#86efac', body: '<span class="k">Saved channel layouts</span> applied in one command when you build out a server.' }),
+  ].join('');
+
+  const minis = [
+    ['Markov text engine', 'Per-channel patterns in SQLite, so every channel keeps its own voice.'],
+    ['Memes & image generation', 'Impact memes, posters, quote cards and comics rendered on the server.'],
+    ['Automatic posting', 'After N messages, on a timer, on joins, on boosts or once a day.'],
+    ['AI chat', 'Ask questions and get answers without leaving the channel.'],
+    ['Snipe', 'Recover recently deleted and edited messages for staff.'],
+    ['AFK status', 'Tell people you are away and clear it the moment you type.'],
+    ['Server info & backup', 'Live structure, permissions and a restorable snapshot.'],
+    ['Prefixes', 'Slash commands plus a prefix your members already type.'],
+    ['Text effects', 'UwU, lisp and shaky text with permission checks that explain failures.'],
+    ['Media tools', 'Media-only channels and cleanup for the memes channel.'],
+    ['Web search', 'Look things up from chat and get an answer in an embed.'],
+    ['Privacy controls', 'Members export or delete their data; admins exclude channels.'],
+  ]
+    .map(([title, body]) => `<div><b>${title}</b><span>${body}</span></div>`)
+    .join('');
+
+  const body = `<main class="lp">
+  <section class="lp-hero">
+    ${flashBlock(flash)}
+    ${loginNotice(loginStatus)}
+    <span class="lp-eyebrow"><i aria-hidden="true"></i> Self-hosted · runs on your own hardware</span>
+    <h1 class="lp-title">SyntaxBot is Discord's <span class="lp-mark">all-in-one</span> server bot</h1>
+    <p class="lp-sub">SyntaxBot handles moderation, levels, economy, giveaways, welcome and logging, so you can spend time with your community instead of managing it. Free to add and set up in a minute.</p>
+    <div class="lp-actions">
+      <a class="btn" href="${e(joinHref)}">${ctaLabel}</a>
       <a class="btn secondary" href="/commands">Browse commands</a>
     </div>
-    <div class="hero-stats">
-      <span><b>${stats.guilds.toLocaleString('en-US')}</b> servers configured</span>
-      <span><b>${stats.messages.toLocaleString('en-US')}</b> messages learned</span>
-      <span><b>${stats.generated.toLocaleString('en-US')}</b> generations published</span>
+    <p class="lp-network">Running in <b>${servers.toLocaleString('en-US')}</b> servers${
+      members
+        ? ` with <b>${members.toLocaleString('en-US')}</b> members between them`
+        : ` with <b>${Number(stats.messages || 0).toLocaleString('en-US')}</b> messages learned`
+    }</p>
+    ${railHtml ? `<div class="lp-railclip"><div class="lp-track">${railHtml}</div></div>` : ''}
+  </section>
+
+  <section class="lp-section" id="modules">
+    <div class="lp-head">
+      <div class="orb" aria-hidden="true">🧩</div>
+      <h2>Everything your server<br><span class="dim">runs on, in one bot</span></h2>
+      <p>The modules servers lean on every day, set up from Discord or the dashboard.</p>
     </div>
+    <div class="lp-cards">${moduleCards}</div>
   </section>
-  <section class="grid cols-2" style="margin-bottom:22px">
-    <div class="card"><div class="stat">${stats.guilds.toLocaleString('en-US')}</div><div class="stat-label">servers configured</div></div>
-    <div class="card"><div class="stat">${stats.messages.toLocaleString('en-US')}</div><div class="stat-label">messages learned</div></div>
-    <div class="card"><div class="stat">${stats.images.toLocaleString('en-US')}</div><div class="stat-label">images collected</div></div>
-    <div class="card"><div class="stat">${stats.generated.toLocaleString('en-US')}</div><div class="stat-label">generations published</div></div>
+
+  <section class="lp-section" id="community">
+    <div class="lp-head">
+      <div class="orb" aria-hidden="true">💬</div>
+      <h2>Keep the chat<br><span class="dim">coming back</span></h2>
+      <p>The things that make people stick around, built in and ready when you are.</p>
+    </div>
+    <div class="lp-cards">${communityCards}</div>
   </section>
-  <h2 style="text-align:center;margin:30px 0 16px">Everything your server runs on, in one bot</h2>
-  <section class="grid cols-2" style="margin-bottom:22px">
-    <div class="feature"><b>Markov text engine</b><span class="muted">Per-channel transition counts in SQLite, so every channel keeps its own personality and nothing is shared between servers.</span></div>
-    <div class="feature"><b>Real image generation</b><span class="muted">Impact memes, demotivational posters, rage panels, quote cards, comic strips and emoji tiles — rendered on the server, no external meme API.</span></div>
-    <div class="feature"><b>Automatic posting</b><span class="muted">After N messages, on a fixed or randomised timer, or on joins, boosts and a daily post.</span></div>
-    <div class="feature"><b>Privacy first</b><span class="muted">Members can export or delete their data, admins can exclude channels, and every generated message is sanitised before it is sent.</span></div>
-    <div class="feature"><b>Uwulock &amp; speech locks</b><span class="muted">Lock a member into UwU, lisp or shaky text, with permission checks that name the channel and missing perms.</span></div>
-    <div class="feature"><b>Shop &amp; economy</b><span class="muted">Roles, rank cards, gear, property and troll commands — bought with Titan Shards, managed from the dashboard.</span></div>
+
+  <section class="lp-section" id="more">
+    <div class="lp-head">
+      <div class="orb" aria-hidden="true">✦</div>
+      <h2>Countless more<br><span class="dim">features</span></h2>
+      <p>Never worry about needing another bot. SyntaxBot covers the tools your server actually uses, in one place.</p>
+    </div>
+    <div class="lp-mini">${minis}</div>
   </section>
-  <section style="text-align:center;margin:40px 0 20px">
-    <h2>Bring SyntaxBot to your server.</h2>
-    <p class="muted">Learning, generation, moderation tools and an economy — set up in a minute. Free to add.</p>
-    <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
-      <a class="btn" href="${user ? '/dashboard' : e(loginUrl)}">${user ? 'Open the dashboard' : 'Add to Discord'}</a>
-      <a class="btn secondary" href="/commands">Browse commands</a>
+
+  ${rail.length ? `<section class="lp-section" id="servers">
+    <div class="lp-head">
+      <div class="orb" aria-hidden="true">🏠</div>
+      <h2>Trusted by the servers<br><span class="dim">that run it</span></h2>
+      <p>The communities running SyntaxBot right now.</p>
+    </div>
+    <div class="lp-servers">${rail.map((server) => landingServer({ server })).join('')}</div>
+  </section>` : ''}
+
+  <section class="lp-section">
+    <div class="lp-cta-card">
+      <div>
+        ${stack ? `<div class="lp-stack">${stack}<small>Trusted by ${servers.toLocaleString('en-US')} servers</small></div>` : ''}
+        <h2>Bring SyntaxBot to your server.</h2>
+        <p>Moderation, levels, economy and much more, set up in a minute. Free to add.</p>
+      </div>
+      <div class="lp-actions" style="justify-content:flex-start">
+        <a class="btn" href="${e(joinHref)}">${ctaLabel}</a>
+        <a class="btn secondary" href="/commands">Browse commands</a>
+      </div>
     </div>
   </section>
 </main>`;
-  return layout({ title: 'Learns how your server talks', user, loginUrl, body });
+
+  const banner = `<aside class="lp-band"><span class="tag">New</span> RPG, economy and channel designs are live. <a href="/commands">See every command →</a></aside>`;
+  const footer = landingFooter({ user, loginUrl, invite, servers, members, rail });
+  return layout({ title: "Discord's all-in-one server bot", user, loginUrl, body, banner, footer, invite });
 }
 
 /**

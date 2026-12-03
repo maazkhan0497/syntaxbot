@@ -13,6 +13,7 @@ import { GIVEAWAY_COMMAND_HELP } from './giveaway.js';
 
 export const HELP_SELECT_ID = 'help:category';
 export const HELP_BACK_ID = 'help:back';
+export const HELP_SECRET_ID = 'help:secret';
 const MAX_OPTIONS = 25;
 
 /**
@@ -76,6 +77,26 @@ export const HELP_CATEGORIES = [
     entries: [
       ['shop', 'browse roles, rank cards, gear, consumables, property and jets'],
       ['grant', 'bot owner only: give Shards, shop items or gear'],
+    ],
+  },
+  {
+    key: 'gear',
+    emoji: '⚔️',
+    label: 'Gear & inventory',
+    description: 'Weapons, armor, rings, inventory, market and rolls',
+    entries: [
+      ['armor', 'view your armor, class, durability and equipped status'],
+      ['bracket', 'sell spare roles, rings and rank cards directly to the bot'],
+      ['foot', 'view your boots, class, durability and equipped status'],
+      ['helmet', 'view your helmets, class, durability and equipped status'],
+      ['inventory', 'view your role cards, gear, items and property'],
+      ['market', 'buy and sell member roles, spare rings and rank cards'],
+      ['merge', 'merge three matching unequipped gear pieces into the next class'],
+      ['rings', 'view your rings, boosts and their effects'],
+      ['role', 'manage your collectible role cards and this server’s self roles'],
+      ['roll', 'roll for a collectible role, rank card or ring'],
+      ['show', 'browse weapons, armor, helmets, boots and rings by category'],
+      ['sword', 'view your swords, class, durability and equipped status'],
     ],
   },
   {
@@ -275,6 +296,8 @@ export function helpCategoryEmbed(key) {
         `**${category.emoji} ${category.label}**`,
         'Type these as normal messages — no slash, no prefix and no menu entry.',
         'Giveaway commands need Manage Server, Manage Messages, or a role with “Giveaway” and Host/Manager/Admin in its name. `gconfig` needs Manage Server.',
+        '',
+        category.entries.map(([usage]) => `/${usage}`).join('  '),
       ].join('\n').slice(0, 4096));
     for (const group of category.groups || [{ name: category.label, entries: category.entries }]) {
       const lines = group.entries.map(([usage, description]) => `\`${usage}\` — ${description}`);
@@ -335,15 +358,30 @@ export function helpDashboardRow() {
   );
 }
 
+/** A compact embed listing the bare-text secret commands, shown on the first screen. */
+export function helpSecretSectionEmbed() {
+  return helpCategoryEmbed('secret');
+}
+
+/** A row with the button that opens the full secret-commands view. */
+export function helpSecretButtonRow() {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(HELP_SECRET_ID)
+      .setLabel('Secret commands')
+      .setEmoji('🔒')
+      .setStyle(ButtonStyle.Secondary),
+  );
+}
+
 /**
- * The first screen: one category overview embed, the category menu and the
- * dashboard link. Nothing is extended past this; the secret and troll
- * commands are ordinary categories in the menu.
+ * The first screen: the category overview, the secret commands section, the
+ * category menu, the secret-commands button and the dashboard link.
  */
 export function helpMenuPayload() {
   return {
-    embeds: [helpOverviewEmbed()],
-    components: [helpSelectRow(), helpDashboardRow()],
+    embeds: [helpOverviewEmbed(), helpSecretSectionEmbed()],
+    components: [helpSelectRow(), helpSecretButtonRow(), helpDashboardRow()],
     allowedMentions: { parse: [] },
   };
 }
@@ -359,6 +397,11 @@ export async function handleHelpComponent(interaction) {
       await interaction.reply({ content: 'That category is not available. Run `/help` again.', ephemeral: true }).catch(() => {});
       return true;
     }
+    await interaction.update({ embeds: [embed], components: [helpBackRow()] }).catch(() => {});
+    return true;
+  }
+  if (interaction.isButton() && interaction.customId === HELP_SECRET_ID) {
+    const embed = helpCategoryEmbed('secret');
     await interaction.update({ embeds: [embed], components: [helpBackRow()] }).catch(() => {});
     return true;
   }

@@ -6,23 +6,52 @@ import { config } from '../lib/config.js';
 import { logger } from '../lib/logger.js';
 import {
   TEMPLATE_AOTR, TEMPLATE_MEMBER_RUSH, countsFor, applyServerStructure, getCategorySpecs,
+  designTemplates, isDesignAvailable,
 } from '../lib/server-structure.js';
 import { TEMPLATE_LABELS } from '../lib/staff-roles.js';
+import { runLayoutPicker, runLayoutPreview, runRollback } from '../lib/channel-layout-ui.js';
 
 const log = logger.child('setupchannels');
 const PREFIX = 'setupchannels:';
 
-export const data = slash('setupchannels', 'Recreate the full server category and channel structure')
+const DESIGN_TEMPLATES = designTemplates();
+
+export const data = slash('setupchannels', 'Create, restyle, undo or redo the server channel layout')
   .addStringOption((o) => o
     .setName('template')
-    .setDescription('Server template to set up')
+    .setDescription('Create or update the categories/channels of a template')
     .setRequired(false)
     .addChoices(
       { name: '⚔️ AOTR Type 1', value: TEMPLATE_AOTR },
       { name: '🌊 Member Rush 1', value: TEMPLATE_MEMBER_RUSH },
+      ...DESIGN_TEMPLATES.map(({ label, template }) => ({ name: label.slice(0, 100), value: template })),
+    ))
+  .addStringOption((o) => o
+    .setName('design')
+    .setDescription('Restyle the channels you already have into a saved design')
+    .setRequired(false)
+    .addChoices(...DESIGN_TEMPLATES.map(({ label, key }) => ({ name: label.slice(0, 100), value: key }))))
+  .addStringOption((o) => o
+    .setName('action')
+    .setDescription('Show every design, or roll the last restyle back')
+    .setRequired(false)
+    .addChoices(
+      { name: '🎨 Design picker', value: 'designs' },
+      { name: '↩️ Undo the last restyle', value: 'undo' },
+      { name: '↪️ Redo the undone restyle', value: 'redo' },
     ));
 
-function templateLabel(template) { return TEMPLATE_LABELS[template] || template; }
+function templateLabel(template) {
+  const design = DESIGN_TEMPLATES.find((choice) => choice.template === template);
+  return design ? design.label : TEMPLATE_LABELS[template] || template;
+}
+
+/** Any of the 12 templates; falls back to AOTR when the value is unknown. */
+function resolveTemplate(value) {
+  if (value === TEMPLATE_MEMBER_RUSH) return TEMPLATE_MEMBER_RUSH;
+  if (designTemplates().some((choice) => choice.template === value) || isDesignAvailable(value)) return value;
+  return TEMPLATE_AOTR;
+}
 
 function previewEmbed(template = TEMPLATE_AOTR) {
   const { categories, channels } = countsFor(template);
@@ -39,9 +68,11 @@ function previewEmbed(template = TEMPLATE_AOTR) {
 }
 
 function confirmRow(userId, template = TEMPLATE_AOTR) {
+  // Template ids can contain ':' (design:<key>), so encode them into the id.
+  const encoded = encodeURIComponent(template);
   return new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId(`${PREFIX}confirm:${userId}:${template}`).setLabel('Confirm setup').setEmoji('✅').setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId(`${PREFIX}cancel:${userId}:${template}`).setLabel('Cancel').setEmoji('✖️').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(`${PREFIX}confirm:${userId}:${encoded}`).setLabel('Confirm setup').setEmoji('✅').setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId(`${PREFIX}cancel:${userId}:${encoded}`).setLabel('Cancel').setEmoji('✖️').setStyle(ButtonStyle.Secondary),
   );
 }
 
@@ -71,8 +102,6 @@ export async function execute(interaction) {
       return;
     }
     if (!interaction.guild) return;
-    const templateOption = interaction.options?.getString?.('template');
-    const template = templateOption === TEMPLATE_MEMBER_RUSH ? TEMPLATE_MEMBER_RUSH : TEMPLATE_AOTR;
 
     const me = interaction.guild.members.me || (await interaction.guild.members.fetchMe().catch(() => null));
     if (!me?.permissions?.has?.(PermissionsBitField.Flags.ManageChannels)) {
@@ -86,6 +115,25 @@ export async function execute(interaction) {
       });
       return;
     }
+
+    const action = interaction.options?.getString?.('action');
+    const design = interaction.options?.getString?.('design');
+    if (action === 'undo' || action === 'redo') {
+      await runRollback(interaction, action);
+      return;
+    }
+    if (design) {
+      const opened = await runLayoutPreview(interaction, design);
+      if (!opened) await respond(interaction, { content: 'Unknown design.', ephemeral: true });
+      return;
+    }
+    if (action === 'designs') {
+      await runLayoutPicker(interaction);
+      return;
+    }
+
+    const templateOption = interaction.options?.getString?.('template');
+    const template = resolveTemplate(templateOption);
     await respond(interaction, {
       embeds: [previewEmbed(template)],
       components: [confirmRow(interaction.user.id, template)],
@@ -97,7 +145,7 @@ export async function execute(interaction) {
 export async function handleSetupChannelsComponent(interaction) {
   if (!interaction.isButton() || !interaction.customId.startsWith(PREFIX)) return false;
   const [action, userId, templatePart] = interaction.customId.slice(PREFIX.length).split(':');
-  const template = templatePart === TEMPLATE_MEMBER_RUSH ? TEMPLATE_MEMBER_RUSH : TEMPLATE_AOTR;
+  const template = resolveTemplate(decodeURIComponent(templatePart || ''));
   if (userId !== interaction.user.id) {
     await interaction.reply({ content: 'Run `/setupchannels` yourself.', ephemeral: true }).catch(() => {});
     return true;

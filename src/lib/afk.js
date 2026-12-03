@@ -3,7 +3,9 @@
  * mentioned back to anyone who pings them. Kept out of the slash-command list
  * so it costs no command slot beyond /afk itself.
  */
+import { EmbedBuilder } from 'discord.js';
 import { getDb } from './db.js';
+import { config } from './config.js';
 
 const MENTION_COOLDOWN_MS = 60_000;
 const mentionNotedAt = new Map();
@@ -43,9 +45,14 @@ export async function clearAfkOnMessage(message) {
   const note = getAfk(message.guild.id, message.author.id);
   if (!note) return null;
   clearAfk(message.guild.id, message.author.id);
+  const card = new EmbedBuilder()
+    .setColor(config.colors.success)
+    .setAuthor({ name: 'Welcome back', iconURL: message.author.displayAvatarURL?.({ size: 64 }) })
+    .setDescription(`Your AFK note (**${note.reason}**) is cleared — ${message.author}, people will stop seeing it now.`)
+    .setFooter({ text: `The note was set <t:${note.created_at}:R>` });
   await message
     .reply({
-      content: `Welcome back ${message.author} — I removed your AFK note.`,
+      embeds: [card],
       allowedMentions: { parse: [], repliedUser: false },
     })
     .catch(() => {});
@@ -71,9 +78,14 @@ export async function replyToAfkMentions(message) {
       }
     }
 
+    const card = new EmbedBuilder()
+      .setColor(config.colors.brand)
+      .setAuthor({ name: `${user.tag} is away`, iconURL: user.displayAvatarURL?.({ size: 64 }) })
+      .setDescription(`> ${note.reason}`)
+      .setFooter({ text: `AFK since <t:${note.created_at}:R> · they will see this when they next speak` });
     await message
       .reply({
-        content: `${user} is AFK: **${note.reason}** · since <t:${note.created_at}:R>`,
+        embeds: [card],
         allowedMentions: { parse: [], repliedUser: false },
       })
       .catch(() => {});

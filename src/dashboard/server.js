@@ -401,9 +401,12 @@ export function createApp(client) {
     const originalSend = res.send.bind(res);
     res.send = (body) => {
       if (typeof body === 'string' && req.session?.csrf && body.includes('<form method="post"')) {
+        // Keep every attribute that follows method="post" (action, style, class):
+        // inserting the token after the bare `post"` used to close the tag early
+        // and spill `action="...">` onto the page as text.
         body = body.replace(
-          /<form method="post"/g,
-          `<form method="post"><input type="hidden" name="_csrf" value="${req.session.csrf}">`,
+          /<form method="post"([^>]*)>/g,
+          `<form method="post"$1><input type="hidden" name="_csrf" value="${req.session.csrf}">`,
         );
       }
       return originalSend(body);
@@ -499,13 +502,34 @@ export function createApp(client) {
   });
 
   app.get('/', (req, res) => {
+    const privateMode = isPrivateMode();
+    // Public landing page: show the real servers only when this instance is not
+    // restricted to an allowlist. Sorting by size keeps the busiest ones first.
+    const liveGuilds = privateMode
+      ? []
+      : [...(client?.guilds?.cache?.values() ?? [])].filter((guild) => isGuildAllowed(guild.id));
+    const rail = liveGuilds
+      .sort((a, b) => (b.memberCount || 0) - (a.memberCount || 0))
+      .slice(0, 10)
+      .map((guild) => ({
+        name: guild.name,
+        members: guild.memberCount || 0,
+        icon: guild.iconURL({ size: 64, extension: 'png' }) || null,
+      }));
+    const stats = cachedGlobalStats();
     render(
       res,
       landingPage({
         ...viewBase(req),
-        stats: cachedGlobalStats(),
-        privateMode: isPrivateMode(),
+        stats,
+        privateMode,
         loginStatus: loginReadiness(),
+        invite: privateMode ? null : inviteUrl(),
+        rail,
+        network: {
+          servers: liveGuilds.length || stats.guilds,
+          members: liveGuilds.reduce((sum, guild) => sum + (guild.memberCount || 0), 0),
+        },
       }),
     );
   });

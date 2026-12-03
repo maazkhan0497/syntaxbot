@@ -10,9 +10,35 @@
  *   - 'member_rush' -> Member Rush 1 (MEMBER_RUSH_CATEGORY_SPECS)
  */
 import { ChannelType } from 'discord.js';
+import { getDesign, listDesigns } from './channel-designs.js';
 
 export const TEMPLATE_AOTR = 'aotr';
 export const TEMPLATE_MEMBER_RUSH = 'member_rush';
+
+/**
+ * The ten channel designs saved in channel-designs.js are offered by
+ * `/setupchannels` alongside the two hand-written templates. Their template id
+ * is `design:<key>` so it never collides with 'aotr' or 'member_rush'.
+ */
+export const TEMPLATE_DESIGN_PREFIX = 'design:';
+
+export function designKeyFor(template) {
+  const value = String(template || '');
+  return value.startsWith(TEMPLATE_DESIGN_PREFIX) ? value.slice(TEMPLATE_DESIGN_PREFIX.length) : null;
+}
+
+export function designTemplates() {
+  return listDesigns().map(({ key, display }) => ({
+    template: `${TEMPLATE_DESIGN_PREFIX}${key}`,
+    key,
+    label: `🎨 ${display}`,
+  }));
+}
+
+/** True when the template id names a saved design with a usable layout. */
+export function isDesignAvailable(template) {
+  return designKeyFor(template) !== null && getCategorySpecs(template).length > 0;
+}
 
 export const AOTR_CATEGORY_SPECS = [
   {
@@ -214,6 +240,19 @@ export const MEMBER_RUSH_CATEGORY_SPECS = [
 export const CATEGORY_SPECS = AOTR_CATEGORY_SPECS;
 
 export function getCategorySpecs(template = TEMPLATE_AOTR) {
+  const designKey = designKeyFor(template);
+  if (designKey) {
+    const design = getDesign(designKey);
+    if (!design) return [];
+    return design.groups
+      .map((group) => ({
+        name: String(group.title).slice(0, 100),
+        channels: group.channels
+          .map((name) => ({ name: String(name).trim().slice(0, 100), type: ChannelType.GuildText }))
+          .filter((channel) => channel.name.length > 0),
+      }))
+      .filter((group) => group.name.length > 0 && group.channels.length > 0);
+  }
   if (template === TEMPLATE_MEMBER_RUSH) return MEMBER_RUSH_CATEGORY_SPECS;
   return AOTR_CATEGORY_SPECS;
 }
@@ -226,12 +265,16 @@ export function countsFor(template = TEMPLATE_AOTR) {
   return { categories: specs.length, channels: specs.reduce((n, c) => n + c.channels.length, 0) };
 }
 
+// Discord lowercases ASCII in names, so compare case-insensitively: a rerun
+// then reuses what it created instead of adding a near-duplicate.
 export function findCategory(guild, name) {
-  return guild.channels.cache.find((ch) => ch.type === ChannelType.GuildCategory && ch.name === name) || null;
+  const wanted = String(name || '').toLowerCase();
+  return guild.channels.cache.find((ch) => ch.type === ChannelType.GuildCategory && ch.name.toLowerCase() === wanted) || null;
 }
 
 export function findChannel(guild, name) {
-  return guild.channels.cache.find((ch) => ch.type !== ChannelType.GuildCategory && ch.name === name) || null;
+  const wanted = String(name || '').toLowerCase();
+  return guild.channels.cache.find((ch) => ch.type !== ChannelType.GuildCategory && ch.name.toLowerCase() === wanted) || null;
 }
 
 /**
@@ -303,4 +346,7 @@ export async function applyServerStructure(guild, { onProgress, template = TEMPL
   return results;
 }
 
-export const __testing = { CATEGORY_SPECS, MEMBER_RUSH_CATEGORY_SPECS, countsFor, findCategory, findChannel, getCategorySpecs };
+export const __testing = {
+  CATEGORY_SPECS, MEMBER_RUSH_CATEGORY_SPECS, countsFor, findCategory, findChannel, getCategorySpecs,
+  designTemplates, designKeyFor, TEMPLATE_DESIGN_PREFIX,
+};

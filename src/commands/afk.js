@@ -1,5 +1,6 @@
-import { slash, respond, respondError, safeExecute } from './util.js';
-import { setAfk } from '../lib/afk.js';
+import { embed, slash, respond, respondError, safeExecute } from './util.js';
+import { config } from '../lib/config.js';
+import { getAfk, setAfk } from '../lib/afk.js';
 
 export const data = slash('afk', 'Set an AFK note that pings will show to other members')
   .addStringOption((option) => option
@@ -14,9 +15,24 @@ export async function execute(interaction) {
       return;
     }
     const reason = interaction.options.getString('reason')?.trim() || 'AFK';
+    const previous = getAfk(interaction.guildId, interaction.user.id);
     const note = setAfk(interaction.guildId, interaction.user.id, reason);
     await respond(interaction, {
-      content: `You are now AFK: **${note.reason}**. The note clears the next time you speak.`,
+      embeds: [embed({
+        title: previous ? '🌙 AFK note updated' : '🌙 You’re now AFK',
+        description: [
+          `> ${note.reason}`,
+          '',
+          'Anyone who pings you gets this note back, and it clears quietly the moment you next speak.',
+        ].join('\n'),
+        fields: [
+          { name: 'Set', value: `<t:${note.createdAt}:R>`, inline: true },
+          { name: 'Clears', value: 'Your next message', inline: true },
+          { name: 'Private', value: 'Only shown on pings', inline: true },
+        ],
+        footer: 'Change it any time with /afk',
+        color: config.colors.brand,
+      })],
       ephemeral: true,
     });
   });

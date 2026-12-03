@@ -302,10 +302,12 @@ export function guildCommandsPage({ user, loginUrl, guild, catalog, categories, 
   </div>
   ${categoryFilters(categories, catalog.length)}
   <div class="card" style="padding:8px 14px">
+    <div class="table-scroll">
     <table>
       <thead><tr><th>Command <span class="muted">(<b id="command-count">${catalog.length}</b>)</span></th><th>Description</th><th>Name</th><th style="text-align:right">Available</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>
+    </div>
     <div id="command-empty" class="no-results">No commands match that search.</div>
   </div>
   <script src="/commands.js" defer></script>
@@ -318,15 +320,15 @@ export function shopPreviewPage({ user, loginUrl, flash }) {
     const items = shopItems(category.key);
     const rows = items.map((item) => `
       <tr>
-        <td>${escapeHtml(item.name)}</td>
-        <td>${escapeHtml(item.rarity || '')}</td>
-        <td>${escapeHtml(String(item.price))}</td>
-        <td>${escapeHtml(item.description || '')}</td>
+        <td>${e(item.name)}</td>
+        <td>${e(item.rarity || '')}</td>
+        <td>${e(String(item.price))}</td>
+        <td>${e(item.description || '')}</td>
       </tr>`).join('');
     return `
       <section class="card">
-        <h2>${escapeHtml(category.emoji)} ${escapeHtml(category.label)}</h2>
-        <p class="muted">${escapeHtml(category.blurb)}</p>
+        <h2>${e(category.emoji)} ${e(category.label)}</h2>
+        <p class="muted">${e(category.blurb)}</p>
         <table class="data-table">
           <thead><tr><th>Item</th><th>Rarity</th><th>Price (Shards)</th><th>Description</th></tr></thead>
           <tbody>${rows || '<tr><td colspan="4" class="muted">No items</td></tr>'}</tbody>
