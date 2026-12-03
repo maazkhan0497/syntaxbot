@@ -385,6 +385,44 @@ button.small,.btn.small{min-height:36px}
 .lp-legal{flex-direction:column;align-items:flex-start}
 .lp-watermark{font-size:clamp(46px,22vw,92px)}
 .table-scroll{-webkit-overflow-scrolling:touch}
+/* greed-style landing page (base) */
+.greed-lp{min-height:100vh;background:#0c0c0e;color:#ececee;font:15px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;position:relative;overflow:hidden;padding:20px 16px 60px}
+.greed-lp .greed-stripes{position:fixed;inset:0;pointer-events:none;z-index:0;opacity:.35;background:repeating-linear-gradient(135deg,transparent 0 40px,rgba(239,68,68,.18) 40px 42px,transparent 42px 80px),repeating-linear-gradient(45deg,transparent 0 60px,rgba(34,197,94,.12) 60px 62px,transparent 62px 120px)}
+.greed-nav{position:relative;z-index:2;display:flex;align-items:center;justify-content:space-between;max-width:420px;margin:0 auto 18px}
+.greed-pill{display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;background:#16161a;color:#fff;font-size:13px;font-weight:600;text-decoration:none;border:1px solid #2a2a30}
+.greed-ribbon{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:#ef4444;color:#fff;font-size:11px}
+.greed-addlure{color:#fff;font-size:14px;font-weight:600;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+.greed-card{position:relative;z-index:2;max-width:420px;margin:0 auto;background:#121216;border:1px solid #23232a;border-radius:24px;padding:18px 18px 24px;box-shadow:0 30px 80px -40px #000}
+.greed-card-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.greed-identity{display:flex;align-items:center;gap:10px}
+.greed-avatar{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;font-weight:700;font-size:15px}
+.greed-name{font-weight:700;font-size:16px;color:#fff}
+.greed-burger{background:#1a1a20;border:1px solid #2a2a30;border-radius:12px;width:38px;height:38px;display:grid;place-items:center;gap:4px;padding:10px;cursor:pointer}
+.greed-burger span{display:block;width:100%;height:2px;background:#fff;border-radius:2px}
+.greed-hero{margin:8px 0 14px}
+.greed-title{font-size:34px;line-height:1.05;font-weight:800;letter-spacing:-.03em;margin:0;color:#fff}
+.greed-avatar-inline{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;font-weight:700;font-size:13px;vertical-align:middle;margin:0 4px}
+.greed-badge{display:inline-block;background:#ef4444;color:#fff;font-weight:800;padding:2px 10px;border-radius:10px;font-size:30px;vertical-align:middle}
+.greed-sub{color:#a1a1aa;font-size:14px;line-height:1.55;margin:0 0 18px}
+.greed-cta-wrap{display:flex;justify-content:center;margin:18px 0 12px}
+.greed-cta{display:inline-flex;align-items:center;gap:10px;padding:13px 22px;border-radius:14px;background:#7c3aed;color:#fff;font-weight:700;font-size:15px;text-decoration:none;box-shadow:0 12px 30px -12px #7c3aed}
+.greed-cta:hover{text-decoration:none;background:#6d28d9}
+.greed-discord-icon{display:inline-grid;place-items:center}
+.greed-meta{color:#71717a;font-size:12.5px;text-align:center;margin:4px 0 0}
+.greed-meta b{color:#ececee}
+.greed-menu-wrap{position:relative}
+.greed-menu{position:absolute;right:0;top:46px;min-width:180px;background:#16161a;border:1px solid #2a2a30;border-radius:14px;padding:6px;z-index:50;box-shadow:0 20px 40px -20px #000}
+.greed-menu[hidden]{display:none}
+.greed-menu a{display:block;padding:9px 12px;border-radius:8px;color:#ececee;font-size:13.5px;font-weight:500;text-decoration:none}
+.greed-menu a:hover{background:#ffffff0f;text-decoration:none}
+/* greed-style landing page responsive fixes */
+.greed-title{font-size:clamp(26px,8vw,34px)}
+.greed-badge{font-size:clamp(22px,7vw,30px)}
+.greed-cta{width:100%;justify-content:center}
+.greed-nav{flex-wrap:wrap;gap:12px;justify-content:center}
+.greed-card{padding:16px 14px 20px}
+.greed-sub{font-size:13.5px}
+.greed-meta{font-size:12px}
 }
 `;
 
@@ -435,7 +473,7 @@ export function layout({ title, user, loginUrl, body, active = '', flash = null,
 ${banner}
 ${nav({ user, loginUrl, active, invite })}
 ${body}
-${footer || '<footer class="foot">SyntaxBot · self-hosted Discord bot · original implementation</footer>'}
+${footer ?? '<footer class="foot">SyntaxBot · self-hosted Discord bot · original implementation</footer>'}
 </body>
 </html>`;
 }
@@ -506,7 +544,16 @@ export function landingPage({ user, loginUrl, stats, flash, loginStatus, invite 
         <span class="greed-avatar" aria-hidden="true">S</span>
         <span class="greed-name">SyntaxBot</span>
       </div>
-      <button class="greed-burger" type="button" aria-label="Menu"><span></span><span></span><span></span></button>
+      <div class="greed-menu-wrap">
+        <button class="greed-burger" type="button" aria-label="Menu" aria-expanded="false" aria-controls="greed-menu"><span></span><span></span><span></span></button>
+        <div class="greed-menu" id="greed-menu" hidden>
+          <a href="/commands">Commands</a>
+          <a href="/shop">Shop</a>
+          <a href="/dashboard">Dashboard</a>
+          <a href="/admin">Owner panel</a>
+          <a href="/auth/login">Sign in</a>
+        </div>
+      </div>
     </header>
 
     <div class="greed-hero">
@@ -536,6 +583,27 @@ export function landingPage({ user, loginUrl, stats, flash, loginStatus, invite 
   </section>
 
   <div class="greed-stripes" aria-hidden="true"></div>
+  <script>
+  (() => {
+    const burger = document.querySelector('.greed-burger');
+    const menu = document.querySelector('#greed-menu');
+    if (!burger || !menu) return;
+    burger.addEventListener('click', () => {
+      const open = menu.hasAttribute('hidden');
+      if (open) menu.removeAttribute('hidden'); else menu.setAttribute('hidden', '');
+      burger.setAttribute('aria-expanded', String(open));
+    });
+    document.addEventListener('click', (ev) => {
+      if (!menu.contains(ev.target) && !burger.contains(ev.target)) {
+        menu.setAttribute('hidden', '');
+        burger.setAttribute('aria-expanded', 'false');
+      }
+    });
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') { menu.setAttribute('hidden', ''); burger.setAttribute('aria-expanded', 'false'); }
+    });
+  })();
+  </script>
 </main>`;
 
   // Extra CSS for the greed-style landing, injected via a style tag in the body.

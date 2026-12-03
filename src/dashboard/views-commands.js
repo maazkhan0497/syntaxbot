@@ -195,8 +195,22 @@ export function commandsPage({ user, loginUrl, catalog, categories, flash }) {
     })
     .join('');
 
-  const body = `<main>
+  const body = `<main class="greed-lp">
   ${flashBlock(flash)}
+  <div class="greed-stripes" aria-hidden="true"></div>
+  <nav class="greed-nav">
+    <a class="greed-pill" href="/"><span class="greed-ribbon" aria-hidden="true">★</span> New bot</a>
+    <div class="greed-menu-wrap">
+      <button class="greed-burger" type="button" aria-label="Menu" aria-expanded="false" aria-controls="greed-cmd-menu"><span></span><span></span><span></span></button>
+      <div class="greed-menu" id="greed-cmd-menu" hidden>
+        <a href="/">Home</a>
+        <a href="/commands">Commands</a>
+        <a href="/shop">Shop</a>
+        <a href="/dashboard">Dashboard</a>
+      </div>
+    </div>
+    <a class="greed-addlure" href="/commands">Commands <span aria-hidden="true">-&gt;</span></a>
+  </nav>
   <section class="page-hero">
     <span class="eyebrow">Command library</span>
     <h1>Every command, one place.</h1>
@@ -230,6 +244,23 @@ export function commandsPage({ user, loginUrl, catalog, categories, flash }) {
     </div>
   </div>
   <script src="/commands.js" defer></script>
+  <script>
+  (() => {
+    const burger = document.querySelector('.greed-burger');
+    const menu = document.querySelector('#greed-cmd-menu');
+    if (!burger || !menu) return;
+    burger.addEventListener('click', () => {
+      const open = menu.hasAttribute('hidden');
+      if (open) menu.removeAttribute('hidden'); else menu.setAttribute('hidden', '');
+      burger.setAttribute('aria-expanded', String(open));
+    });
+    document.addEventListener('click', (ev) => {
+      if (!menu.contains(ev.target) && !burger.contains(ev.target)) {
+        menu.setAttribute('hidden', ''); burger.setAttribute('aria-expanded', 'false');
+      }
+    });
+  })();
+  </script>
 </main>`;
   return layout({ title: 'Commands', user, loginUrl, body, active: 'commands' });
 }
