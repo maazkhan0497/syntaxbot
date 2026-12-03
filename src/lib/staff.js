@@ -58,6 +58,7 @@ export function updateStaffSettings(guildId, patch) {
     'announcement_channel_id', 'log_channel_id', 'announce_default', 'ping_default', 'message_template',
     'strikes_enabled', 'owner_role_id', 'coowner_role_id',
     'ticket_category_id', 'ticket_support_role_id', 'ticket_max_per_user', 'ticket_naming',
+    'ticket_questions', 'ticket_claim_mode', 'ticket_autoclose_hours', 'ticket_rating_enabled', 'ticket_transcripts_enabled',
   ]);
   const entries = Object.entries(patch).filter(([key]) => allowed.has(key));
   if (!entries.length) return getStaffSettings(guildId);

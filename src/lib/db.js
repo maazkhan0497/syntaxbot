@@ -282,6 +282,12 @@ CREATE TABLE IF NOT EXISTS support_tickets (
   channel_id  TEXT NOT NULL,
   opener_id   TEXT NOT NULL,
   status      TEXT NOT NULL DEFAULT 'open',
+  claimed_by  TEXT,
+  form_answers TEXT NOT NULL DEFAULT '[]',
+  close_reason TEXT,
+  rating      INTEGER,
+  autoclose_excluded INTEGER NOT NULL DEFAULT 0,
+  last_activity INTEGER NOT NULL DEFAULT 0,
   created_at  INTEGER NOT NULL DEFAULT 0,
   closed_at   INTEGER,
   closed_by   TEXT
@@ -289,6 +295,18 @@ CREATE TABLE IF NOT EXISTS support_tickets (
 CREATE INDEX IF NOT EXISTS idx_support_tickets_guild ON support_tickets (guild_id, status);
 CREATE INDEX IF NOT EXISTS idx_support_tickets_channel ON support_tickets (channel_id);
 `);
+  const addTicketCol = (column, sql) => {
+    const exists = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='support_tickets'").all();
+    if (!exists.length) return;
+    const cols = db.prepare('PRAGMA table_info(support_tickets)').all().map((r) => r.name);
+    if (!cols.includes(column)) db.exec(`ALTER TABLE support_tickets ADD COLUMN ${sql}`);
+  };
+  addTicketCol('claimed_by', 'claimed_by TEXT');
+  addTicketCol('form_answers', "form_answers TEXT NOT NULL DEFAULT '[]'");
+  addTicketCol('close_reason', 'close_reason TEXT');
+  addTicketCol('rating', 'rating INTEGER');
+  addTicketCol('autoclose_excluded', 'autoclose_excluded INTEGER NOT NULL DEFAULT 0');
+  addTicketCol('last_activity', 'last_activity INTEGER NOT NULL DEFAULT 0');
   const addCol = (table, column, sql) => {
     const exists = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").all(table);
     if (!exists.length) return;
@@ -299,6 +317,11 @@ CREATE INDEX IF NOT EXISTS idx_support_tickets_channel ON support_tickets (chann
   addCol('staff_settings', 'ticket_support_role_id', 'ticket_support_role_id TEXT');
   addCol('staff_settings', 'ticket_max_per_user', 'ticket_max_per_user INTEGER NOT NULL DEFAULT 1');
   addCol('staff_settings', 'ticket_naming', "ticket_naming TEXT NOT NULL DEFAULT 'ticket-{user}'");
+  addCol('staff_settings', 'ticket_questions', "ticket_questions TEXT NOT NULL DEFAULT '[]'");
+  addCol('staff_settings', 'ticket_claim_mode', "ticket_claim_mode TEXT NOT NULL DEFAULT 'view-reply'");
+  addCol('staff_settings', 'ticket_autoclose_hours', 'ticket_autoclose_hours INTEGER NOT NULL DEFAULT 0');
+  addCol('staff_settings', 'ticket_rating_enabled', 'ticket_rating_enabled INTEGER NOT NULL DEFAULT 1');
+  addCol('staff_settings', 'ticket_transcripts_enabled', 'ticket_transcripts_enabled INTEGER NOT NULL DEFAULT 1');
   if (version < 24) db.pragma('user_version = 24');
   log.info(`database ready at ${filename}`);
   return db;

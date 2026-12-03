@@ -82,6 +82,25 @@ const tickets = new SlashCommandSubcommandBuilder()
   )
   .addStringOption((option) =>
     option.setName('naming').setDescription('Ticket channel name template, use {user}').setMaxLength(40),
+  )
+  .addStringOption((option) =>
+    option.setName('questions').setDescription('Comma-separated intake questions (max 5)').setMaxLength(500),
+  )
+  .addStringOption((option) =>
+    option.setName('claim_mode').setDescription('Claim mode: view-reply, view-only, claimer-only').addChoices(
+      { name: 'view-reply', value: 'view-reply' },
+      { name: 'view-only', value: 'view-only' },
+      { name: 'claimer-only-view', value: 'claimer-only-view' },
+    ),
+  )
+  .addIntegerOption((option) =>
+    option.setName('autoclose_hours').setDescription('Auto-close after N hours of inactivity (0 = off)').setMinValue(0).setMaxValue(720),
+  )
+  .addBooleanOption((option) =>
+    option.setName('rating').setDescription('Ask for a rating after close'),
+  )
+  .addBooleanOption((option) =>
+    option.setName('transcripts').setDescription('Post transcripts to the log channel'),
   );
 
 const channel = new SlashCommandSubcommandBuilder()
@@ -203,6 +222,11 @@ export async function execute(interaction) {
         const supportRole = interaction.options.getRole('support_role');
         const maxPerUser = interaction.options.getInteger('max_per_user');
         const naming = interaction.options.getString('naming');
+        const questions = interaction.options.getString('questions');
+        const claimMode = interaction.options.getString('claim_mode');
+        const autocloseHours = interaction.options.getInteger('autoclose_hours');
+        const rating = interaction.options.getBoolean('rating');
+        const transcripts = interaction.options.getBoolean('transcripts');
         const { updateStaffSettings } = await import('../lib/staff.js');
         const patch = {};
         if (logChannel) patch.log_channel_id = logChannel.id;
@@ -210,6 +234,11 @@ export async function execute(interaction) {
         if (supportRole) patch.ticket_support_role_id = supportRole.id;
         if (maxPerUser !== null) patch.ticket_max_per_user = maxPerUser;
         if (naming) patch.ticket_naming = naming;
+        if (questions !== null) patch.ticket_questions = JSON.stringify(questions.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 5));
+        if (claimMode) patch.ticket_claim_mode = claimMode;
+        if (autocloseHours !== null) patch.ticket_autoclose_hours = autocloseHours;
+        if (rating !== null) patch.ticket_rating_enabled = rating ? 1 : 0;
+        if (transcripts !== null) patch.ticket_transcripts_enabled = transcripts ? 1 : 0;
         if (Object.keys(patch).length === 0) {
           await respond(interaction, { content: 'No change: pass at least one option.', ephemeral: true });
           return;
@@ -221,6 +250,11 @@ export async function execute(interaction) {
         if (supportRole) parts.push(`support role → ${supportRole}`);
         if (maxPerUser !== null) parts.push(`max per user → ${maxPerUser}`);
         if (naming) parts.push(`naming → ${naming}`);
+        if (questions !== null) parts.push(`questions → ${questions}`);
+        if (claimMode) parts.push(`claim mode → ${claimMode}`);
+        if (autocloseHours !== null) parts.push(`autoclose → ${autocloseHours}h`);
+        if (rating !== null) parts.push(`rating → ${rating}`);
+        if (transcripts !== null) parts.push(`transcripts → ${transcripts}`);
         await respond(interaction, { content: `Ticket settings updated: ${parts.join(', ')}.`, ephemeral: true });
         return;
       }
