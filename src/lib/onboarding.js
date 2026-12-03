@@ -67,15 +67,6 @@ export async function configureOnboarding(guild, { verificationChannel = null, r
 export async function sendOnboarding(member) {
   const guild = member.guild;
   const settings = getVerifySettings(guild.id);
-  let channel = null;
-  if (settings.channel_id) {
-    channel = await guild.channels.fetch(settings.channel_id).catch(() => null);
-  }
-  if (!channel?.isTextBased()) {
-    channel = guild.systemChannel || guild.channels.cache.find((c) => c.isTextBased()) || null;
-  }
-  if (!channel) return;
-
   const messages = [];
   try {
     const embed = new EmbedBuilder()
@@ -98,8 +89,8 @@ export async function sendOnboarding(member) {
       .setFooter({ text: 'This guide will be removed automatically as you progress.' });
 
     const url = verifyUrl(guild.id);
-    const msg = await channel.send({
-      content: `${member}`,
+    // Send the guide as a DM so only the new member sees it.
+    const msg = await member.send({
       embeds: [embed],
       components: [
         {
@@ -114,11 +105,10 @@ export async function sendOnboarding(member) {
           ],
         },
       ],
-      allowedMentions: { users: [member.id], parse: [] },
     });
     messages.push(msg);
   } catch (error) {
-    // ignore
+    // ignore (DMs may be disabled)
   }
 
   GUIDE_MESSAGES.set(key(guild.id, member.id), messages);
