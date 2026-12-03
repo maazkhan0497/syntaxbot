@@ -72,6 +72,8 @@ import {
   handleGiveawayMessage, handleGiveawayReaction, handleGiveawayReactionRemove, startGiveawayScheduler,
 } from './lib/giveaway.js';
 import { handleGiveawayPanelComponent, handleGiveawayPanelMessage } from './lib/giveaway-panel.js';
+import { handleTicketPanelMessage, handleTicketPanelComponent } from './lib/ticket-panel.js';
+import { handleSupportMessage, handleSupportComponent, closeTicketCommand, closeTicket, getTicketByChannel } from './lib/support-tickets.js';
 import { handleRpgMessageCommand } from './lib/rpg-message-router.js';
 import { handleChannelDesignMessage, handleChannelDesignComponent } from './lib/channel-designs.js';
 
@@ -305,6 +307,21 @@ async function main() {
       if (await handleLockMessage(message)) return;
       if (await handleGiveawayMessage(message)) return;
       if (await handleGiveawayPanelMessage(message)) return;
+      if (await handleTicketPanelMessage(message)) return;
+      if (await handleSupportMessage(message)) return;
+      // bare `close` inside a ticket channel closes it.
+      if (closeTicketCommand(message)) {
+        const row = getTicketByChannel(message.channel.id);
+        if (row && row.status === 'open') {
+          const member = message.member;
+          const isOpener = row.opener_id === message.author.id;
+          const canManage = member?.permissions?.has?.(PermissionFlagsBits.ManageChannels) || member?.permissions?.has?.(PermissionFlagsBits.ManageGuild) || member?.permissions?.has?.(PermissionFlagsBits.Administrator);
+          if (isOpener || canManage) {
+            await closeTicket({ channel: message.channel, closer: message.author, client: message.client });
+            return;
+          }
+        }
+      }
       if (await handleRpgMessageCommand(message)) return;
       if (await handleChannelDesignMessage(message)) return;
       if (message.content.trim().toLowerCase() === 'testlevel') {
@@ -558,6 +575,8 @@ async function main() {
     if (await handleSetupChannelsComponent(interaction)) return;
     if (await handleSetupPermissionsComponent(interaction)) return;
     if (await handleGiveawayPanelComponent(interaction)) return;
+    if (await handleTicketPanelComponent(interaction)) return;
+    if (await handleSupportComponent(interaction)) return;
     if (!interaction.isChatInputCommand()) return;
     // `/help` is public: it works in DMs and in any server, even when the bot is
     // running in private mode, so people can always look up how to use it.
@@ -636,7 +655,7 @@ async function main() {
       await guild.commands
         .set(commandPayload)
         .then(() => log.info(`registered ${commandPayload.length} commands in new guild ${guild.name}`))
-        .catch((error) => log.warn(`could not register commands in ${guild.name}`, error.message));
+        .catch((error) => log.warn(`could not register commands in new guild ${guild.name}`, error.message));
     }
   });
 
@@ -646,7 +665,7 @@ async function main() {
     // what makes the state visible to moderators and lets us clean it up after
     // verification. A failure here is logged and the member can still verify.
     await assignUnverifiedOnJoin(member).catch((error) => log.error('could not assign the Unverified role', error.message));
-    await sendOnboarding(member).catch((error) => log.error('onboarding guide failed', error.message));
+    await sendOnboarding(member).catch((error) => log.error('onboarding guide failed', error));
     // Identify the invite exactly once per join: the welcome message and the
     // weekly staff invite quota both read this one delta.
     const joined = await identifyInviteJoin(member.guild).catch(() => null);
