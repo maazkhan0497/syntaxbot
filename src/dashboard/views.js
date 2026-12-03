@@ -16,8 +16,6 @@ html{scroll-behavior:smooth;scrollbar-color:#4a4a52 #0a0a0c}
 body{margin:0;min-height:100vh;background:var(--bg);
 color:var(--text);font:15px/1.6 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
 -webkit-font-smoothing:antialiased;overflow-x:hidden}
-.glow{position:fixed;top:-46vh;left:50%;transform:translateX(-50%);width:min(1600px,120vw);height:90vh;z-index:0;pointer-events:none;
-background:radial-gradient(closest-side,rgba(255,255,255,.07),transparent 72%)}
 header.top,main,footer.foot{position:relative;z-index:1}
 a{color:var(--brand2);text-decoration:none}a:hover{text-decoration:underline}
 :focus-visible{outline:2px solid var(--brand2);outline-offset:2px}
@@ -318,34 +316,6 @@ justify-content:space-between;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var
 .lp-section{padding-top:56px}
 .lp-cta-card{padding:26px 22px}
 }
-/* ---- motion: spring curves, so hovers, presses and page loads settle
-   like a damped spring instead of snapping. Hardware-friendly properties only. */
-header.top{animation:header-in .72s var(--spring) both}
-header.top nav>a,button,.btn,.user,.ghost,nav.tabs a{transition-timing-function:var(--spring-soft)}
-header.top nav>a,button,.btn{
-transition:transform .52s var(--spring),background .24s var(--ease-out),color .2s,
-box-shadow .32s var(--ease-out),border-color .28s var(--ease-out),border-radius .3s var(--ease-out)}
-header.top nav>a.on{box-shadow:inset 0 0 0 1px var(--line2),0 8px 20px -14px #000;animation:nav-set .5s var(--spring) both}
-.user,.ghost{transition:transform .48s var(--spring),background .24s var(--ease-out),color .2s,box-shadow .3s var(--ease-out)}
-.command,.guild,.lp-card,.lp-server,.card{
-transition:transform .55s var(--spring),border-color .3s var(--ease-out),box-shadow .42s var(--ease-out)}
-nav.tabs a{transition:transform .45s var(--spring),background .22s var(--ease-out),color .2s,border-color .22s}
-nav.tabs a.active{animation:nav-set .46s var(--spring) both}
-@media(hover:hover){
-header.top nav>a:hover,button:hover,.btn:hover,.user:hover,.ghost:hover,nav.tabs a:hover{transform:translateY(-1px)}
-header.top nav>a:hover{transform:translateY(-1px) scale(1.035)}
-nav.tabs a:hover{transform:translateY(-1px)}
-.command:hover,.guild:hover,.lp-card:hover{transform:translateY(-4px) scale(1.006)}
-.lp-server:hover{transform:translateY(-2px)}
-}
-header.top nav>a:active,button:active,.btn:active,nav.tabs a:active{transform:translateY(0) scale(.95);transition-duration:.1s}
-.command:active,.guild:active{transform:translateY(-1px) scale(.994);transition-duration:.12s}
-@keyframes header-in{from{opacity:0;transform:translateY(-16px) scale(.99)}to{opacity:1;transform:none}}
-@keyframes nav-set{from{transform:scale(.9)}to{transform:none}}
-@media(hover:none){
-header.top nav>a:hover,button:hover,.btn:hover,.command:hover,.guild:hover,.lp-card:hover,
-.user:hover,.ghost:hover,nav.tabs a:hover{transform:none}
-}
 @media(max-width:640px){
 header.top{position:sticky;top:0;width:100%;margin:0;padding:7px 12px;border-radius:0;gap:8px}
 .brand{font-size:14.5px;min-width:0}
@@ -469,7 +439,6 @@ export function layout({ title, user, loginUrl, body, active = '', flash = null,
 <link rel="stylesheet" href="/app.css?v=${DASHBOARD_CSS_VERSION}">
 </head>
 <body>
-<div class="glow" aria-hidden="true"></div>
 ${banner}
 ${nav({ user, loginUrl, active, invite })}
 ${body}
@@ -527,118 +496,95 @@ export function landingPage({ user, loginUrl, stats, flash, loginStatus, invite 
   const servers = Number(network?.servers ?? stats.guilds ?? 0);
   const members = Number(network?.members ?? 0);
   const joinHref = invite || (user ? '/dashboard' : loginUrl);
-  const ctaLabel = invite ? 'Add to Discord' : user ? 'Open the dashboard' : 'Sign in with Discord';
+  const ctaLabel = invite ? 'Add to Discord' : user ? 'Open dashboard' : 'Sign in with Discord';
 
-  const body = `<main class="greed-lp">
+  const body = `<main class="bleed-lp">
   ${flashBlock(flash)}
   ${loginNotice(loginStatus)}
 
-  <nav class="greed-nav">
-    <a class="greed-pill" href="/commands"><span class="greed-ribbon" aria-hidden="true">★</span> New bot</a>
-    <a class="greed-addlure" href="${e(joinHref)}">Add lure <span aria-hidden="true">-&gt;</span></a>
+  <nav class="bleed-nav">
+    <a class="bleed-brand" href="/">SyntaxBot</a>
+    <div class="bleed-nav-links">
+      <a href="/commands">Commands</a>
+      <a href="/shop">Shop</a>
+      <a href="/healthz">Status</a>
+      <a href="/dashboard">Dashboard</a>
+    </div>
+    <div class="bleed-nav-actions">
+      ${user ? `<a class="bleed-link" href="/auth/logout">Sign out</a><a class="bleed-btn" href="/dashboard">Dashboard</a>` : `<a class="bleed-link" href="${e(loginUrl)}">Log in</a><a class="bleed-btn" href="${e(joinHref)}">Invite to Discord</a>`}
+    </div>
   </nav>
 
-  <section class="greed-card">
-    <header class="greed-card-head">
-      <div class="greed-identity">
-        <span class="greed-avatar" aria-hidden="true">S</span>
-        <span class="greed-name">SyntaxBot</span>
-      </div>
-      <div class="greed-menu-wrap">
-        <button class="greed-burger" type="button" aria-label="Menu" aria-expanded="false" aria-controls="greed-menu"><span></span><span></span><span></span></button>
-        <div class="greed-menu" id="greed-menu" hidden>
-          <a href="/commands">Commands</a>
-          <a href="/shop">Shop</a>
-          <a href="/dashboard">Dashboard</a>
-          <a href="/admin">Owner panel</a>
-          <a href="/auth/login">Sign in</a>
-        </div>
-      </div>
-    </header>
-
-    <div class="greed-hero">
-      <h1 class="greed-title">
-        SyntaxBot <span class="greed-avatar-inline" aria-hidden="true">S</span> is<br>
-        Discord's<br>
-        powerful<br>
-        <span class="greed-badge">all-in-one</span> app
-      </h1>
+  <section class="bleed-hero">
+    <h1>SyntaxBot is Discord's<br>premier all-in-one app</h1>
+    <p class="bleed-sub">Meet the bot that handles moderation, levels, economy, giveaways, welcome and logging — so you can spend time with your community instead of managing it.</p>
+    <div class="bleed-hero-actions">
+      <a class="bleed-btn bleed-btn-primary" href="${e(joinHref)}">${ctaLabel}</a>
+      <a class="bleed-btn bleed-btn-ghost" href="/commands">View commands</a>
     </div>
-
-    <p class="greed-sub">
-      SyntaxBot handles moderation, levels, economy, giveaways, welcome and logging,
-      so you can spend time with your community instead of managing it. Free to add and set up in a minute.
-    </p>
-
-    <div class="greed-cta-wrap">
-      <a class="greed-cta" href="${e(joinHref)}">
-        <span class="greed-discord-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M20.317 4.369a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.292a.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.099.246.197.373.291a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03z"/></svg>
-        </span>
-        ${ctaLabel}
-      </a>
-    </div>
-
-    <p class="greed-meta">Running in <b>${servers.toLocaleString('en-US')}</b> servers${members ? ` with <b>${members.toLocaleString('en-US')}</b> members` : ''}</p>
+    <p class="bleed-stats">Powering <b>${servers.toLocaleString('en-US')}</b> servers across <b>${members.toLocaleString('en-US')}</b> members</p>
   </section>
 
-  <div class="greed-stripes" aria-hidden="true"></div>
-  <script>
-  (() => {
-    const burger = document.querySelector('.greed-burger');
-    const menu = document.querySelector('#greed-menu');
-    if (!burger || !menu) return;
-    burger.addEventListener('click', () => {
-      const open = menu.hasAttribute('hidden');
-      if (open) menu.removeAttribute('hidden'); else menu.setAttribute('hidden', '');
-      burger.setAttribute('aria-expanded', String(open));
-    });
-    document.addEventListener('click', (ev) => {
-      if (!menu.contains(ev.target) && !burger.contains(ev.target)) {
-        menu.setAttribute('hidden', '');
-        burger.setAttribute('aria-expanded', 'false');
-      }
-    });
-    document.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Escape') { menu.setAttribute('hidden', ''); burger.setAttribute('aria-expanded', 'false'); }
-    });
-  })();
-  </script>
+  <section class="bleed-features">
+    <div class="bleed-feature">
+      <h3>Moderation</h3>
+      <p>Keep your community clean with automated filters, anti-raid and anti-nuke protection.</p>
+    </div>
+    <div class="bleed-feature">
+      <h3>Levels &amp; economy</h3>
+      <p>Reward activity with XP, ranks and a shard-based economy your members will love.</p>
+    </div>
+    <div class="bleed-feature">
+      <h3>Giveaways</h3>
+      <p>Run fair, automated giveaways with one command and let the bot handle the rest.</p>
+    </div>
+    <div class="bleed-feature">
+      <h3>Welcome &amp; logging</h3>
+      <p>Greet new members and keep a full audit trail of everything that happens.</p>
+    </div>
+  </section>
+
+  <footer class="bleed-foot">
+    <span>SyntaxBot · self-hosted Discord bot · not affiliated with Discord Inc.</span>
+    <nav><a href="/commands">Commands</a><a href="/shop">Shop</a><a href="/healthz">Status</a></nav>
+  </footer>
 </main>`;
 
-  // Extra CSS for the greed-style landing, injected via a style tag in the body.
-  const greedCss = `<style>
-    .greed-lp{min-height:100vh;background:#0c0c0e;color:#ececee;font:15px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;position:relative;overflow:hidden;padding:20px 16px 60px}
-    .greed-lp .greed-stripes{position:fixed;inset:0;pointer-events:none;z-index:0;opacity:.35;background:
-      repeating-linear-gradient(135deg,transparent 0 40px,rgba(239,68,68,.18) 40px 42px,transparent 42px 80px),
-      repeating-linear-gradient(45deg,transparent 0 60px,rgba(34,197,94,.12) 60px 62px,transparent 62px 120px)}
-    .greed-nav{position:relative;z-index:2;display:flex;align-items:center;justify-content:space-between;max-width:420px;margin:0 auto 18px}
-    .greed-pill{display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;background:#16161a;color:#fff;font-size:13px;font-weight:600;text-decoration:none;border:1px solid #2a2a30}
-    .greed-ribbon{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:#ef4444;color:#fff;font-size:11px}
-    .greed-addlure{color:#fff;font-size:14px;font-weight:600;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
-    .greed-card{position:relative;z-index:2;max-width:420px;margin:0 auto;background:#121216;border:1px solid #23232a;border-radius:24px;padding:18px 18px 24px;box-shadow:0 30px 80px -40px #000}
-    .greed-card-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
-    .greed-identity{display:flex;align-items:center;gap:10px}
-    .greed-avatar{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;font-weight:700;font-size:15px}
-    .greed-name{font-weight:700;font-size:16px;color:#fff}
-    .greed-burger{background:#1a1a20;border:1px solid #2a2a30;border-radius:12px;width:38px;height:38px;display:grid;place-items:center;gap:4px;padding:10px;cursor:pointer}
-    .greed-burger span{display:block;width:100%;height:2px;background:#fff;border-radius:2px}
-    .greed-hero{margin:8px 0 14px}
-    .greed-title{font-size:34px;line-height:1.05;font-weight:800;letter-spacing:-.03em;margin:0;color:#fff}
-    .greed-avatar-inline{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;font-weight:700;font-size:13px;vertical-align:middle;margin:0 4px}
-    .greed-badge{display:inline-block;background:#ef4444;color:#fff;font-weight:800;padding:2px 10px;border-radius:10px;font-size:30px;vertical-align:middle}
-    .greed-sub{color:#a1a1aa;font-size:14px;line-height:1.55;margin:0 0 18px}
-    .greed-cta-wrap{display:flex;justify-content:center;margin:18px 0 12px}
-    .greed-cta{display:inline-flex;align-items:center;gap:10px;padding:13px 22px;border-radius:14px;background:#7c3aed;color:#fff;font-weight:700;font-size:15px;text-decoration:none;box-shadow:0 12px 30px -12px #7c3aed}
-    .greed-cta:hover{text-decoration:none;background:#6d28d9}
-    .greed-discord-icon{display:inline-grid;place-items:center}
-    .greed-meta{color:#71717a;font-size:12.5px;text-align:center;margin:4px 0 0}
-    .greed-meta b{color:#ececee}
+  const bleedCss = `<style>
+    .bleed-lp{min-height:100vh;background:#0a0a0a;color:#e5e5e5;font:15px/1.6 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+    .bleed-nav{display:flex;align-items:center;justify-content:space-between;max-width:1120px;margin:0 auto;padding:20px 24px;gap:24px}
+    .bleed-brand{font-weight:700;font-size:18px;color:#fff;text-decoration:none}
+    .bleed-nav-links{display:flex;gap:24px;font-size:14px}
+    .bleed-nav-links a{color:#a3a3a3;text-decoration:none}
+    .bleed-nav-links a:hover{color:#fff}
+    .bleed-nav-actions{display:flex;align-items:center;gap:12px}
+    .bleed-link{color:#a3a3a3;text-decoration:none;font-size:14px}
+    .bleed-link:hover{color:#fff}
+    .bleed-btn{display:inline-flex;align-items:center;padding:9px 18px;border-radius:8px;font-size:14px;font-weight:600;text-decoration:none;background:#1f1f1f;color:#fff;border:1px solid #2a2a2a;transition:background .15s,border-color .15s}
+    .bleed-btn:hover{background:#2a2a2a;border-color:#3a3a3a;text-decoration:none}
+    .bleed-btn-primary{background:#fff;color:#0a0a0a;border-color:#fff}
+    .bleed-btn-primary:hover{background:#e5e5e5}
+    .bleed-btn-ghost{background:transparent}
+    .bleed-hero{text-align:center;max-width:760px;margin:0 auto;padding:96px 24px 64px}
+    .bleed-hero h1{font-size:clamp(36px,6vw,64px);font-weight:700;letter-spacing:-.03em;line-height:1.05;margin:0 0 20px;color:#fff}
+    .bleed-sub{color:#a3a3a3;font-size:17px;line-height:1.6;margin:0 0 32px}
+    .bleed-hero-actions{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-bottom:32px}
+    .bleed-stats{color:#737373;font-size:14px}
+    .bleed-stats b{color:#e5e5e5}
+    .bleed-features{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:1px;background:#1a1a1a;max-width:1120px;margin:0 auto 64px;border:1px solid #1a1a1a;border-radius:12px;overflow:hidden}
+    .bleed-feature{background:#0a0a0a;padding:32px 28px}
+    .bleed-feature h3{margin:0 0 8px;font-size:16px;font-weight:600;color:#fff}
+    .bleed-feature p{margin:0;color:#a3a3a3;font-size:14px;line-height:1.6}
+    .bleed-foot{max-width:1120px;margin:0 auto;padding:32px 24px;border-top:1px solid #1a1a1a;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:16px;font-size:13px;color:#737373}
+    .bleed-foot nav{display:flex;gap:20px}
+    .bleed-foot a{color:#a3a3a3;text-decoration:none}
+    .bleed-foot a:hover{color:#fff}
+    @media(max-width:720px){.bleed-nav-links{display:none}.bleed-hero{padding:64px 20px 40px}}
   </style>`;
 
   const banner = ``;
   const footer = ``;
-  return layout({ title: "Discord's powerful all-in-one app", user, loginUrl, body: greedCss + body, banner, footer, invite });
+  return layout({ title: 'SyntaxBot — Discord all-in-one bot', user, loginUrl, body: bleedCss + body, banner, footer, invite });
 }
 
 export function loginNotice(status) {
