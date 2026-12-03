@@ -1,3 +1,11 @@
+/**
+ * Staff team: the rank ladder, promotion announcements and activity quotas.
+ *
+ * Promotion messages are templates, so a server can restyle its announcement
+ * without a code change. The ladder carries the quota targets /staffquota
+ * measures, and activity comes from the existing message_counts / xp_daily
+ * buckets over the same period bounds the leaderboards use.
+ */
 import { EmbedBuilder, PermissionsBitField } from 'discord.js';
 import { getDb } from './db.js';
 import { getLeaderboardSettings, leaderboardRange } from './leaderboards.js';
@@ -50,6 +58,7 @@ export function updateStaffSettings(guildId, patch) {
     'announcement_channel_id', 'log_channel_id', 'announce_default', 'ping_default', 'message_template',
     'strikes_enabled', 'owner_role_id', 'coowner_role_id',
     'ticket_category_id', 'ticket_support_role_id', 'ticket_max_per_user', 'ticket_naming',
+    'ticket_questions', 'ticket_claim_mode', 'ticket_autoclose_hours', 'ticket_rating_enabled', 'ticket_transcripts_enabled',
   ]);
   const entries = Object.entries(patch).filter(([key]) => allowed.has(key));
   if (!entries.length) return getStaffSettings(guildId);
