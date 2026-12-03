@@ -65,6 +65,25 @@ const ai = new SlashCommandSubcommandBuilder()
     option.setName('enabled').setDescription('Turn AI replies on (true) or off (false)').setRequired(true),
   );
 
+const tickets = new SlashCommandSubcommandBuilder()
+  .setName('tickets')
+  .setDescription('Configure ticket logging and support tickets')
+  .addChannelOption((option) =>
+    option.setName('log_channel').setDescription('Channel where staff ticket logs are posted').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement),
+  )
+  .addChannelOption((option) =>
+    option.setName('category').setDescription('Category for new support ticket channels').addChannelTypes(ChannelType.GuildCategory),
+  )
+  .addRoleOption((option) =>
+    option.setName('support_role').setDescription('Role pinged in new tickets'),
+  )
+  .addIntegerOption((option) =>
+    option.setName('max_per_user').setDescription('Max open tickets per member (1-10)').setMinValue(1).setMaxValue(10),
+  )
+  .addStringOption((option) =>
+    option.setName('naming').setDescription('Ticket channel name template, use {user}').setMaxLength(40),
+  );
+
 const channel = new SlashCommandSubcommandBuilder()
   .setName('channel')
   .setDescription('Configure a single channel')
@@ -89,7 +108,8 @@ export const data = slash('config', 'View and change bot configuration')
   .addSubcommand(set)
   .addSubcommand(reset)
   .addSubcommand(channel)
-  .addSubcommand(ai);
+  .addSubcommand(ai)
+  .addSubcommand(tickets);
 
 export async function execute(interaction) {
   const lang = langOf(interaction);
@@ -101,6 +121,21 @@ export async function execute(interaction) {
 
       if (sub === 'view') {
         const settings = getGuildSettings(interaction.guildId);
+        let ticketLogChannel = '—';
+        let ticketCategory = '—';
+        let ticketSupportRole = '—';
+        let ticketMax = '—';
+        let ticketNaming = '—';
+        try {
+          const { getStaffSettings } = await import('../lib/staff.js');
+          const ss = getStaffSettings(interaction.guildId);
+          if (ss?.log_channel_id) ticketLogChannel = `<#${ss.log_channel_id}>`;
+          if (ss?.ticket_category_id) ticketCategory = `<#${ss.ticket_category_id}>`;
+          if (ss?.ticket_support_role_id) ticketSupportRole = `<@&${ss.ticket_support_role_id}>`;
+          if (ss?.ticket_max_per_user) ticketMax = String(ss.ticket_max_per_user);
+          if (ss?.ticket_naming) ticketNaming = ss.ticket_naming;
+        } catch {}
+
         const premium = isPremiumGuild(interaction.guildId);
         const stats = corpusStats(interaction.guildId);
         const channels = listChannelSettings(interaction.guildId);
@@ -125,6 +160,11 @@ export async function execute(interaction) {
           { name: 'Mentions', value: settings.mentions_enabled ? c(lang, 'on') : c(lang, 'off'), inline: true },
           { name: 'Links', value: settings.links_enabled ? c(lang, 'on') : c(lang, 'off'), inline: true },
           { name: 'AI replies', value: isBotPaused(interaction.guildId) ? 'Paused' : 'Running', inline: true },
+          { name: 'Ticket log channel', value: ticketLogChannel, inline: true },
+          { name: 'Ticket category', value: ticketCategory, inline: true },
+          { name: 'Ticket support role', value: ticketSupportRole, inline: true },
+          { name: 'Ticket max/user', value: ticketMax, inline: true },
+          { name: 'Ticket naming', value: ticketNaming, inline: true },
           {
             name: 'Corpus',
             value: `${stats.messages} messages · ${stats.transitions} transitions · ${stats.images} images`,
@@ -154,6 +194,34 @@ export async function execute(interaction) {
             : '🛑 AI responses paused in this server. Slash commands, XP and learning keep working.',
           ephemeral: true,
         });
+        return;
+      }
+
+      if (sub === 'tickets') {
+        const logChannel = interaction.options.getChannel('log_channel');
+        const category = interaction.options.getChannel('category');
+        const supportRole = interaction.options.getRole('support_role');
+        const maxPerUser = interaction.options.getInteger('max_per_user');
+        const naming = interaction.options.getString('naming');
+        const { updateStaffSettings } = await import('../lib/staff.js');
+        const patch = {};
+        if (logChannel) patch.log_channel_id = logChannel.id;
+        if (category) patch.ticket_category_id = category.id;
+        if (supportRole) patch.ticket_support_role_id = supportRole.id;
+        if (maxPerUser !== null) patch.ticket_max_per_user = maxPerUser;
+        if (naming) patch.ticket_naming = naming;
+        if (Object.keys(patch).length === 0) {
+          await respond(interaction, { content: 'No change: pass at least one option.', ephemeral: true });
+          return;
+        }
+        updateStaffSettings(interaction.guildId, patch);
+        const parts = [];
+        if (logChannel) parts.push(`log channel → ${logChannel}`);
+        if (category) parts.push(`category → ${category}`);
+        if (supportRole) parts.push(`support role → ${supportRole}`);
+        if (maxPerUser !== null) parts.push(`max per user → ${maxPerUser}`);
+        if (naming) parts.push(`naming → ${naming}`);
+        await respond(interaction, { content: `Ticket settings updated: ${parts.join(', ')}.`, ephemeral: true });
         return;
       }
 

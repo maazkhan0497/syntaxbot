@@ -2,7 +2,7 @@ import { slash, respond, safeExecute, embed, canManageGuild } from './util.js';
 import { config } from '../lib/config.js';
 import { listStaffRanks, logStaffTickets, quotaPeriod, staffTicketTotal } from '../lib/staff.js';
 
-const MONTHLY = { name: 'monthly' };
+const MONTHLY = 'monthly';
 
 function rankLabelFor(guild, member, ranks) {
   const rank = ranks.find((entry) => member?.roles?.cache?.has(entry.role_id));
