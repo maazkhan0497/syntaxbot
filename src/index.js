@@ -74,6 +74,7 @@ import {
 import { handleGiveawayPanelComponent, handleGiveawayPanelMessage } from './lib/giveaway-panel.js';
 import { handleTicketPanelMessage, handleTicketPanelComponent } from './lib/ticket-panel.js';
 import { handleSupportMessage, handleSupportComponent, closeTicketCommand, closeTicket, getTicketByChannel } from './lib/support-tickets.js';
+import { handleApplicationMessage, handleApplicationComponent } from './lib/applications.js';
 import { handleRpgMessageCommand } from './lib/rpg-message-router.js';
 import { handleChannelDesignMessage, handleChannelDesignComponent } from './lib/channel-designs.js';
 
@@ -309,6 +310,7 @@ async function main() {
       if (await handleGiveawayPanelMessage(message)) return;
       if (await handleTicketPanelMessage(message)) return;
       if (await handleSupportMessage(message)) return;
+      if (await handleApplicationMessage(message)) return;
       // bare `close` inside a ticket channel closes it.
       if (closeTicketCommand(message)) {
         const row = getTicketByChannel(message.channel.id);
@@ -442,9 +444,7 @@ async function main() {
         const rest = address.replace(/\bpaths?\b/gi, ' ').replace(/\s+/g, ' ').trim();
         if (rest.length < 2) {
           if (!claimPathsCooldown(message.guild.id, message.author.id, Date.now(), owner)) return;
-          await message.reply({ content: pathsGreeting(), allowedMentions: { parse: [] } }).catch((error) => {
-            log.error(`could not greet ${message.author.tag}`, error);
-          });
+          await message.reply({ content: pathsGreeting(), allowedMentions: { parse: [] } }).catch(() => {});
           return;
         }
         await answerChat(message, address, owner);
@@ -577,6 +577,7 @@ async function main() {
     if (await handleGiveawayPanelComponent(interaction)) return;
     if (await handleTicketPanelComponent(interaction)) return;
     if (await handleSupportComponent(interaction)) return;
+    if (await handleApplicationComponent(interaction)) return;
     if (!interaction.isChatInputCommand()) return;
     // `/help` is public: it works in DMs and in any server, even when the bot is
     // running in private mode, so people can always look up how to use it.
@@ -655,7 +656,7 @@ async function main() {
       await guild.commands
         .set(commandPayload)
         .then(() => log.info(`registered ${commandPayload.length} commands in new guild ${guild.name}`))
-        .catch((error) => log.warn(`could not register commands in new guild ${guild.name}`, error.message));
+        .catch((error) => log.warn(`could not register commands in ${guild.name}`, error.message));
     }
   });
 
@@ -665,7 +666,7 @@ async function main() {
     // what makes the state visible to moderators and lets us clean it up after
     // verification. A failure here is logged and the member can still verify.
     await assignUnverifiedOnJoin(member).catch((error) => log.error('could not assign the Unverified role', error.message));
-    await sendOnboarding(member).catch((error) => log.error('onboarding guide failed', error));
+    await sendOnboarding(member).catch((error) => log.error('onboarding guide failed', error.message));
     // Identify the invite exactly once per join: the welcome message and the
     // weekly staff invite quota both read this one delta.
     const joined = await identifyInviteJoin(member.guild).catch(() => null);
@@ -711,7 +712,7 @@ async function main() {
     if (!isGuildAllowed(newMember.guild.id)) return;
     if (!oldMember.premiumSince && newMember.premiumSince) {
       await sendBoostAnnouncement(newMember).catch((error) => log.error('boost announcement failed', error));
-      await triggerEvent(newMember.guild, 'boost').catch((error) => log.error('boost announcement failed', error));
+      await triggerEvent(newMember.guild, 'boost').catch((error) => log.error('boost event failed', error));
     }
     if (oldMember.premiumSince && !newMember.premiumSince) {
       await cleanupBoosterRole(newMember, 'Remove the personal booster role after the member stops boosting', {
