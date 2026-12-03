@@ -1,329 +1,429 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import Database from 'better-sqlite3';
-import { config } from './config.js';
-import { logger } from './logger.js';
+import { EmbedBuilder, PermissionsBitField } from 'discord.js';
+import { getDb } from './db.js';
+import { getLeaderboardSettings, leaderboardRange } from './leaderboards.js';
 
-const log = logger.child('db');
+export const STAFF_COLOR = 0x57f287;
+export const QUOTA_METRICS = ['messages', 'xp'];
+export const QUOTA_METRIC_LABELS = { messages: 'messages', xp: 'XP' };
 
-let db = null;
+export const DEFAULT_PROMOTION_TEMPLATE = [
+  '🏆 **Staff Promotion Announcement**',
+  '',
+  '👥 **Staff Member**',
+  '{member} ( {memberId} )',
+  '',
+  '👑 **Promoted By**',
+  '{promotedBy}',
+  '',
+  '⏩ **Previous Rank**',
+  '{previousRank}',
+  '',
+  '🚀 **New Rank**',
+  '{newRank}',
+  '',
+  '✅ **Removed Previous Role(s)**',
+  '{removedRoles}',
+  '',
+  '🧑‍💼 **Reason**',
+  '{reason}',
+].join('\n');
 
-function applySchema(handle) {
-  const schemaPath = path.join(config.root, 'db', 'schema.sql');
-  try {
-    const sql = fs.readFileSync(schemaPath, 'utf8');
-    handle.exec(sql);
-  } catch (error) {
-    log.warn('applySchema failed (schema.sql may be unavailable/corrupt); continuing', error?.message);
-  }
+export const TEMPLATE_PLACEHOLDERS = [
+  'member', 'memberName', 'memberId',
+  'promotedBy', 'promotedByName',
+  'previousRank', 'newRank', 'removedRoles',
+  'reason', 'server', 'date',
+];
+
+/* --------------------------------------------------------------- Settings */
+
+export function getStaffSettings(guildId) {
+  const db = getDb();
+  db.prepare('INSERT INTO staff_settings (guild_id, updated_at) VALUES (?, ?) ON CONFLICT(guild_id) DO NOTHING')
+    .run(guildId, Math.floor(Date.now() / 1000));
+  const row = db.prepare('SELECT * FROM staff_settings WHERE guild_id=?').get(guildId);
+  return { ...row, message_template: row.message_template || DEFAULT_PROMOTION_TEMPLATE };
 }
 
-export function openDatabase(filename = config.databasePath) {
-  if (db) return db;
-  if (filename !== ':memory:') fs.mkdirSync(path.dirname(filename), { recursive: true });
+export function updateStaffSettings(guildId, patch) {
+  const allowed = new Set([
+    'announcement_channel_id', 'log_channel_id', 'announce_default', 'ping_default', 'message_template',
+    'strikes_enabled', 'owner_role_id', 'coowner_role_id',
+    'ticket_category_id', 'ticket_support_role_id', 'ticket_max_per_user', 'ticket_naming',
+  ]);
+  const entries = Object.entries(patch).filter(([key]) => allowed.has(key));
+  if (!entries.length) return getStaffSettings(guildId);
+  getStaffSettings(guildId);
+  getDb().prepare(`UPDATE staff_settings SET ${entries.map(([key]) => `${key}=?`).join(', ')}, updated_at=? WHERE guild_id=?`)
+    .run(...entries.map(([, value]) => value), Math.floor(Date.now() / 1000), guildId);
+  return getStaffSettings(guildId);
+}
 
-  db = new Database(filename);
-  db.pragma('journal_mode = WAL');
-  db.pragma('synchronous = NORMAL');
-  db.pragma('busy_timeout = 5000');
-  db.pragma('foreign_keys = ON');
-  applySchema(db);
+/* ----------------------------------------------------------------- Ladder */
 
-  const version = db.pragma('user_version', { simple: true });
-  if (version < 1) {
-    db.pragma('user_version = 1');
+/** Highest rank first: `position` is the ladder order, larger is more senior. */
+export function listStaffRanks(guildId) {
+  return getDb().prepare('SELECT * FROM staff_ranks WHERE guild_id=? ORDER BY position DESC, label COLLATE NOCASE')
+    .all(guildId);
+}
+
+export function setStaffRank(guildId, {
+  roleId, label = '', position = 0, weeklyQuota = 0, monthlyQuota = 0,
+  monthlyTicketQuota = 0, weeklyInviteQuota = null, metric = 'messages',
+}) {
+  // An omitted invite target keeps the stored value (new ranks default to 2).
+  getDb().prepare(`INSERT INTO staff_ranks
+    (guild_id, role_id, label, position, weekly_quota, monthly_quota, monthly_ticket_quota, weekly_invite_quota, quota_metric)
+    VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, 2), ?)
+    ON CONFLICT(guild_id, role_id) DO UPDATE SET
+      label=excluded.label, position=excluded.position,
+      weekly_quota=excluded.weekly_quota, monthly_quota=excluded.monthly_quota,
+      monthly_ticket_quota=excluded.monthly_ticket_quota,
+      weekly_invite_quota=COALESCE(?, weekly_invite_quota), quota_metric=excluded.quota_metric`)
+    .run(guildId, roleId, label, position, weeklyQuota, monthlyQuota, monthlyTicketQuota, weeklyInviteQuota ?? null, metric, weeklyInviteQuota ?? null);
+  return listStaffRanks(guildId);
+}
+
+/* ------------------------------------------------------- Support tickets */
+
+/** Add (or subtract, with a negative amount) tickets a member handled on a day. */
+export function logStaffTickets({ guildId, userId, amount, updatedBy = null, now = Date.now() }) {
+  const day = new Date(now).toISOString().slice(0, 10);
+  const db = getDb();
+  const delta = Math.trunc(amount);
+  const existing = db.prepare('SELECT count FROM staff_tickets WHERE guild_id=? AND user_id=? AND day=?').get(guildId, userId, day);
+  const next = Math.max(0, (existing?.count || 0) + delta);
+  if (existing) {
+    db.prepare(`UPDATE staff_tickets SET count=?, updated_by=?, updated_at=? WHERE guild_id=? AND user_id=? AND day=?`)
+      .run(next, updatedBy, Math.floor(now / 1000), guildId, userId, day);
+  } else {
+    db.prepare(`INSERT INTO staff_tickets (guild_id, user_id, day, count, updated_by, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?)`)
+      .run(guildId, userId, day, next, updatedBy, Math.floor(now / 1000));
   }
-  // v2: keep a local copy of collected images so expiring Discord CDN links do
-  // not break meme generation. The column check keeps this idempotent.
-  if (version < 2) {
-    const columns = db.prepare('PRAGMA table_info(images)').all().map((column) => column.name);
-    if (!columns.includes('local_path')) db.exec('ALTER TABLE images ADD COLUMN local_path TEXT');
-    db.pragma('user_version = 2');
-  }
-  // v3: add guild settings and role ownership records for booster roles.
-  if (version < 3) {
-    db.pragma('user_version = 3');
-  }
-  // v4: optional banner image for configurable welcome embeds.
-  if (version < 4) {
-    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='welcome_settings'").all();
-    if (tables.length) {
-      const columns = db.prepare('PRAGMA table_info(welcome_settings)').all().map((column) => column.name);
-      if (!columns.includes('banner_url')) db.exec('ALTER TABLE welcome_settings ADD COLUMN banner_url TEXT');
-    }
-    db.pragma('user_version = 4');
-  }
-  // v5: isolated persistent XP settings, balances, and level rewards.
-  if (version < 5) db.pragma('user_version = 5');
-  // v6: staff promotions and quotas, community vouches, runtime bot owners.
-  if (version < 6) db.pragma('user_version = 6');
-  // v7: monthly support-ticket quotas for staff ranks and their daily log.
-  if (version < 7) {
-    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='staff_ranks'").all();
-    if (tables.length) {
-      const columns = db.prepare('PRAGMA table_info(staff_ranks)').all().map((column) => column.name);
-      if (!columns.includes('monthly_ticket_quota')) {
-        db.exec('ALTER TABLE staff_ranks ADD COLUMN monthly_ticket_quota INTEGER NOT NULL DEFAULT 0');
-      }
-    }
-    db.pragma('user_version = 7');
-  }
-  // v8: Titan Shards RPG economy, inventory, gear, rolls and marketplace.
-  // The tables are created by schema.sql above (idempotent, IF NOT EXISTS).
-  if (version < 8) db.pragma('user_version = 8');
-  // v9: track the Discord roles the bot creates for collectible role cards.
-  if (version < 9) db.pragma('user_version = 9');
-  // v10: guild-configured automatic replies and reactions.
-  if (version < 10) db.pragma('user_version = 10');
-  // v11: the channel level-up announcements are posted in.
-  if (version < 11) {
-    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='xp_settings'").all();
-    if (tables.length) {
-      const columns = db.prepare('PRAGMA table_info(xp_settings)').all().map((column) => column.name);
-      if (!columns.includes('level_channel_id')) db.exec('ALTER TABLE xp_settings ADD COLUMN level_channel_id TEXT');
-    }
-    db.pragma('user_version = 11');
-  }
-  // v12: the restricted role held by new members until they verify.
-  if (version < 12) {
-    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='verify_settings'").all();
-    if (tables.length) {
-      const columns = db.prepare('PRAGMA table_info(verify_settings)').all().map((column) => column.name);
-      if (!columns.includes('unverified_role_id')) {
-        db.exec('ALTER TABLE verify_settings ADD COLUMN unverified_role_id TEXT');
-      }
-    }
-    db.pragma('user_version = 12');
-  }
-  // v13: weekly staff invite quotas, verified invite joins, strikes and the
-  // Owner/Co-Owner exemptions. New tables come from schema.sql; existing
-  // databases only need the added columns.
-  if (version < 13) {
-    const addColumn = (table, column, definition) => {
-      const exists = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").all(table);
-      if (!exists.length) return;
-      const columns = db.prepare(`PRAGMA table_info(${table})`).all().map((entry) => entry.name);
-      if (!columns.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
-    };
-    addColumn('staff_ranks', 'weekly_invite_quota', 'INTEGER NOT NULL DEFAULT 2');
-    addColumn('staff_settings', 'strikes_enabled', 'INTEGER NOT NULL DEFAULT 1');
-    addColumn('staff_settings', 'owner_role_id', 'TEXT');
-    addColumn('staff_settings', 'coowner_role_id', 'TEXT');
-    addColumn('staff_promotions', 'kind', "TEXT NOT NULL DEFAULT 'promotion'");
-    db.pragma('user_version = 13');
-  }
-  // v14: member-to-member trades. The table comes from schema.sql above.
-  if (version < 14) db.pragma('user_version = 14');
-  // v15: /warn history and /afk status. Both tables come from schema.sql.
-  if (version < 15) db.pragma('user_version = 15');
-  // v16: /uwulock, /lisplock and /shakelock share one lock table with a style.
-  if (version < 16) {
-    const exists = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='uwu_locks'").all();
-    if (exists.length) {
-      const columns = db.prepare('PRAGMA table_info(uwu_locks)').all().map((column) => column.name);
-      if (!columns.includes('style')) db.exec("ALTER TABLE uwu_locks ADD COLUMN style TEXT NOT NULL DEFAULT 'uwu'");
-    }
-    db.pragma('user_version = 16');
-  }
-  // v17: OAuth-verified member roster and restorable verification snapshots.
-  // Both tables come from schema.sql above.
-  if (version < 17) db.pragma('user_version = 17');
-  // v18: secret `jail`/`unjail` text commands keep the Jail setup and the
-  // roles a member had before jail. Both tables come from schema.sql.
-  if (version < 18) db.pragma('user_version = 18');
-  // v19: secret giveaway commands keep giveaways and their entries so timers
-  // and reactions survive a restart. Both tables come from schema.sql.
-  if (version < 19) db.pragma('user_version = 19');
-  // v20: prize codes and per-member bonus entries for giveaways.
-  if (version < 20) {
-    const addColumn = (table, column, sql) => {
-      const exists = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").all(table);
-      if (!exists.length) return;
-      const columns = db.prepare(`PRAGMA table_info(${table})`).all().map((row) => row.name);
-      if (!columns.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${sql}`);
-    };
-    addColumn('giveaways', 'prize_code', 'prize_code TEXT');
-    addColumn('giveaways', 'code_claimed_by', "code_claimed_by TEXT NOT NULL DEFAULT ''");
-    addColumn('giveaway_entries', 'bonus', 'bonus INTEGER NOT NULL DEFAULT 0');
-    db.pragma('user_version = 20');
-  }
-  // v21: reputation scores and daily rep+ / rep- allowances. Both tables come
-  // from schema.sql above.
-  if (version < 21) db.pragma('user_version = 21');
-  // v22: optional image/gif on giveaway embeds.
-  if (version < 22) {
-    const columns = db.prepare('PRAGMA table_info(giveaways)').all().map((row) => row.name);
-    if (!columns.includes('image_url')) db.exec('ALTER TABLE giveaways ADD COLUMN image_url TEXT');
-    db.pragma('user_version = 22');
-  }
-  // v23: NEW RPG features control center tables (idempotent; also created by
-  // schema.sql when present). Recreating here keeps existing databases working
-  // even if schema.sql is unavailable.
-  db.exec(`
-CREATE TABLE IF NOT EXISTS rpg_feature_configs (
-  guild_id        TEXT NOT NULL,
-  feature_key     TEXT NOT NULL,
-  enabled         INTEGER NOT NULL DEFAULT 1,
-  trigger_name    TEXT NOT NULL,
-  aliases         TEXT NOT NULL DEFAULT '[]',
-  cooldown_seconds INTEGER NOT NULL DEFAULT 5,
-  reward_amount   INTEGER NOT NULL DEFAULT 0,
-  reward_item     TEXT,
-  cost            INTEGER NOT NULL DEFAULT 0,
-  item_requirement TEXT,
-  allowed_channels TEXT NOT NULL DEFAULT '[]',
-  allowed_roles   TEXT NOT NULL DEFAULT '[]',
-  permissions     TEXT NOT NULL DEFAULT '{}',
-  settings        TEXT NOT NULL DEFAULT '{}',
-  updated_at      INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (guild_id, feature_key)
-) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS rpg_feature_activity (
-  id           INTEGER PRIMARY KEY AUTOINCREMENT,
-  guild_id     TEXT NOT NULL,
-  user_id      TEXT,
-  feature_key  TEXT NOT NULL,
-  action       TEXT NOT NULL,
-  detail       TEXT,
-  created_at   INTEGER NOT NULL DEFAULT 0
-);
-CREATE INDEX IF NOT EXISTS idx_rpg_feature_activity_guild ON rpg_feature_activity (guild_id, created_at);
-CREATE TABLE IF NOT EXISTS rpg_feature_transactions (
-  id           INTEGER PRIMARY KEY AUTOINCREMENT,
-  guild_id     TEXT NOT NULL,
-  user_id      TEXT NOT NULL,
-  feature_key  TEXT NOT NULL,
-  amount       INTEGER NOT NULL DEFAULT 0,
-  item_key     TEXT,
-  direction    TEXT NOT NULL DEFAULT 'credit',
-  created_at   INTEGER NOT NULL DEFAULT 0
-);
-CREATE INDEX IF NOT EXISTS idx_rpg_feature_tx_guild ON rpg_feature_transactions (guild_id, created_at);
-CREATE TABLE IF NOT EXISTS rpg_quests (
-  id           INTEGER PRIMARY KEY AUTOINCREMENT,
-  guild_id     TEXT NOT NULL,
-  user_id      TEXT NOT NULL,
-  quest_key    TEXT NOT NULL,
-  status       TEXT NOT NULL DEFAULT 'active',
-  progress     INTEGER NOT NULL DEFAULT 0,
-  target       INTEGER NOT NULL DEFAULT 1,
-  created_at   INTEGER NOT NULL DEFAULT 0,
-  completed_at INTEGER
-);
-CREATE INDEX IF NOT EXISTS idx_rpg_quests_user ON rpg_quests (guild_id, user_id, status);
-CREATE TABLE IF NOT EXISTS rpg_achievements (
-  guild_id     TEXT NOT NULL,
-  user_id      TEXT NOT NULL,
-  achievement_key TEXT NOT NULL,
-  unlocked_at  INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (guild_id, user_id, achievement_key)
-) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS rpg_clans (
-  id           INTEGER PRIMARY KEY AUTOINCREMENT,
-  guild_id     TEXT NOT NULL,
-  name         TEXT NOT NULL,
-  owner_id     TEXT NOT NULL,
-  created_at   INTEGER NOT NULL DEFAULT 0,
-  UNIQUE (guild_id, name)
-);
-CREATE TABLE IF NOT EXISTS rpg_clan_members (
-  guild_id     TEXT NOT NULL,
-  clan_id      INTEGER NOT NULL,
-  user_id      TEXT NOT NULL,
-  role         TEXT NOT NULL DEFAULT 'member',
-  joined_at    INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (guild_id, user_id)
-) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS rpg_duels (
-  id           INTEGER PRIMARY KEY AUTOINCREMENT,
-  guild_id     TEXT NOT NULL,
-  challenger_id TEXT NOT NULL,
-  opponent_id  TEXT NOT NULL,
-  wager        INTEGER NOT NULL DEFAULT 0,
-  status       TEXT NOT NULL DEFAULT 'pending',
-  winner_id    TEXT,
-  created_at   INTEGER NOT NULL DEFAULT 0,
-  resolved_at  INTEGER
-);
-CREATE TABLE IF NOT EXISTS rpg_auctions (
-  id           INTEGER PRIMARY KEY AUTOINCREMENT,
-  guild_id     TEXT NOT NULL,
-  seller_id    TEXT NOT NULL,
-  item_key     TEXT NOT NULL,
-  quantity     INTEGER NOT NULL DEFAULT 1,
-  min_bid      INTEGER NOT NULL DEFAULT 0,
-  current_bid  INTEGER NOT NULL DEFAULT 0,
-  current_bidder TEXT,
-  ends_at      INTEGER NOT NULL,
-  status       TEXT NOT NULL DEFAULT 'active',
-  created_at   INTEGER NOT NULL DEFAULT 0
-);
-CREATE TABLE IF NOT EXISTS rpg_seasons (
-  guild_id     TEXT NOT NULL,
-  season_key   TEXT NOT NULL,
-  name         TEXT NOT NULL,
-  started_at   INTEGER NOT NULL,
-  ends_at      INTEGER NOT NULL,
-  active       INTEGER NOT NULL DEFAULT 1,
-  PRIMARY KEY (guild_id, season_key)
-) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS rpg_prestige (
-  guild_id     TEXT NOT NULL,
-  user_id      TEXT NOT NULL,
-  level        INTEGER NOT NULL DEFAULT 0,
-  prestige_at  INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (guild_id, user_id)
-) WITHOUT ROWID;
-`);
-  if (version < 23) db.pragma('user_version = 23');
-  // v24: support tickets (channel-based) + ticket settings columns.
-  db.exec(`
-CREATE TABLE IF NOT EXISTS support_tickets (
-  id          INTEGER PRIMARY KEY AUTOINCREMENT,
-  guild_id    TEXT NOT NULL,
-  channel_id  TEXT NOT NULL,
-  opener_id   TEXT NOT NULL,
-  status      TEXT NOT NULL DEFAULT 'open',
-  created_at  INTEGER NOT NULL DEFAULT 0,
-  closed_at   INTEGER,
-  closed_by   TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_support_tickets_guild ON support_tickets (guild_id, status);
-CREATE INDEX IF NOT EXISTS idx_support_tickets_channel ON support_tickets (channel_id);
-`);
-  const addCol = (table, column, sql) => {
-    const exists = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").all(table);
-    if (!exists.length) return;
-    const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((r) => r.name);
-    if (!cols.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${sql}`);
+  return next;
+}
+
+/** Tickets handled per member in a day range: Map<userId, count>. */
+export function staffTicketActivity(guildId, startDay, endDay) {
+  const rows = getDb().prepare(`SELECT user_id, SUM(count) AS total FROM staff_tickets
+    WHERE guild_id=? AND day>=? AND day<=? GROUP BY user_id`).all(guildId, startDay, endDay);
+  return new Map(rows.map((row) => [row.user_id, Number(row.total) || 0]));
+}
+
+export function staffTicketTotal(guildId, userId, startDay, endDay) {
+  return getDb().prepare(`SELECT COALESCE(SUM(count), 0) AS total FROM staff_tickets
+    WHERE guild_id=? AND user_id=? AND day>=? AND day<=?`).get(guildId, userId, startDay, endDay).total || 0;
+}
+
+export function removeStaffRank(guildId, roleId) {
+  return getDb().prepare('DELETE FROM staff_ranks WHERE guild_id=? AND role_id=?').run(guildId, roleId).changes > 0;
+}
+
+/** A member's most senior configured rank, or null. */
+export function staffRankFor(member, ranks = null) {
+  const list = ranks || listStaffRanks(member.guild.id);
+  return list.find((rank) => member.roles.cache.has(rank.role_id)) || null;
+}
+
+/* --------------------------------------------------------------- Template */
+
+export function renderPromotionTemplate(template, values) {
+  const source = String(template || DEFAULT_PROMOTION_TEMPLATE);
+  return source.replace(/\{(\w+)\}/g, (match, key) => (key in values ? values[key] : match));
+}
+
+export function promotionValues({
+  guild, member, promotedBy, newRank, previousRanks = [], removedRoles = [], reason = '', now = Date.now(),
+}) {
+  const mention = (role) => `<@&${role.id}>`;
+  const promotedByMember = promotedBy?.displayName ? promotedBy : null;
+  return {
+    member: `<@${member.id}>`,
+    memberName: member.displayName || member.user?.username || 'member',
+    memberId: member.id,
+    promotedBy: promotedBy ? `<@${promotedBy.id}>` : '—',
+    promotedByName: promotedByMember?.displayName || promotedBy?.user?.username || promotedBy?.username || 'staff',
+    previousRank: previousRanks.length ? previousRanks.map(mention).join(', ') : '—',
+    newRank: mention(newRank),
+    removedRoles: removedRoles.length ? removedRoles.map(mention).join(', ') : 'None',
+    reason: reason || '—',
+    server: guild.name,
+    date: `<t:${Math.floor(now / 1000)}:D>`,
   };
-  addCol('staff_settings', 'ticket_category_id', 'ticket_category_id TEXT');
-  addCol('staff_settings', 'ticket_support_role_id', 'ticket_support_role_id TEXT');
-  addCol('staff_settings', 'ticket_max_per_user', 'ticket_max_per_user INTEGER NOT NULL DEFAULT 1');
-  addCol('staff_settings', 'ticket_naming', "ticket_naming TEXT NOT NULL DEFAULT 'ticket-{user}'");
-  if (version < 24) db.pragma('user_version = 24');
-  log.info(`database ready at ${filename}`);
-  return db;
 }
 
-export function getDb() {
-  if (!db) openDatabase();
-  return db;
+/* ------------------------------------------------------------------ Roles */
+
+/** Null when the bot can assign `role`, otherwise a human-readable reason. */
+export function roleAssignError(guild, role) {
+  const me = guild.members.me;
+  if (!role) return 'That rank role no longer exists in this server.';
+  if (role.id === guild.id) return 'The @everyone role cannot be used as a staff rank.';
+  if (role.managed) return `${role.name} is managed by an integration, so it cannot be assigned by hand.`;
+  if (!me?.permissions.has(PermissionsBitField.Flags.ManageRoles)) return 'I need the Manage Roles permission to change staff roles.';
+  if (me.roles.highest.comparePositionTo(role) <= 0) return `My highest role must be above ${role.name} for me to assign it.`;
+  return null;
 }
 
-export function closeDatabase() {
-  if (db) {
-    try {
-      db.close();
-    } catch (error) {
-      log.warn('failed to close database', error);
+/**
+ * Staff roles the member already holds that the promotion replaces: the ranks
+ * below the new one when it is on the ladder, otherwise every other staff rank.
+ */
+export function previousRanksFor({ ranks, member, newRank }) {
+  const held = (ranks || []).filter((rank) => rank.role_id !== newRank.id && member.roles.cache.has(rank.role_id));
+  if (!held.length) return [];
+  const target = (ranks || []).find((rank) => rank.role_id === newRank.id);
+  const lower = target ? held.filter((rank) => rank.position < target.position) : [];
+  return (lower.length ? lower : held)
+    .map((rank) => member.guild.roles.cache.get(rank.role_id))
+    .filter(Boolean);
+}
+
+/* ------------------------------------------------------------------ Quota */
+
+/** Period bounds for quotas, using the guild's leaderboard reset rules. */
+export function quotaPeriod(guildId, period, now = Date.now()) {
+  const settings = getLeaderboardSettings(guildId);
+  const range = leaderboardRange(period, {
+    now,
+    timeZone: settings.timezone || 'UTC',
+    resetHour: settings.reset_hour,
+    weekStart: settings.week_start,
+    monthDay: settings.month_day,
+  });
+  return { range, timeZone: settings.timezone || 'UTC' };
+}
+
+/** Activity for every member in the period: Map<userId, { messages, xp }>. */
+export function staffActivity(guildId, startDay, endDay) {
+  const db = getDb();
+  const activity = new Map();
+  const row = (userId) => {
+    let entry = activity.get(userId);
+    if (!entry) {
+      entry = { messages: 0, xp: 0 };
+      activity.set(userId, entry);
     }
-    db = null;
+    return entry;
+  };
+  for (const record of db.prepare(`SELECT user_id, SUM(count) AS messages FROM message_counts
+    WHERE guild_id=? AND day>=? AND day<=? GROUP BY user_id`).all(guildId, startDay, endDay)) {
+    row(record.user_id).messages = Number(record.messages) || 0;
   }
+  for (const record of db.prepare(`SELECT user_id, SUM(xp) AS xp FROM xp_daily
+    WHERE guild_id=? AND day>=? AND day<=? GROUP BY user_id`).all(guildId, startDay, endDay)) {
+    row(record.user_id).xp = Number(record.xp) || 0;
+  }
+  return activity;
 }
 
-export function inTransaction(fn) {
-  const handle = getDb();
-  const wrapped = handle.transaction(fn);
-  return wrapped();
+/* -------------------------------------------------------------- Promotion */
+
+function recordPromotion({ guildId, userId, promotedBy, previousRoleIds, removedRoleIds, newRoleId, reason, announced, now, kind = 'promotion' }) {
+  const result = getDb().prepare(`INSERT INTO staff_promotions
+    (guild_id, user_id, promoted_by, previous_role_ids, removed_role_ids, new_role_id, reason, announced, kind, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(guildId, userId, promotedBy, JSON.stringify(previousRoleIds), JSON.stringify(removedRoleIds), newRoleId || '', reason || '', announced ? 1 : 0, kind, now);
+  return result.lastInsertRowid;
+}
+
+/**
+ * Apply the promotion (add the rank, optionally drop the old staff roles),
+ * announce it with the guild template, write the audit row and log it.
+ * Throws only when the new rank itself cannot be applied.
+ */
+export async function promoteMember({
+  guild, member, rankRole, previousRanks = [], reason = '', promotedBy,
+  announce = true, ping = false, channel = null, removePrevious = true, settings = null,
+}) {
+  const config = settings || getStaffSettings(guild.id);
+  const now = Date.now();
+  const removed = [];
+  const errors = [];
+
+  if (!member.roles.cache.has(rankRole.id)) {
+    try {
+      await member.roles.add(rankRole, `Promoted by ${promotedBy?.user?.username || promotedBy?.id || 'staff'}`);
+    } catch (error) {
+      throw new Error(`Could not give ${rankRole.name} to ${member.displayName}: ${error.message}`);
+    }
+  }
+
+  if (removePrevious) {
+    for (const role of previousRanks) {
+      if (role.id === rankRole.id) continue;
+      try {
+        await member.roles.remove(role, 'Previous staff rank removed on promotion');
+        removed.push(role);
+      } catch (error) {
+        errors.push(`Could not remove ${role.name}: ${error.message}`);
+      }
+    }
+  }
+
+  const values = promotionValues({
+    guild,
+    member,
+    promotedBy,
+    newRank: rankRole,
+    previousRanks,
+    removedRoles: removed,
+    reason,
+    now,
+  });
+  const description = renderPromotionTemplate(config.message_template, values).slice(0, 4096);
+
+  let target = null;
+  const channelId = channel?.id || config.announcement_channel_id;
+  if (announce && channelId) {
+    target = channel || await guild.channels.fetch(channelId).catch(() => null);
+  }
+
+  let announced = false;
+  if (announce && target?.isTextBased?.()) {
+    const embed = new EmbedBuilder()
+      .setColor(STAFF_COLOR)
+      .setDescription(description)
+      .setThumbnail(member.displayAvatarURL({ extension: 'png', size: 256 }))
+      .setFooter({ text: `${guild.name} · staff promotion` })
+      .setTimestamp(now);
+    await target.send({
+      content: ping ? `<@${member.id}>` : undefined,
+      embeds: [embed],
+      allowedMentions: ping ? { users: [member.id] } : { parse: [] },
+    }).then(() => {
+      announced = true;
+    }).catch((error) => {
+      errors.push(`Announcement could not be posted: ${error.message}`);
+    });
+  }
+
+  const warning = announce && !channelId
+    ? 'No announcement channel is set — run `/staff config announcement_channel:#channel`.'
+    : null;
+
+  const promotionId = recordPromotion({
+    guildId: guild.id,
+    userId: member.id,
+    promotedBy: promotedBy?.id || 'unknown',
+    previousRoleIds: previousRanks.map((role) => role.id),
+    removedRoleIds: removed.map((role) => role.id),
+    newRoleId: rankRole.id,
+    reason,
+    announced,
+    now,
+  });
+
+  if (config.log_channel_id && config.log_channel_id !== target?.id) {
+    const logChannel = await guild.channels.fetch(config.log_channel_id).catch(() => null);
+    if (logChannel?.isTextBased?.()) {
+      const before = previousRanks.length ? previousRanks.map((role) => `**${role.name}**`).join(', ') : 'no prior rank';
+      await logChannel.send({
+        content: `⏩ <@${member.id}>: ${before} → **${rankRole.name}** · by <@${promotedBy?.id || 'unknown'}>${reason ? ` · ${reason}` : ''} · \`#${promotionId}\``,
+        allowedMentions: { parse: [] },
+      }).catch((error) => errors.push(`Log post failed: ${error.message}`));
+    }
+  }
+
+  return { promotionId, announced, warning, removed, errors, description };
+}
+
+/**
+ * Demote a staff member: remove their current rank, optionally put them on a
+ * lower rank, record the audit row and post the demotion announcement.
+ * Mirrors `promoteMember` so both commands behave the same way.
+ */
+export async function demoteMember({
+  guild, member, rankRole, newRank = null, reason = '', demotedBy,
+  announce = true, ping = false, channel = null, settings = null,
+}) {
+  const settingsValue = settings || getStaffSettings(guild.id);
+  const now = Date.now();
+  const errors = [];
+
+  if (!member.roles.cache.has(rankRole.id)) {
+    throw new Error(`${member.displayName} does not currently hold ${rankRole.name}.`);
+  }
+
+  try {
+    await member.roles.remove(rankRole, `Demoted by ${demotedBy?.user?.username || demotedBy?.id || 'staff'}`);
+  } catch (error) {
+    throw new Error(`Could not remove ${rankRole.name} from ${member.displayName}: ${error.message}`);
+  }
+
+  if (newRank) {
+    try {
+      await member.roles.add(newRank, `Demoted to ${newRank.name} by ${demotedBy?.user?.username || demotedBy?.id || 'staff'}`);
+    } catch (error) {
+      errors.push(`Could not give ${newRank.name}: ${error.message}`);
+    }
+  }
+
+  const description = [
+    '🔻 **Staff Demotion**',
+    '',
+    '👥 **Staff Member**',
+    `${member} ( ${member.id} )`,
+    '',
+    '👑 **Demoted By**',
+    demotedBy ? `${demotedBy}` : 'Unknown',
+    '',
+    '⏬ **Previous Rank**',
+    rankRole.name,
+    '',
+    '📉 **New Rank**',
+    newRank ? newRank.name : 'No staff rank',
+    '',
+    '🧑‍💼 **Reason**',
+    reason || 'No reason provided',
+  ].join('\n').slice(0, 4096);
+
+  let target = null;
+  const channelId = channel?.id || settingsValue.announcement_channel_id;
+  if (announce && channelId) target = channel || await guild.channels.fetch(channelId).catch(() => null);
+
+  let announced = false;
+  if (announce && target?.isTextBased?.()) {
+    await target.send({
+      content: ping ? `<@${member.id}>` : undefined,
+      embeds: [new EmbedBuilder()
+        .setColor(0xed4245)
+        .setDescription(description)
+        .setThumbnail(member.displayAvatarURL({ extension: 'png', size: 256 }))
+        .setFooter({ text: `${guild.name} · staff demotion` })
+        .setTimestamp(now)],
+      allowedMentions: ping ? { users: [member.id] } : { parse: [] },
+    }).then(() => { announced = true; })
+      .catch((error) => errors.push(`Announcement could not be posted: ${error.message}`));
+  }
+
+  const warning = announce && !channelId
+    ? 'No announcement channel is set — run `/staff config announcement_channel:#channel`.'
+    : null;
+
+  const demotionId = recordPromotion({
+    guildId: guild.id,
+    userId: member.id,
+    promotedBy: demotedBy?.id || 'unknown',
+    previousRoleIds: [rankRole.id],
+    removedRoleIds: [rankRole.id],
+    newRoleId: newRank?.id || '',
+    reason,
+    announced,
+    now,
+    kind: 'demotion',
+  });
+
+  if (settingsValue.log_channel_id && settingsValue.log_channel_id !== target?.id) {
+    const logChannel = await guild.channels.fetch(settingsValue.log_channel_id).catch(() => null);
+    if (logChannel?.isTextBased?.()) {
+      await logChannel.send({
+        content: `🔻 <@${member.id}>: **${rankRole.name}** → **${newRank?.name || 'no staff rank'}** · by <@${demotedBy?.id || 'unknown'}>${reason ? ` · ${reason}` : ''} · \`#${demotionId}\``,
+        allowedMentions: { parse: [] },
+      }).catch((error) => errors.push(`Log post failed: ${error.message}`));
+    }
+  }
+
+  return { demotionId, announced, warning, errors, description };
 }
