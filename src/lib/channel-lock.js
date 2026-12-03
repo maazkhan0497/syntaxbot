@@ -17,7 +17,7 @@ function canLock(member) {
 /** Handles the bare `lock` / `unlock` triggers. Returns true when it owns the message. */
 export async function handleLockMessage(message) {
   if (!message.guild || message.author.bot) return false;
-  const match = /^(lock|unlock)(?:\s+([\s\S]*))?$/i.exec(message.content.trim());
+  const match = /^(lock|unlock)(?:\s+([\\s\\S]*))?$/i.exec(message.content.trim());
   if (!match) return false;
 
   const command = match[1].toLowerCase();
