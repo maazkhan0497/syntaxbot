@@ -367,8 +367,8 @@ button.small,.btn.small{min-height:36px}
 .greed-identity{display:flex;align-items:center;gap:10px}
 .greed-avatar{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;font-weight:700;font-size:15px}
 .greed-name{font-weight:700;font-size:16px;color:#fff}
-.greed-burger{background:#1a1a20;border:1px solid #2a2a30;border-radius:12px;width:38px;height:38px;display:grid;place-items:center;gap:4px;padding:10px;cursor:pointer}
-.greed-burger span{display:block;width:100%;height:2px;background:#fff;border-radius:2px}
+.greed-burger{background:#1a1a20;border:1px solid #2a2a30;border-radius:12px;width:38px;height:38px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:0;cursor:pointer}
+.greed-burger span{display:block;width:18px;height:2px;background:#fff;border-radius:2px}
 .greed-hero{margin:8px 0 14px}
 .greed-title{font-size:34px;line-height:1.05;font-weight:800;letter-spacing:-.03em;margin:0;color:#fff}
 .greed-avatar-inline{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;font-weight:700;font-size:13px;vertical-align:middle;margin:0 4px}
