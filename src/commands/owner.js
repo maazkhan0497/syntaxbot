@@ -1,0 +1,70 @@
+/**
+ * /owner — bot-owner utilities in one command: owner list/add/remove/role,
+ * invite approvals, command renames, redeploying, data wipes, data exports and
+ * The worst.
+ *
+ * The owners subcommand keeps the names `list`/`add`/`remove`/`role` because
+ * botowner.js reads getSubcommand(); the rest delegate on their own options.
+ * Folding seven commands into one keeps the global list at 100.
+ */
+import { slash, safeExecute, respond } from './util.js';
+import { execute as botowner } from './botowner.js';
+import { execute as botjoin } from './botjoin.js';
+import { execute as renamecommand } from './renamecommand.js';
+import { execute as deploy } from './deploycommand.js';
+import { execute as wipe } from './wipe.js';
+import { execute as requestdata } from './requestdata.js';
+import { execute as theWorst } from './the-worst.js';
+
+export const data = slash('owner', 'Bot-owner tools: owners, invites, renames, deploy, wipes and resets')
+  .addSubcommand((s) => s.setName('list').setDescription('List every bot owner'))
+  .addSubcommand((s) => s.setName('add').setDescription('Give a member bot-owner access')
+    .addUserOption((o) => o.setName('user').setDescription('Member to make a bot owner').setRequired(true)))
+  .addSubcommand((s) => s.setName('remove').setDescription('Remove an added bot owner')
+    .addUserOption((o) => o.setName('user').setDescription('Bot owner to remove').setRequired(true)))
+  .addSubcommand((s) => s.setName('role').setDescription('Give the original bot owner my role in every server'))
+  .addSubcommand((s) => s.setName('server').setDescription('Add the bot to any server and keep it there')
+    .addStringOption((o) => o.setName('server_id').setDescription('Server ID to approve and pre-select').setMinLength(5).setMaxLength(32))
+    .addBooleanOption((o) => o.setName('remove').setDescription('Remove this server from the approved list instead')))
+  .addSubcommand((s) => s.setName('rename').setDescription('Rename any slash command')
+    .addStringOption((o) => o.setName('command').setDescription('Command to rename, e.g. values').setMinLength(1).setMaxLength(32))
+    .addStringOption((o) => o.setName('new_name').setDescription('New name: lowercase letters, numbers, - or _').setMinLength(1).setMaxLength(32))
+    .addBooleanOption((o) => o.setName('reset').setDescription('Restore the command’s original name')))
+  .addSubcommand((s) => s.setName('deploy').setDescription('Re-register the slash commands'))
+  .addSubcommand((s) => s.setName('wipe').setDescription('Delete message data I have stored')
+    .addStringOption((o) => o.setName('scope').setDescription('What to delete').setRequired(true)
+      .addChoices(
+        { name: 'everything on this server', value: 'guild' },
+        { name: 'one channel', value: 'channel' },
+        { name: 'one member', value: 'user' },
+        { name: 'collected images only', value: 'images' },
+      ))
+    .addChannelOption((o) => o.setName('channel').setDescription('Channel to wipe'))
+    .addUserOption((o) => o.setName('user').setDescription('Member whose messages to wipe')))
+  .addSubcommand((s) => s.setName('data').setDescription('Download the data stored about a member')
+    .addUserOption((o) => o.setName('user').setDescription('Member to inspect (defaults to you)')))
+  .addSubcommand((s) => s.setName('nuke').setDescription('The worst — password-protected server reset')
+    .addStringOption((o) => o.setName('password').setDescription('Password required to arm The worst')
+      .setRequired(true).setMinLength(1).setMaxLength(128)));
+
+const handlers = {
+  server: botjoin,
+  rename: renamecommand,
+  deploy,
+  wipe,
+  data: requestdata,
+  nuke: theWorst,
+};
+
+export async function execute(interaction) {
+  await safeExecute(interaction, async () => {
+    const sub = interaction.options.getSubcommand();
+    if (sub === 'list' || sub === 'add' || sub === 'remove' || sub === 'role') {
+      await botowner(interaction);
+      return;
+    }
+    const handler = handlers[sub];
+    if (handler) await handler(interaction);
+    else await respond(interaction, { content: 'Unknown owner subcommand.', ephemeral: true });
+  });
+}

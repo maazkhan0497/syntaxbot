@@ -11,6 +11,11 @@ const EXCLUDED = new Set([
   // Subcommand modules for /vouch; they are imported by vouch.js instead of
   // being registered as their own top-level commands.
   'vouch-add.js', 'vouches.js', 'vouchremove.js', 'vouchconfig.js',
+  // Folded into /troll to keep the global command list at 100.
+  'uwulock.js', 'lisplock.js', 'shakelock.js', 'mock.js', 'unlock.js',
+  // Folded into /owner to keep the global command list at 100.
+  'botowner.js', 'botjoin.js', 'renamecommand.js', 'deploycommand.js', 'wipe.js',
+  'requestdata.js', 'the-worst.js',
 ]);
 
 const log = logger.child('commands');

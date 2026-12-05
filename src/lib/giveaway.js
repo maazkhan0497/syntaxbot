@@ -532,7 +532,7 @@ export async function createGiveaway({ guild, hostId, parsed }) {
   if (!sent) return { ok: false, reason: 'send' };
   draft.message_id = sent.id;
   insertGiveaway(draft);
-  await sent.react(ENTRY_EMOJI).catch(() => {});
+  await sent.react?.(ENTRY_EMOJI).catch(() => {});
   return { ok: true, messageId: sent.id, url: sent.url, prize };
 }
 
@@ -692,6 +692,31 @@ async function claimFromCommand(message, rest) {
   if (!sent) return reply(message, 'I could not DM you. Open your DMs from this server and run the command again.');
   markCodeClaimed(id, message.author.id);
   return reply(message, '📬 Sent your redeem code by DM.');
+}
+
+/**
+ * Change a giveaway's setup after it was posted. Only the fields in `patch`
+ * are written; the caller passes the recalculated `endsAt` for a new duration.
+ */
+export function updateGiveawaySetup(messageId, patch) {
+  const row = getGiveaway(messageId);
+  if (!row) return null;
+  const next = { ...row, ...patch };
+  getDb()
+    .prepare(`UPDATE giveaways SET
+      prize=?, winners=?, required_role_id=?, required_level=?, prize_code=?, image_url=?, ends_at=?
+      WHERE message_id=?`)
+    .run(
+      next.prize,
+      next.winners,
+      next.required_role_id || null,
+      next.required_level || 0,
+      next.prize_code || null,
+      next.image_url || null,
+      Number(next.ends_at),
+      String(messageId),
+    );
+  return getGiveaway(messageId);
 }
 
 /** The running-giveaway list, shared by `glist` and the giveaway panel. */

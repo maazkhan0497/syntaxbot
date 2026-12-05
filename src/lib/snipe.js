@@ -55,7 +55,7 @@ export function recentSnipes(channelId, now = Date.now()) {
   return list;
 }
 
-function snipeEmbed(entry, position, total) {
+export function snipeEmbed(entry, position, total) {
   const description = entry.content || '*No text — attachments only.*';
   const embed = new EmbedBuilder()
     .setColor(0xed4245)

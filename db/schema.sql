@@ -872,3 +872,42 @@ CREATE TABLE IF NOT EXISTS rpg_prestige (
   prestige_at  INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (guild_id, user_id)
 ) WITHOUT ROWID;
+
+-- Giveaways that start on their own at a later time.
+CREATE TABLE IF NOT EXISTS giveaway_schedules (
+  id               INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id         TEXT NOT NULL,
+  channel_id       TEXT NOT NULL,
+  host_id          TEXT NOT NULL,
+  prize            TEXT NOT NULL,
+  winners          INTEGER NOT NULL DEFAULT 1,
+  duration_seconds INTEGER NOT NULL,
+  starts_at        INTEGER NOT NULL,
+  required_role_id TEXT,
+  required_level   INTEGER NOT NULL DEFAULT 0,
+  prize_code       TEXT,
+  image_url        TEXT,
+  status           TEXT NOT NULL DEFAULT 'pending',
+  created_at       INTEGER NOT NULL DEFAULT 0,
+  message_id       TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_giveaway_schedules_due
+  ON giveaway_schedules (status, starts_at);
+
+-- Reusable giveaway setups, per server.
+CREATE TABLE IF NOT EXISTS giveaway_templates (
+  id               INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id         TEXT NOT NULL,
+  name             TEXT NOT NULL,
+  prize            TEXT,
+  winners          INTEGER NOT NULL DEFAULT 1,
+  duration_seconds INTEGER NOT NULL DEFAULT 3600,
+  required_role_id TEXT,
+  required_level   INTEGER NOT NULL DEFAULT 0,
+  prize_code       TEXT,
+  image_url        TEXT,
+  is_default       INTEGER NOT NULL DEFAULT 0,
+  created_by       TEXT,
+  created_at       INTEGER NOT NULL DEFAULT 0,
+  UNIQUE (guild_id, name)
+);

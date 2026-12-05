@@ -72,6 +72,7 @@ import {
   handleGiveawayMessage, handleGiveawayReaction, handleGiveawayReactionRemove, startGiveawayScheduler,
 } from './lib/giveaway.js';
 import { handleGiveawayPanelComponent, handleGiveawayPanelMessage } from './lib/giveaway-panel.js';
+import { startScheduleScheduler } from './lib/giveaway-schedules.js';
 import { handleTicketPanelMessage, handleTicketPanelComponent } from './lib/ticket-panel.js';
 import { handleSupportMessage, handleSupportComponent, handleTicketTextCommand, closeTicketCommand, closeTicket, getTicketByChannel, touchTicket, runAutoclose, handleMemberLeave } from './lib/support-tickets.js';
 import { handleApplicationMessage, handleApplicationComponent } from './lib/applications.js';
@@ -196,6 +197,7 @@ async function main() {
     startStaffStrikeScheduler(ready);
     startRpgScheduler();
     startGiveawayScheduler(ready);
+    startScheduleScheduler(ready);
     setInterval(() => runAutoclose(ready).catch(() => {}), 10 * 60 * 1000);
     log.info(`help desk ready: ${commandPayload.length} commands, ping the bot for it`);
     await registerCommands(ready);

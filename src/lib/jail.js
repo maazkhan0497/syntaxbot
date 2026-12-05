@@ -58,6 +58,13 @@ export function getJailRecord(guildId, userId) {
   }
 }
 
+/** Every jailed member in a guild, newest first. */
+export function listJailed(guildId) {
+  return getDb()
+    .prepare('SELECT * FROM jail_records WHERE guild_id=? ORDER BY jailed_at DESC')
+    .all(guildId);
+}
+
 function saveJailRecord(guildId, userId, roleIds, reason, moderatorId) {
   getDb().prepare(`
     INSERT INTO jail_records (guild_id, user_id, role_ids, reason, moderator_id, jailed_at)

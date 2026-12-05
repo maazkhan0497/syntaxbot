@@ -1,6 +1,7 @@
 import { slash, respond, safeExecute, embed, canManageGuild } from './util.js';
 import { config } from '../lib/config.js';
 import { listStaffRanks, logStaffTickets, quotaPeriod, staffTicketTotal } from '../lib/staff.js';
+import { closeTicket, getTicketByChannel, supportPanelPayload } from '../lib/support-tickets.js';
 
 const MONTHLY = 'monthly';
 
@@ -17,7 +18,9 @@ export const data = slash('ticket', 'Log support tickets staff handled and check
     .addUserOption((o) => o.setName('user').setDescription('Staff member to correct').setRequired(true))
     .addIntegerOption((o) => o.setName('count').setDescription('How many tickets to remove (default 1)').setMinValue(1).setMaxValue(500)))
   .addSubcommand((s) => s.setName('view').setDescription('Show monthly tickets handled and the ticket quota')
-    .addUserOption((o) => o.setName('user').setDescription('Staff member to check (defaults to you)')));
+    .addUserOption((o) => o.setName('user').setDescription('Staff member to check (defaults to you)')))
+  .addSubcommand((s) => s.setName('support').setDescription('Post the support panel so members can open a ticket'))
+  .addSubcommand((s) => s.setName('close').setDescription('Close the support ticket in this channel'));
 
 export async function execute(interaction) {
   await safeExecute(interaction, async () => {
@@ -25,6 +28,26 @@ export async function execute(interaction) {
     const guild = interaction.guild;
     const ranks = listStaffRanks(guildId);
     const sub = interaction.options.getSubcommand();
+
+    if (sub === 'support') {
+      if (!canManageGuild(interaction)) {
+        await respond(interaction, { content: 'You need Manage Server to post the support panel.', ephemeral: true });
+        return;
+      }
+      await respond(interaction, supportPanelPayload());
+      return;
+    }
+
+    if (sub === 'close') {
+      const ticket = getTicketByChannel(interaction.channelId);
+      if (!ticket || ticket.status !== 'open') {
+        await respond(interaction, { content: 'This channel is not an open support ticket.', ephemeral: true });
+        return;
+      }
+      await respond(interaction, { content: '🔒 Closing this ticket…', ephemeral: true });
+      await closeTicket({ channel: interaction.channel, closer: interaction.user, client: interaction.client });
+      return;
+    }
 
     if (sub === 'add' || sub === 'remove') {
       if (!canManageGuild(interaction)) {
