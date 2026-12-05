@@ -401,6 +401,40 @@ button.small,.btn.small{min-height:36px}
 export const DASHBOARD_CSS = CSS;
 export const DASHBOARD_CSS_VERSION = createHash('sha256').update(CSS).digest('hex').slice(0, 12);
 
+// Shared bleed/simple theme stylesheet, injected by pages that opt into the
+// clean landing-page aesthetic.
+export const BLEED_CSS = `<style>
+    .bleed-lp{min-height:100vh;background:#0a0a0a;color:#e5e5e5;font:15px/1.6 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+    .bleed-nav{display:flex;align-items:center;justify-content:space-between;max-width:1120px;margin:0 auto;padding:20px 24px;gap:24px}
+    .bleed-brand{font-weight:700;font-size:18px;color:#fff;text-decoration:none}
+    .bleed-nav-links{display:flex;gap:24px;font-size:14px}
+    .bleed-nav-links a{color:#a3a3a3;text-decoration:none}
+    .bleed-nav-links a:hover{color:#fff}
+    .bleed-nav-actions{display:flex;align-items:center;gap:12px}
+    .bleed-link{color:#a3a3a3;text-decoration:none;font-size:14px}
+    .bleed-link:hover{color:#fff}
+    .bleed-btn{display:inline-flex;align-items:center;padding:9px 18px;border-radius:8px;font-size:14px;font-weight:600;text-decoration:none;background:#1f1f1f;color:#fff;border:1px solid #2a2a2a;transition:background .15s,border-color .15s}
+    .bleed-btn:hover{background:#2a2a2a;border-color:#3a3a3a;text-decoration:none}
+    .bleed-btn-primary{background:#fff;color:#0a0a0a;border-color:#fff}
+    .bleed-btn-primary:hover{background:#e5e5e5}
+    .bleed-btn-ghost{background:transparent}
+    .bleed-hero{text-align:center;max-width:760px;margin:0 auto;padding:96px 24px 64px}
+    .bleed-hero h1{font-size:clamp(36px,6vw,64px);font-weight:700;letter-spacing:-.03em;line-height:1.05;margin:0 0 20px;color:#fff}
+    .bleed-sub{color:#a3a3a3;font-size:17px;line-height:1.6;margin:0 0 32px}
+    .bleed-hero-actions{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-bottom:32px}
+    .bleed-stats{color:#737373;font-size:14px}
+    .bleed-stats b{color:#e5e5e5}
+    .bleed-features{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:1px;background:#1a1a1a;max-width:1120px;margin:0 auto 64px;border:1px solid #1a1a1a;border-radius:12px;overflow:hidden}
+    .bleed-feature{background:#0a0a0a;padding:32px 28px}
+    .bleed-feature h3{margin:0 0 8px;font-size:16px;font-weight:600;color:#fff}
+    .bleed-feature p{margin:0;color:#a3a3a3;font-size:14px;line-height:1.6}
+    .bleed-foot{max-width:1120px;margin:0 auto;padding:32px 24px;border-top:1px solid #1a1a1a;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:16px;font-size:13px;color:#737373}
+    .bleed-foot nav{display:flex;gap:20px}
+    .bleed-foot a{color:#a3a3a3;text-decoration:none}
+    .bleed-foot a:hover{color:#fff}
+    @media(max-width:720px){.bleed-nav-links{display:none}.bleed-hero{padding:64px 20px 40px}}
+  </style>`;
+
 function nav({ user, loginUrl, active, invite }) {
   const link = (href, label, key) => `<a href="${href}"${active === key ? ' class="on"' : ''}>${label}</a>`;
   const primary = invite
@@ -550,41 +584,9 @@ export function landingPage({ user, loginUrl, stats, flash, loginStatus, invite 
   </footer>
 </main>`;
 
-  const bleedCss = `<style>
-    .bleed-lp{min-height:100vh;background:#0a0a0a;color:#e5e5e5;font:15px/1.6 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-    .bleed-nav{display:flex;align-items:center;justify-content:space-between;max-width:1120px;margin:0 auto;padding:20px 24px;gap:24px}
-    .bleed-brand{font-weight:700;font-size:18px;color:#fff;text-decoration:none}
-    .bleed-nav-links{display:flex;gap:24px;font-size:14px}
-    .bleed-nav-links a{color:#a3a3a3;text-decoration:none}
-    .bleed-nav-links a:hover{color:#fff}
-    .bleed-nav-actions{display:flex;align-items:center;gap:12px}
-    .bleed-link{color:#a3a3a3;text-decoration:none;font-size:14px}
-    .bleed-link:hover{color:#fff}
-    .bleed-btn{display:inline-flex;align-items:center;padding:9px 18px;border-radius:8px;font-size:14px;font-weight:600;text-decoration:none;background:#1f1f1f;color:#fff;border:1px solid #2a2a2a;transition:background .15s,border-color .15s}
-    .bleed-btn:hover{background:#2a2a2a;border-color:#3a3a3a;text-decoration:none}
-    .bleed-btn-primary{background:#fff;color:#0a0a0a;border-color:#fff}
-    .bleed-btn-primary:hover{background:#e5e5e5}
-    .bleed-btn-ghost{background:transparent}
-    .bleed-hero{text-align:center;max-width:760px;margin:0 auto;padding:96px 24px 64px}
-    .bleed-hero h1{font-size:clamp(36px,6vw,64px);font-weight:700;letter-spacing:-.03em;line-height:1.05;margin:0 0 20px;color:#fff}
-    .bleed-sub{color:#a3a3a3;font-size:17px;line-height:1.6;margin:0 0 32px}
-    .bleed-hero-actions{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-bottom:32px}
-    .bleed-stats{color:#737373;font-size:14px}
-    .bleed-stats b{color:#e5e5e5}
-    .bleed-features{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:1px;background:#1a1a1a;max-width:1120px;margin:0 auto 64px;border:1px solid #1a1a1a;border-radius:12px;overflow:hidden}
-    .bleed-feature{background:#0a0a0a;padding:32px 28px}
-    .bleed-feature h3{margin:0 0 8px;font-size:16px;font-weight:600;color:#fff}
-    .bleed-feature p{margin:0;color:#a3a3a3;font-size:14px;line-height:1.6}
-    .bleed-foot{max-width:1120px;margin:0 auto;padding:32px 24px;border-top:1px solid #1a1a1a;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:16px;font-size:13px;color:#737373}
-    .bleed-foot nav{display:flex;gap:20px}
-    .bleed-foot a{color:#a3a3a3;text-decoration:none}
-    .bleed-foot a:hover{color:#fff}
-    @media(max-width:720px){.bleed-nav-links{display:none}.bleed-hero{padding:64px 20px 40px}}
-  </style>`;
-
   const banner = ``;
   const footer = ``;
-  return layout({ title: 'SyntaxBot — Discord all-in-one bot', user, loginUrl, body: bleedCss + body, banner, footer, invite });
+  return layout({ title: 'SyntaxBot — Discord all-in-one bot', user, loginUrl, body: BLEED_CSS + body, banner, footer, invite });
 }
 
 export function loginNotice(status) {
