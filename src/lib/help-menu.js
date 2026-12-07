@@ -184,6 +184,7 @@ export const HELP_CATEGORIES = [
       ['ban', 'ban a member and optionally clear recent messages'],
       ['afk', 'set an AFK note that pings will show'],
       ['botinfo', 'bot status, uptime and invite link'],
+      ['aotrhelp', 'Attack on Titan: Revolution help desk and topic reference'],
       ['premium', 'premium features and activation'],
       ['help', 'this menu'],
     ],

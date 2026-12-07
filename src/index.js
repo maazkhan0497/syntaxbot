@@ -16,7 +16,7 @@ import { startLeaderboardScheduler, stopLeaderboardScheduler } from './lib/leade
 import { getCommand, commandPayload, refreshCommandPayload } from './commands/index.js';
 import { handleLegacyCommand } from './commands/legacy.js';
 import { matchPrefix } from './lib/prefix.js';
-import { helpPayload, handleAotrComponent } from './lib/aotr-help.js';
+import { handleAotrComponent } from './lib/aotr-help.js';
 import { handleHelpComponent } from './lib/help-menu.js';
 import { handleServerInfoComponent } from './lib/server-info.js';
 import { handleVouchComponent } from './lib/vouches-ui.js';
@@ -39,7 +39,7 @@ import { syncGuildCardRoles } from './lib/rpg-roles.js';
 import { tradingAnswer } from './lib/aotr-answers.js';
 import { botWasPinged, claimAotrHelpCooldown } from './lib/ping.js';
 import {
-  claimChatCooldown, isHelpRequest, sendHumanReply, stripBotAddress, randomChatGif,
+  claimChatCooldown, sendHumanReply, stripBotAddress, randomChatGif,
 } from './lib/human-chat.js';
 import { requiresBotOwner, isBotOwner } from './lib/owners.js';
 import { cleanupBoosterRole } from './commands/booster.js';
@@ -418,14 +418,6 @@ async function main() {
           if (!claimAotrHelpCooldown(message.guild.id, message.author.id, Date.now(), owner)) return;
           await message.reply({ content: answer, allowedMentions: { parse: [] } }).catch((error) => {
             log.error(`could not answer ${message.author.tag}'s value question`, error);
-          });
-          return;
-        }
-        if (isHelpRequest(address)) {
-          if (!claimAotrHelpCooldown(message.guild.id, message.author.id, Date.now(), owner)) return;
-          log.info(`AOTR help desk opened for ${message.author.tag} in ${message.guild.name} (${message.guild.id})`);
-          await message.reply(helpPayload()).catch((error) => {
-            log.error(`could not reply to ${message.author.tag}'s ping — check View Channel, Send Messages and Embed Links`, error);
           });
           return;
         }

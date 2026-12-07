@@ -203,9 +203,9 @@ check('search and the top list return priced items', () => {
 
 /* ----------------------------------------------------------------- owners */
 
-check('/botowner role is available and only picks a role it can assign', () => {
-  const botowner = commandPayload.find((command) => command.name === 'botowner');
-  assert.ok(botowner.options.some((option) => option.name === 'role'), '/botowner role missing');
+check('/owner role is available and only picks a role it can assign', () => {
+  const owner = commandPayload.find((command) => command.name === 'owner');
+  assert.ok(owner?.options?.some((option) => option.name === 'role'), '/owner role missing');
   const highest = { id: 'bot', position: 100, managed: true };
   const me = {
     roles: {
@@ -234,8 +234,9 @@ check('invite links ask for Manage Roles before joining', () => {
   assert.equal(url.searchParams.get('guild_id'), '123');
 });
 
-check('/deploy exists and the owner gate has the right exceptions', () => {
-  assert.ok(commandPayload.some((command) => command.name === 'deploy'), '/deploy missing from the payload');
+check('/owner deploy exists and the owner gate has the right exceptions', () => {
+  const owner = commandPayload.find((command) => command.name === 'owner');
+  assert.ok(owner?.options?.some((option) => option.name === 'deploy'), '/owner deploy missing');
   assert.equal(requiresBotOwner('deploy'), true);
   assert.equal(requiresBotOwner('grant'), true);
   assert.equal(requiresBotOwner('wipe'), true);
@@ -667,7 +668,7 @@ check('plain-text command questions resolve to the real command', () => {
   assert.equal(pick('how do i use the shop'), 'shop');
   assert.equal(pick("what's the command for daily"), 'daily');
   assert.equal(pick('what does /roll do'), 'roll');
-  assert.equal(pick('explain the-worst'), 'the-worst');
+  assert.equal(pick('what does /giveaway do'), 'giveaway');
   assert.equal(pick('how does ticket work'), 'ticket');
   assert.equal(pick('how do i use vouch config'), 'vouch config');
   assert.equal(pick('how do i use xp config'), 'xp config');

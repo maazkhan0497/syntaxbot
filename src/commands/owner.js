@@ -8,6 +8,7 @@
  * Folding seven commands into one keeps the global list at 100.
  */
 import { slash, safeExecute, respond } from './util.js';
+import { isBotOwner } from '../lib/owners.js';
 import { execute as botowner } from './botowner.js';
 import { execute as botjoin } from './botjoin.js';
 import { execute as renamecommand } from './renamecommand.js';
@@ -59,6 +60,12 @@ const handlers = {
 export async function execute(interaction) {
   await safeExecute(interaction, async () => {
     const sub = interaction.options.getSubcommand();
+    // Everything here is bot-owner only. Command-level gating looks at the
+    // top-level name, so it has to be checked here for /owner subcommands.
+    if (!isBotOwner(interaction.user.id)) {
+      await respond(interaction, { content: 'Only a bot owner can use `/owner`.', ephemeral: true });
+      return;
+    }
     if (sub === 'list' || sub === 'add' || sub === 'remove' || sub === 'role') {
       await botowner(interaction);
       return;

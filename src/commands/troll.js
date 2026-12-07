@@ -5,7 +5,8 @@
  * their executes can be reused unchanged; folding five commands into one is
  * what keeps the global command list inside Discord's 100-command limit.
  */
-import { slash, safeExecute } from './util.js';
+import { slash, respond, safeExecute } from './util.js';
+import { isBotOwner } from '../lib/owners.js';
 import { execute as uwulock } from './uwulock.js';
 import { execute as lisplock } from './lisplock.js';
 import { execute as shakelock } from './shakelock.js';
@@ -33,7 +34,14 @@ const handlers = { uwulock, lisplock, shakelock, mock, unlock };
 
 export async function execute(interaction) {
   await safeExecute(interaction, async () => {
-    const handler = handlers[interaction.options.getSubcommand()];
+    const sub = interaction.options.getSubcommand();
+    // The locks were owner-only as standalone commands; keep that now they
+    // live under /troll, which anyone can see in the picker.
+    if (sub !== 'mock' && !isBotOwner(interaction.user.id)) {
+      await respond(interaction, { content: 'Only a bot owner can use speech locks.', ephemeral: true });
+      return;
+    }
+    const handler = handlers[sub];
     if (handler) await handler(interaction);
   });
 }
