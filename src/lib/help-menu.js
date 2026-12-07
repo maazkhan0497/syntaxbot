@@ -161,8 +161,6 @@ export const HELP_CATEGORIES = [
       ['filters', 'words that are never learned from messages'],
       ['read', 'which channels I may learn from'],
       ['prefix', 'set or disable the legacy command prefix'],
-      ['togglelinks', 'allow or neutralise links in generated content'],
-      ['togglementions', 'allow or forbid mentions in generated content'],
     ],
   },
   {
@@ -266,6 +264,7 @@ export const HELP_CATEGORIES = [
     description: 'Bot-owner commands and member data controls',
     entries: [
       ['owner', 'bot owners, invites, renames, deploy, wipes, data exports and reset'],
+      ['botjoin', 'approve a server and get an invite link that keeps the bot there'],
     ],
   },
 ];

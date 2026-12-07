@@ -58,6 +58,16 @@ const set = new SlashCommandSubcommandBuilder()
 
 const reset = new SlashCommandSubcommandBuilder().setName('reset').setDescription('Reset all server settings to defaults');
 
+const mentions = new SlashCommandSubcommandBuilder()
+  .setName('mentions')
+  .setDescription('Allow or forbid mentions in generated content')
+  .addBooleanOption((option) => option.setName('enabled').setDescription('Leave empty to flip the current value'));
+
+const links = new SlashCommandSubcommandBuilder()
+  .setName('links')
+  .setDescription('Allow or neutralise links in generated content')
+  .addBooleanOption((option) => option.setName('enabled').setDescription('Leave empty to flip the current value'));
+
 const ai = new SlashCommandSubcommandBuilder()
   .setName('ai')
   .setDescription('Pause or resume the bot\'s AI/chat replies in this server')
@@ -128,7 +138,9 @@ export const data = slash('config', 'View and change bot configuration')
   .addSubcommand(reset)
   .addSubcommand(channel)
   .addSubcommand(ai)
-  .addSubcommand(tickets);
+  .addSubcommand(tickets)
+  .addSubcommand(mentions)
+  .addSubcommand(links);
 
 export async function execute(interaction) {
   const lang = langOf(interaction);
@@ -137,6 +149,12 @@ export async function execute(interaction) {
     interaction,
     async () => {
       const sub = interaction.options.getSubcommand();
+
+      if (sub === 'mentions' || sub === 'links') {
+        const module = await import(sub === 'mentions' ? './togglementions.js' : './togglelinks.js');
+        await module.execute(interaction);
+        return;
+      }
 
       if (sub === 'view') {
         const settings = getGuildSettings(interaction.guildId);

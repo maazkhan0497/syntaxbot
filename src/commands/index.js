@@ -14,8 +14,10 @@ const EXCLUDED = new Set([
   // Folded into /troll to keep the global command list at 100.
   'uwulock.js', 'lisplock.js', 'shakelock.js', 'mock.js', 'unlock.js',
   // Folded into /owner to keep the global command list at 100.
-  'botowner.js', 'botjoin.js', 'renamecommand.js', 'deploycommand.js', 'wipe.js',
+  'botowner.js', 'renamecommand.js', 'deploycommand.js', 'wipe.js',
   'requestdata.js', 'the-worst.js',
+  // Folded into /config as the mentions and links settings.
+  'togglelinks.js', 'togglementions.js',
 ]);
 
 const log = logger.child('commands');
