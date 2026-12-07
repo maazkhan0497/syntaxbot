@@ -1,6 +1,7 @@
 /**
- * /channel lock|unlock — stop or allow @everyone sending messages in a
- * channel. Same permission overwrite as the bare `lock` / `unlock` triggers.
+ * /channel lock|unlock|syncperms — stop or allow @everyone sending messages in
+ * a channel, or sync every channel's visibility. Same permission overwrites as
+ * the bare `lock` / `unlock` / `syncperms` triggers.
  */
 import { PermissionsBitField } from 'discord.js';
 import { slash, respond, safeExecute } from './util.js';
@@ -12,7 +13,8 @@ export const data = slash('channel', 'Lock or unlock a channel for @everyone')
   .addSubcommand((s) => s.setName('lock').setDescription('Stop members sending messages in a channel')
     .addChannelOption((o) => o.setName('channel').setDescription('Channel to lock (defaults to this one)')))
   .addSubcommand((s) => s.setName('unlock').setDescription('Allow members to send messages again in a channel')
-    .addChannelOption((o) => o.setName('channel').setDescription('Channel to unlock (defaults to this one)')));
+    .addChannelOption((o) => o.setName('channel').setDescription('Channel to unlock (defaults to this one)')))
+  .addSubcommand((s) => s.setName('syncperms').setDescription('Make everything public except the private areas'));
 
 async function setLock(interaction, locked) {
   const allowed = isBotOwner(interaction.user.id)
@@ -51,6 +53,11 @@ async function setLock(interaction, locked) {
 export async function execute(interaction) {
   await safeExecute(interaction, async () => {
     const sub = interaction.options.getSubcommand();
+    if (sub === 'syncperms') {
+      const module = await import('./syncperms.js');
+      await module.execute(interaction);
+      return;
+    }
     await setLock(interaction, sub === 'lock');
   });
 }

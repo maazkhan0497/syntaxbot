@@ -18,6 +18,8 @@ const EXCLUDED = new Set([
   'requestdata.js', 'the-worst.js',
   // Folded into /config as the mentions and links settings.
   'togglelinks.js', 'togglementions.js',
+  // Folded into /channel to keep the global command list at 100.
+  'syncperms.js',
 ]);
 
 const log = logger.child('commands');

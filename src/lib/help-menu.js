@@ -209,8 +209,7 @@ export const HELP_CATEGORIES = [
     entries: [
       ['snipe', 'recently deleted messages in this channel'],
       ['jail', 'jail a member or give their roles back'],
-      ['syncperms', 'make everything public except the private areas'],
-      ['channel', 'lock or unlock a channel for @everyone'],
+      ['channel', 'lock or unlock a channel, or sync channel visibility'],
     ],
   },
   {
@@ -227,6 +226,7 @@ export const HELP_CATEGORIES = [
       ['setuppermissions', 'configure member and staff permissions, for AOTR Type 1 or Member Rush 1'],
       ['staffquota', 'public message, ticket and weekly invite quota progress'],
       ['ticket', 'log support tickets, post the support panel and close a ticket'],
+      ['tickethelp', 'every ticket command, button, setting and quota hook'],
       ['rep', 'give reputation and check reputation scores'],
       ['aura', 'view, add or remove member aura (XP)'],
       ['vouch', 'vouch for a member, view reputation, remove or configure vouches'],
