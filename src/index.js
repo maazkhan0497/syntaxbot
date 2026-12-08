@@ -329,6 +329,32 @@ async function main() {
       // as the slash command, so permission gates and cooldowns are identical.
       const legacyPrefix = matchPrefix(message.content, getGuildSettings(message.guild.id).prefix);
       if (legacyPrefix && (await handleLegacyCommand(message, legacyPrefix))) return;
+      // Server-configured automatic replies and reactions run before the chat
+      // handlers. They used to sit at the very end of this listener, so any
+      // message the chat/help blocks handled (or silently skipped) — which is
+      // every message in a channel named chat, general, talk or lounge — never
+      // got its auto reply.
+      const autoResponder = findAutoResponder(
+        listAutoResponders(message.guild.id),
+        message.content,
+        message.channel.id,
+      );
+      if (autoResponder) {
+        await message
+          .reply({
+            content: autoResponder.response,
+            allowedMentions: { parse: [], repliedUser: false },
+          })
+          .catch((error) => {
+            log.error(`could not send an auto reply in ${message.guild.name} (${message.guild.id})`, error);
+          });
+      }
+
+      for (const reaction of findAutoReactions(listAutoReactions(message.guild.id), message.content, message.channel.id)) {
+        await message.react(reaction.emoji).catch((error) => {
+          log.warn(`could not add auto reaction ${reaction.emoji} in ${message.guild.name} (${message.guild.id})`, error.message);
+        });
+      }
       if (message.content.trim().toLowerCase() === 'testlevel') {
         try {
           const member = message.member || await message.guild.members.fetch(message.author.id).catch(() => null);
@@ -506,28 +532,6 @@ async function main() {
         } else if (Math.random() < 0.45) {
           await sendHumanReply(message, address).catch(() => {});
         }
-      }
-
-      const autoResponder = findAutoResponder(
-        listAutoResponders(message.guild.id),
-        message.content,
-        message.channel.id,
-      );
-      if (autoResponder) {
-        await message
-          .reply({
-            content: autoResponder.response,
-            allowedMentions: { parse: [], repliedUser: false },
-          })
-          .catch((error) => {
-            log.error(`could not send an auto reply in ${message.guild.name} (${message.guild.id})`, error);
-          });
-      }
-
-      for (const reaction of findAutoReactions(listAutoReactions(message.guild.id), message.content, message.channel.id)) {
-        await message.react(reaction.emoji).catch((error) => {
-          log.warn(`could not add auto reaction ${reaction.emoji} in ${message.guild.name} (${message.guild.id})`, error.message);
-        });
       }
 
       const xpAward = awardMessageXP({ guildId: message.guild.id, userId: message.author.id, content: message.content, now: message.createdTimestamp });
