@@ -9,7 +9,7 @@
  * are checked for a permission refusal rather than a bypass.
  */
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ChannelType, PermissionsBitField } from 'discord.js';
@@ -22,6 +22,7 @@ const {
   findSubcommand, handlePrefixedCommand, parseOptionValues, resolveTextCommand, tokenize,
 } = await import('../src/lib/command-prefix.js');
 const { OPTION } = await import('../src/lib/command-prefix.js');
+const { matchPrefix } = await import('../src/lib/prefix.js');
 
 function option(type, name, required = false, extra = {}) {
   return { type, name, required, ...extra };
@@ -69,7 +70,7 @@ assert.equal(findSubcommand(xp, ['config']).sub, 'config', 'xp config resolves a
 assert.equal(findSubcommand(xp, ['view']).needsSub, true, 'removed xp view is not a subcommand');
 
 const shop = resolveTextCommand('shop').payload;
-assert.equal(findSubcommand(shop, ['roles']).sub, 'roles', 'shop category subcommands resolve');
+assert.equal(findSubcommand(shop, []).needsSub, false, 'the shop overview runs directly (its categories are buttons)');
 const rank = resolveTextCommand('rank').payload;
 assert.equal(findSubcommand(rank, []).needsSub, false, 'commands without subcommands run directly');
 
@@ -215,9 +216,9 @@ function messageFor(content) {
   };
 }
 
-async function run(content) {
+async function run(content, prefix = ',') {
   replies.length = 0;
-  const handled = await handlePrefixedCommand(messageFor(content), ',');
+  const handled = await handlePrefixedCommand(messageFor(content), prefix);
   return { handled, replies: [...replies] };
 }
 
@@ -252,6 +253,26 @@ assert.match(blockedText, /permission|Manage Server|administrator/i, 'management
 
 const unknown = await run(',definitely-not-a-command');
 assert.equal(unknown.handled, false, 'unknown comma messages keep flowing to the other handlers');
+
+/* ------------------------------------------------ a configured custom prefix */
+
+assert.equal(matchPrefix('?help', '?'), '?', 'a custom ? prefix matches');
+assert.equal(matchPrefix('!help', '?'), null, 'the old prefix stops matching once it is changed');
+assert.equal(matchPrefix(',help', '?'), ',', 'the universal comma prefix keeps working');
+const custom = await run('?help', '?');
+assert.equal(custom.handled, true, '?help drives the same command as /help');
+assert.ok(custom.replies.length > 0, '?help answers');
+
+const customUnknown = await run('?definitely-not-a-command', '?');
+assert.equal(customUnknown.handled, false, 'an unknown ? message keeps flowing to the other handlers');
+
+/* ------------------------------------------------------------- wiring check */
+
+// The adapter only helps if MessageCreate actually calls it: this regression
+// (imported but never dispatched) shipped once and killed every text command.
+const indexSource = readFileSync(new URL('../src/index.js', import.meta.url), 'utf8');
+assert.match(indexSource, /await handleLegacyCommand\(message, legacyPrefix\)/, 'MessageCreate dispatches prefixed commands');
+assert.match(indexSource, /matchPrefix\(message\.content, getGuildSettings\(message\.guild\.id\)\.prefix\)/, 'the dispatcher reads the guild prefix');
 
 rmSync(dataDir, { recursive: true, force: true });
 console.log('prefix checks passed');

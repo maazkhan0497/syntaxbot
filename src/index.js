@@ -324,6 +324,11 @@ async function main() {
       if (await handleTicketTextCommand(message)) return;
       if (await handleRpgMessageCommand(message)) return;
       if (await handleChannelDesignMessage(message)) return;
+      // Text commands: the guild's prefix (whatever /prefix set, `!` by
+      // default), plus the universal `,`. The adapter runs the same execute()
+      // as the slash command, so permission gates and cooldowns are identical.
+      const legacyPrefix = matchPrefix(message.content, getGuildSettings(message.guild.id).prefix);
+      if (legacyPrefix && (await handleLegacyCommand(message, legacyPrefix))) return;
       if (message.content.trim().toLowerCase() === 'testlevel') {
         try {
           const member = message.member || await message.guild.members.fetch(message.author.id).catch(() => null);
