@@ -8,6 +8,7 @@ import {
 } from 'discord.js';
 import { slash, respond, langOf, safeExecute, canManageGuild, embed } from './util.js';
 import { getGuildSettings, isPremiumGuild, updateGuildSettings, upsertChannelSettings } from '../lib/store.js';
+import { t as translate } from '../lib/i18n.js';
 import { backfillChannel } from '../lib/learning.js';
 import { resetChannelTimer } from '../lib/autogen.js';
 import { GENERATION_TYPES, TYPE_LABELS } from '../lib/generator.js';
@@ -63,7 +64,7 @@ export const data = slash('wizard', 'Guided setup: channels, automation and cont
 
 export async function execute(interaction) {
   const lang = langOf(interaction);
-  const t = (key, vars) => messages[lang]?.[key] || messages.en[key];
+  const t = (key, vars) => translate(lang, messages, key, vars);
   await safeExecute(
     interaction,
     async () => {

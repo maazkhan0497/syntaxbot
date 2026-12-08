@@ -3,7 +3,7 @@ import { slash, respond, langOf, safeExecute, canManageGuild } from './util.js';
 import { cooldownGate } from './guards.js';
 import { getGuildSettings, updateGuildSettings } from '../lib/store.js';
 import { activeChannels } from '../lib/autogen.js';
-import { c } from '../lib/i18n.js';
+import { c, t as translate } from '../lib/i18n.js';
 
 export const EVENTS = [
   { name: 'member_join', label: 'a member joins' },
@@ -39,7 +39,7 @@ export const data = slash('event', 'Generate content when something happens on t
 
 export async function execute(interaction) {
   const lang = langOf(interaction);
-  const t = (key, vars) => messages[lang]?.[key] || messages.en[key];
+  const t = (key, vars) => translate(lang, messages, key, vars);
   await safeExecute(
     interaction,
     async () => {

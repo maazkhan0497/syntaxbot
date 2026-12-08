@@ -12,7 +12,7 @@ import {
 import { limitsFor } from '../lib/premium.js';
 import { GENERATION_TYPES, TYPE_LABELS } from '../lib/generator.js';
 import { canManageGuild } from './util.js';
-import { c } from '../lib/i18n.js';
+import { c, t as translate } from '../lib/i18n.js';
 import { config } from '../lib/config.js';
 
 const messages = {
@@ -117,7 +117,7 @@ export const data = slash('autogen', 'Set up automatic message generation')
 
 export async function execute(interaction) {
   const lang = langOf(interaction);
-  const t = (key, vars) => messages[lang]?.[key] || messages.en[key];
+  const t = (key, vars) => translate(lang, messages, key, vars);
   await safeExecute(
     interaction,
     async () => {

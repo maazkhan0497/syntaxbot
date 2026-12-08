@@ -3,7 +3,7 @@ import { slash, respond, langOf, safeExecute, canManageGuild, embed, timeLeft } 
 import { getGuildSettings, isPremiumGuild, listPremiumKeys, redeemPremiumKey } from '../lib/store.js';
 import { PREMIUM_LIMITS } from '../lib/premium.js';
 import { config } from '../lib/config.js';
-import { c } from '../lib/i18n.js';
+import { c, t as translate } from '../lib/i18n.js';
 
 const messages = {
   en: {
@@ -43,7 +43,7 @@ export const data = slash('premium', 'Show Premium features and activate a key')
 
 export async function execute(interaction) {
   const lang = langOf(interaction);
-  const t = (key, vars) => messages[lang]?.[key] || messages.en[key];
+  const t = (key, vars) => translate(lang, messages, key, vars);
   await safeExecute(
     interaction,
     async () => {

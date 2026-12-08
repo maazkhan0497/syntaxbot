@@ -53,14 +53,19 @@ const handlers = {
   rename: renamecommand,
   deploy,
   wipe,
-  data: requestdata,
   nuke: theWorst,
 };
 
 export async function execute(interaction) {
   await safeExecute(interaction, async () => {
     const sub = interaction.options.getSubcommand();
-    // Everything here is bot-owner only. Command-level gating looks at the
+    // Members can still export their own stored data (the dashboard and the
+    // privacy docs point at it); requestdata.js limits them to themselves.
+    if (sub === 'data') {
+      await requestdata(interaction);
+      return;
+    }
+    // Everything else here is bot-owner only. Command-level gating looks at the
     // top-level name, so it has to be checked here for /owner subcommands.
     if (!isBotOwner(interaction.user.id)) {
       await respond(interaction, { content: 'Only a bot owner can use `/owner`.', ephemeral: true });

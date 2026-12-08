@@ -1,10 +1,12 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, SlashCommandBuilder } from 'discord.js';
 import { slash, respond, langOf, safeExecute, canManageGuild } from './util.js';
 import { wipeChannel, wipeGuild, wipeImages, wipeUser } from '../lib/store.js';
+import { t as translate } from '../lib/i18n.js';
 import { rebuildChannelChains } from '../lib/learning.js';
 import { deleteCachedImages } from '../lib/imagecache.js';
 import { markDirty } from '../lib/markov.js';
 import { corpusStats } from '../lib/store.js';
+import { isBotOwner } from '../lib/owners.js';
 
 const messages = {
   en: {
@@ -63,11 +65,13 @@ export const data = slash('wipe', 'Delete message data I have stored')
 
 export async function execute(interaction) {
   const lang = langOf(interaction);
-  const t = (key, vars) => messages[lang]?.[key] || messages.en[key];
+  const t = (key, vars) => translate(lang, messages, key, vars);
   await safeExecute(
     interaction,
     async () => {
-      if (!canManageGuild(interaction)) {
+      // /wipe is only reachable through /owner, but a bot owner without
+      // Manage Server must still be able to wipe their own servers' data.
+      if (!canManageGuild(interaction) && !isBotOwner(interaction.user?.id)) {
         await respond(interaction, { content: t('needManage'), ephemeral: true });
         return;
       }

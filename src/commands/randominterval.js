@@ -3,7 +3,7 @@ import { slash, respond, langOf, safeExecute, canManageGuild } from './util.js';
 import { cooldownGate } from './guards.js';
 import { effectiveChannelConfig, updateGuildSettings, upsertChannelSettings } from '../lib/store.js';
 import { resetChannelTimer } from '../lib/autogen.js';
-import { c } from '../lib/i18n.js';
+import { c, t as translate } from '../lib/i18n.js';
 
 const messages = {
   en: {
@@ -29,7 +29,7 @@ export const data = slash('randominterval', 'Randomize the time between automati
 
 export async function execute(interaction) {
   const lang = langOf(interaction);
-  const t = (key, vars) => messages[lang]?.[key] || messages.en[key];
+  const t = (key, vars) => translate(lang, messages, key, vars);
   await safeExecute(
     interaction,
     async () => {

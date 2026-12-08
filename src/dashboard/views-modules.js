@@ -647,7 +647,7 @@ export function dataPage({ user, loginUrl, guild, stats, channels, learnedChanne
         <button class="btn danger" type="submit">Wipe everything</button>
       </form>
     </div>
-    <p class="muted" style="font-size:12.5px;margin-bottom:0">Members can request their own export with <code>/requestdata</code>.</p>
+    <p class="muted" style="font-size:12.5px;margin-bottom:0">Members can request their own export with <code>/owner data</code>.</p>
   </div>`;
   return frame({
     title: 'Data',

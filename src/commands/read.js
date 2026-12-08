@@ -12,7 +12,7 @@ import {
 import { channelReadable, channelSendable } from '../lib/permissions.js';
 import { backfillChannel } from '../lib/learning.js';
 import { config } from '../lib/config.js';
-import { c } from '../lib/i18n.js';
+import { c, t as translate } from '../lib/i18n.js';
 
 const messages = {
   en: {
@@ -61,7 +61,7 @@ export const data = slash('read', 'Control which channels the bot learns from').
 
 export async function execute(interaction) {
   const lang = langOf(interaction);
-  const t = (key, vars) => messages[lang]?.[key] || messages.en[key];
+  const t = (key, vars) => translate(lang, messages, key, vars);
   await safeExecute(
     interaction,
     async () => {

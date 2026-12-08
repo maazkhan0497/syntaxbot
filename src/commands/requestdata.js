@@ -1,6 +1,7 @@
 import { AttachmentBuilder } from 'discord.js';
 import { slash, respond, langOf, safeExecute, canManageGuild } from './util.js';
 import { countUserMessages, getGuildSettings, getUserMessages, corpusStats, getMessageCounts } from '../lib/store.js';
+import { t as translate } from '../lib/i18n.js';
 
 const messages = {
   en: {
@@ -23,10 +24,14 @@ export const data = slash('requestdata', 'Download the data stored about you or 
 
 export async function execute(interaction) {
   const lang = langOf(interaction);
-  const t = (key, vars) => messages[lang]?.[key] || messages.en[key];
+  const t = (key, vars) => translate(lang, messages, key, vars);
   await safeExecute(
     interaction,
     async () => {
+      if (!interaction.guildId) {
+        await respond(interaction, { content: t('guildOnly'), ephemeral: true });
+        return;
+      }
       const target = interaction.options.getUser('user') || interaction.user;
       // Privacy: members may export their own data, managers may export anyone's.
       if (target.id !== interaction.user.id && !canManageGuild(interaction)) {

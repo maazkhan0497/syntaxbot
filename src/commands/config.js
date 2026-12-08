@@ -13,7 +13,7 @@ import {
   upsertChannelSettings,
 } from '../lib/store.js';
 import { limitsFor } from '../lib/premium.js';
-import { c, languageLabel } from '../lib/i18n.js';
+import { c, languageLabel, t as translate } from '../lib/i18n.js';
 import { timeLeft } from './util.js';
 import { isBotPaused, setBotPaused } from '../lib/stop.js';
 
@@ -144,7 +144,7 @@ export const data = slash('config', 'View and change bot configuration')
 
 export async function execute(interaction) {
   const lang = langOf(interaction);
-  const t = (key, vars) => messages[lang]?.[key] || messages.en[key];
+  const t = (key, vars) => translate(lang, messages, key, vars);
   await safeExecute(
     interaction,
     async () => {

@@ -1,7 +1,7 @@
 import { slash, respond, langOf, safeExecute, canManageGuild } from './util.js';
 import { cooldownGate } from './guards.js';
 import { getGuildSettings, updateGuildSettings } from '../lib/store.js';
-import { LANGUAGES, languageLabel } from '../lib/i18n.js';
+import { LANGUAGES, languageLabel, t as translate } from '../lib/i18n.js';
 
 const messages = {
   en: {
@@ -27,7 +27,7 @@ export const data = slash('language', 'Change the language of bot responses')
 
 export async function execute(interaction) {
   const lang = langOf(interaction);
-  const t = (key, vars) => messages[lang]?.[key] || messages.en[key];
+  const t = (key, vars) => translate(lang, messages, key, vars);
   await safeExecute(
     interaction,
     async () => {

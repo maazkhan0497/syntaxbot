@@ -2,6 +2,7 @@ import { SlashCommandSubcommandBuilder } from 'discord.js';
 import { slash, respond, langOf, safeExecute, canManageGuild } from './util.js';
 import { cooldownGate } from './guards.js';
 import { addFilter, isPremiumGuild, listFilters } from '../lib/store.js';
+import { t as translate } from '../lib/i18n.js';
 import { limitsFor } from '../lib/premium.js';
 
 const messages = {
@@ -33,7 +34,7 @@ export const data = slash('filters', 'Words that are never learned from messages
 
 export async function execute(interaction) {
   const lang = langOf(interaction);
-  const t = (key, vars) => messages[lang]?.[key] || messages.en[key];
+  const t = (key, vars) => translate(lang, messages, key, vars);
   await safeExecute(
     interaction,
     async () => {

@@ -1,6 +1,6 @@
 import { slash, respond, langOf, safeExecute, canManageGuild } from './util.js';
 import { getGuildSettings, updateGuildSettings } from '../lib/store.js';
-import { c } from '../lib/i18n.js';
+import { c, t as translate } from '../lib/i18n.js';
 
 const messages = {
   en: {
@@ -21,7 +21,7 @@ export const data = slash('togglementions', 'Allow or forbid mentions in generat
 
 export async function execute(interaction) {
   const lang = langOf(interaction);
-  const t = (key, vars) => messages[lang]?.[key] || messages.en[key];
+  const t = (key, vars) => translate(lang, messages, key, vars);
   await safeExecute(
     interaction,
     async () => {
