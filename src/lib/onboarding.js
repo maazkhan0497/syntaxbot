@@ -81,7 +81,7 @@ export async function sendOnboarding(member) {
           '1. Verify your account - open the verification link below.',
           '2. Explore commands - type /help to see everything the bot can do.',
           '3. Shop - use /shop to browse roles, gear, cards and more.',
-          '4. Profile - run /xpinfo and /balance to check your stats.',
+          '4. Profile - run /xp info and /balance to check your stats.',
           '',
           'Start with step 1 now.',
         ].join('\n'),

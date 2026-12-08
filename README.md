@@ -467,8 +467,8 @@ HTTPS image URL. Invite attribution requires the bot to have Manage Server permi
 cannot identify the inviter, the inviter field and `{invitedBy}` stay blank. Use `/welcome test` for a private preview, or set its `public` option
 to `true` to show the preview in-channel. `/welcome disable` stops automatic posts.
 
-XP and leveling commands are `/rank`, `/xp view`, `/xpleaderboard`, `/levelrewards`,
-`/xpinfo`, and `/xpboost`. Managers configure awards with `/xp config`, adjust balances with
+XP and leveling commands are `/rank`, `/xp info`, `/xpleaderboard`, `/levelrewards`,
+and `/xpboost`. Managers configure awards with `/xp config`, adjust balances with
 `/xp add|remove|set|reset`, select a design with `/xp icon set`, preview designs with `/xp icon preview`,
 and manage role rewards with `/xp reward set|remove`. XP is stored separately from any economy data.
 The slash-command API requires `/xp view [user]` for the user-facing XP card because `/xp` also has
@@ -478,7 +478,7 @@ before a deployment can render them correctly.
 Five designs ship with the bot: Star XP (`star`), Crystal XP (`crystal`), Energy XP (`energy`),
 Hex XP (`hex`) and Wings of Freedom XP (`aot`). All are 512×512 transparent PNGs, rendered by
 `npm run generate:xp-icons`, and each server picks the one shown on `/rank`, `/xp view`,
-`/xpleaderboard`, `/levelrewards`, `/xpinfo`, `/xpboost` and the admin XP embeds with `/xp icon set`.
+`/xpleaderboard`, `/levelrewards`, `/xp info`, `/xpboost` and the admin XP embeds with `/xp icon set`.
 `/xp icon preview` shows a design before selecting it. Icons are sent as Discord attachments, so they
 render on mobile and desktop without a CDN or custom-emoji upload.
 

@@ -5,11 +5,13 @@ import {
   setLevelReward, updateXPSettings,
 } from '../lib/xp.js';
 import { xpIconAttachment, xpIconColor } from '../lib/xp-ui.js';
+import { sendXPInfo } from './xpinfo.js';
 
 const iconChoices = XP_ICONS.map((value) => ({ name: XP_ICON_NAMES[value], value }));
 const isAdmin = (interaction) => interaction.memberPermissions?.has(PermissionsBitField.Flags.ManageGuild);
 
-export const data = slash('xp', 'Configure leveling, adjust XP, or manage level rewards')
+export const data = slash('xp', 'Explain, configure or adjust this server’s XP and leveling')
+  .addSubcommand((s) => s.setName('info').setDescription('Explain this server’s XP and leveling settings'))
   .addSubcommand((s) => s.setName('config').setDescription('Configure XP earning and activity bonuses')
     .addBooleanOption((o) => o.setName('enabled').setDescription('Enable or pause XP earning'))
     .addIntegerOption((o) => o.setName('cooldown').setDescription('Seconds between eligible messages').setMinValue(10).setMaxValue(3600))
@@ -44,6 +46,11 @@ export async function execute(interaction) {
   await safeExecute(interaction, async () => {
     const group = interaction.options.getSubcommandGroup(false);
     const sub = interaction.options.getSubcommand();
+    // /xp info is for everyone; everything else here changes the server.
+    if (!group && sub === 'info') {
+      await sendXPInfo(interaction);
+      return;
+    }
     if (!isAdmin(interaction)) {
       await respond(interaction, { content: 'You need Manage Server permission to configure XP, change balances, icons, rewards, or boosts.', ephemeral: true });
       return;

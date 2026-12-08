@@ -114,10 +114,9 @@ export const HELP_CATEGORIES = [
     description: 'XP, rank cards, boosts and leaderboards',
     entries: [
       ['rank', 'your or another member’s XP rank card'],
-      ['xp', 'view XP or configure leveling and rewards'],
+      ['xp', 'how XP is earned, plus leveling and reward settings'],
       ['xpleaderboard', 'the top 10 XP earners'],
       ['levelrewards', 'role rewards for reaching levels'],
-      ['xpinfo', 'how XP is earned and the current settings'],
       ['xpboost', 'view or start a temporary XP multiplier'],
       ['leaderboard', 'weekly and monthly level and activity boards'],
     ],
@@ -264,7 +263,8 @@ export const HELP_CATEGORIES = [
     label: 'Owner tools',
     description: 'Bot-owner commands and member data controls',
     entries: [
-      ['owner', 'bot owners, invites, renames, deploy, wipes, data exports and reset'],
+      ['botowner', 'list, add and remove bot owners, and grant the owner role'],
+      ['owner', 'invites, renames, deploy, wipes, data exports and reset'],
       ['botjoin', 'approve a server and get an invite link that keeps the bot there'],
     ],
   },

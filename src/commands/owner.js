@@ -5,7 +5,9 @@
  *
  * The owners subcommand keeps the names `list`/`add`/`remove`/`role` because
  * botowner.js reads getSubcommand(); the rest delegate on their own options.
- * Folding seven commands into one keeps the global list at 100.
+ * Folding seven commands into one keeps the global list at 100. `/botowner` is
+ * registered again as its own command for the documented `/botowner add` flow;
+ * both entry points share botowner.js.
  */
 import { slash, safeExecute, respond } from './util.js';
 import { isBotOwner } from '../lib/owners.js';

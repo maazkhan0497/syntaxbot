@@ -20,7 +20,6 @@ const PAGE_FOR = {
   rank: 'leveling',
   levelrewards: 'leveling',
   xp: 'leveling',
-  xpinfo: 'leveling',
   xpboost: 'leveling',
   xpleaderboard: 'leaderboards',
   leaderboard: 'leaderboards',
