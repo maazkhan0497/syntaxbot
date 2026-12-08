@@ -80,11 +80,12 @@ const pingGuild = (roles) => ({ id: 'g1', members: { me: { roles: { cache: new S
 
 /* ----------------------------------------------------------------- prefixes */
 
-check('legacy prefixes accept the comma, ., P and p alongside the configured prefix', () => {
-  assert.deepEqual(legacyPrefixes('!'), ['!', ',', '.', 'P', 'p']);
+check('legacy prefixes accept , . ? and the historical P and p alongside the configured prefix', () => {
+  assert.deepEqual(legacyPrefixes('!'), ['!', ',', '.', '?', 'P', 'p']);
   assert.equal(matchPrefix('!help', '!'), '!');
   assert.equal(matchPrefix(',help', '!'), ',');
   assert.equal(matchPrefix('.help', '!'), '.');
+  assert.equal(matchPrefix('?help', '!'), '?');
   assert.equal(matchPrefix('Phelp', '!'), 'P');
   assert.equal(matchPrefix('phelp', '!'), 'p');
   assert.equal(matchPrefix('xhelp', '!'), null);

@@ -297,8 +297,9 @@ role, and the bot owner can use the booster-role override without boosting.
 
 When a prefix is configured: `<prefix>gen`, `<prefix>write`, `<prefix>bruh [@user]`,
 `<prefix>impact <top> | <bottom>`, `<prefix>help`, `<prefix>info`,
-`<prefix>promote`, `<prefix>vouch` and `<prefix>aotr`. The prefixes `.`, `P` and `p` are always
-accepted too, so `.help`, `Phelp`, `phelp`, `.promote` and `Paotr` work without changing the server setting.
+`<prefix>promote`, `<prefix>vouch` and `<prefix>aotr`. The prefixes `,`, `.` and `?` are always
+accepted too, so `,help`, `.promote`, `?aotr` and `?staff quota check` work on every command without
+changing the server setting; the historical `P` and `p` prefixes still work as well.
 
 ---
 

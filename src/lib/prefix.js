@@ -1,13 +1,13 @@
 /**
  * Text-command prefixes.
  *
- * The comma is the universal prefix: `,rank`, `,daily`, `,staffquota` and every
- * other registered command always work. A guild's own configured prefix
- * (`guilds.prefix`, default `!`) and the historical `.`, `P` and `p` prefixes
- * keep working, so no existing muscle memory breaks.
+ * `,`, `.` and `?` are the universal prefixes: `,rank`, `.daily` and `?help`
+ * work for every registered command in every server. A guild's own configured
+ * prefix (`guilds.prefix`, default `!`) and the historical `P` and `p` prefixes
+ * keep working too, so no existing muscle memory breaks.
  */
-export const UNIVERSAL_PREFIX = ',';
-export const EXTRA_PREFIXES = [UNIVERSAL_PREFIX, '.', 'P', 'p'];
+export const UNIVERSAL_PREFIXES = [',', '.', '?'];
+export const EXTRA_PREFIXES = [...UNIVERSAL_PREFIXES, 'P', 'p'];
 
 export function legacyPrefixes(configured) {
   const values = [configured, ...EXTRA_PREFIXES]

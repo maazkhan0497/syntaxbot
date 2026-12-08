@@ -256,6 +256,10 @@ assert.equal(unknown.handled, false, 'unknown comma messages keep flowing to the
 
 /* ------------------------------------------------ a configured custom prefix */
 
+for (const prefix of [',', '.', '?']) {
+  assert.equal(matchPrefix(`${prefix}help`, '!'), prefix, `${prefix} is a universal prefix`);
+  assert.equal(matchPrefix(`${prefix}help`, ''), prefix, `${prefix} works with legacy prefix commands disabled`);
+}
 assert.equal(matchPrefix('?help', '?'), '?', 'a custom ? prefix matches');
 assert.equal(matchPrefix('!help', '?'), null, 'the old prefix stops matching once it is changed');
 assert.equal(matchPrefix(',help', '?'), ',', 'the universal comma prefix keeps working');

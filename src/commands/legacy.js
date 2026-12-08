@@ -1,7 +1,8 @@
 /**
  * Text-command entrypoint.
  *
- * Every slash command is reachable with the guild prefix (`,` always works)
+ * Every slash command is reachable with the guild prefix (`,`, `.` and `?`
+ * always work)
  * through the universal adapter in `lib/command-prefix.js`. `bruh` is the one
  * text-only command without a slash equivalent, so it keeps its own handler.
  */
