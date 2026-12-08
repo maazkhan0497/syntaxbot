@@ -177,7 +177,6 @@ export const HELP_CATEGORIES = [
       ['welcome', 'welcome embed for new members'],
       ['serverinfo', 'server information panel with rules and guidelines'],
       ['information', 'statistics about what I learned here'],
-      ['modstats', 'record and view moderation statistics'],
       ['warn', 'warn a member or review warning history'],
       ['timeout', 'time out a member for a chosen duration'],
       ['kick', 'kick a member from the server'],
@@ -210,6 +209,7 @@ export const HELP_CATEGORIES = [
       ['snipe', 'recently deleted messages in this channel'],
       ['jail', 'jail a member or give their roles back'],
       ['channel', 'lock or unlock a channel, or sync channel visibility'],
+      ['honeypot', 'arm a trap channel that punishes anyone who posts in it'],
     ],
   },
   {
@@ -220,7 +220,7 @@ export const HELP_CATEGORIES = [
     entries: [
       ['promote', 'promote a staff member and post the announcement'],
       ['demote', 'demote a staff member and post the announcement'],
-      ['staff', 'staff ranks, announcement template and rank ladder'],
+      ['staff', 'staff ranks, announcement template, rank ladder and moderation stats'],
       ['setupstaffroles', 'create every staff role, for AOTR Type 1 or Member Rush 1'],
       ['setupchannels', 'recreate every category and channel, for AOTR Type 1 or Member Rush 1'],
       ['setuppermissions', 'configure member and staff permissions, for AOTR Type 1 or Member Rush 1'],

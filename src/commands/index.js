@@ -20,6 +20,8 @@ const EXCLUDED = new Set([
   'togglelinks.js', 'togglementions.js',
   // Folded into /channel to keep the global command list at 100.
   'syncperms.js',
+  // Folded into /staff stats to keep the global command list at 100.
+  'modstats.js',
 ]);
 
 const log = logger.child('commands');

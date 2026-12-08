@@ -486,7 +486,7 @@ export function moderationPage({ user, loginUrl, guild, stats, recent, premium, 
     <div class="card">
       <h2>Moderation totals</h2>
       <table><thead><tr><th>Action</th><th>7 days</th><th>14 days</th><th>All time</th></tr></thead><tbody>${rows}</tbody></table>
-      <p class="muted" style="font-size:12.5px;margin-bottom:0">Staff record actions with <code>/modstats record</code>; <code>/modstats view</code> shows the same numbers in Discord.</p>
+      <p class="muted" style="font-size:12.5px;margin-bottom:0">Staff record actions with <code>/staff stats record</code>; <code>/staff stats view</code> shows the same numbers in Discord.</p>
     </div>
     <div class="card">
       <h2>Recent actions</h2>

@@ -66,6 +66,7 @@ import { clearAfkOnMessage, replyToAfkMentions } from './lib/afk.js';
 import { handleSnipeMessage, recordDeletedMessage, recordDeletedMessages } from './lib/snipe.js';
 import { handlePermissionMessage, syncChannelVisibilityOnce } from './lib/channel-visibility.js';
 import { handleJailMessage } from './lib/jail.js';
+import { handleHoneypotMessage } from './lib/honeypot.js';
 import { handleLockMessage } from './lib/channel-lock.js';
 import { isBotPaused } from './lib/stop.js';
 import {
@@ -301,6 +302,9 @@ async function main() {
     try {
       // Speaking clears an AFK note, even if /uwulock is about to rewrite it.
       await clearAfkOnMessage(message);
+      // A honeypot channel catches spammers and compromised accounts before
+      // anything else sees the message.
+      if (await handleHoneypotMessage(message)) return;
       // A member under /uwulock has their message rewritten before anything
       // else sees it, so bot replies never answer the pre-UwU text.
       if (await applyUwuRewrite(message)) return;

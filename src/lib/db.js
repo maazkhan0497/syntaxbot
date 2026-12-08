@@ -323,6 +323,31 @@ CREATE INDEX IF NOT EXISTS idx_support_tickets_channel ON support_tickets (chann
   addCol('staff_settings', 'ticket_rating_enabled', 'ticket_rating_enabled INTEGER NOT NULL DEFAULT 1');
   addCol('staff_settings', 'ticket_transcripts_enabled', 'ticket_transcripts_enabled INTEGER NOT NULL DEFAULT 1');
   if (version < 24) db.pragma('user_version = 24');
+  // v25: honeypot trap channels and the catches they log.
+  db.exec(`
+CREATE TABLE IF NOT EXISTS honeypot_settings (
+  guild_id         TEXT PRIMARY KEY,
+  channel_id       TEXT,
+  log_channel_id   TEXT,
+  action           TEXT NOT NULL DEFAULT 'timeout',
+  duration_minutes INTEGER NOT NULL DEFAULT 60,
+  enabled          INTEGER NOT NULL DEFAULT 1,
+  created_at       INTEGER NOT NULL DEFAULT 0,
+  updated_at       INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS honeypot_events (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id    TEXT NOT NULL,
+  user_id     TEXT NOT NULL,
+  channel_id  TEXT NOT NULL,
+  message_id  TEXT,
+  action      TEXT NOT NULL,
+  outcome     TEXT,
+  created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_honeypot_events_guild ON honeypot_events (guild_id, created_at);
+`);
+  if (version < 25) db.pragma('user_version = 25');
   log.info(`database ready at ${filename}`);
   return db;
 }

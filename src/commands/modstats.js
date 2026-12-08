@@ -27,6 +27,6 @@ export async function execute(interaction) {
     }
     const stats = getModerationStats(interaction.guildId);
     const fields = Object.entries(stats).map(([key, v]) => ({ name: LABELS[key], value: `7 days: **${v.days7}** · 14 days: **${v.days14}** · All time: **${v.all}**` }));
-    await respond(interaction, { embeds: [embed({ title: 'Moderation statistics', description: 'Actions recorded with `/modstats record` since tracking began.', fields })], ephemeral: true });
+    await respond(interaction, { embeds: [embed({ title: 'Moderation statistics', description: 'Actions recorded with `/staff stats record` since tracking began.', fields })], ephemeral: true });
   });
 }

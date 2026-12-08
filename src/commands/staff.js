@@ -81,13 +81,33 @@ export const data = slash('staff', 'Configure staff promotions, the announcement
       .addStringOption((o) => o.setName('period').setDescription('Which completed period to check')
         .addChoices({ name: 'Last week (messages + invites)', value: 'weekly' }, { name: 'Last month (messages + tickets)', value: 'monthly' }))
       .addBooleanOption((o) => o.setName('dry_run').setDescription('Only show who would be struck, do not record anything')))
-    .addSubcommand((s) => s.setName('strikes').setDescription('Show the most recent staff strikes')));
+    .addSubcommand((s) => s.setName('strikes').setDescription('Show the most recent staff strikes')))
+  .addSubcommandGroup((g) => g.setName('stats').setDescription('Moderation statistics: warns, kicks, bans, timeouts and jails')
+    .addSubcommand((s) => s.setName('view').setDescription('Show 7-day, 14-day and all-time moderation totals'))
+    .addSubcommand((s) => s.setName('record').setDescription('Record a moderation action for the statistics')
+      .addStringOption((o) => o.setName('action').setDescription('Action to record').setRequired(true)
+        .addChoices(
+          { name: 'Warned', value: 'warned' },
+          { name: 'Kicked', value: 'kicked' },
+          { name: 'Banned', value: 'banned' },
+          { name: 'Unbanned', value: 'unbanned' },
+          { name: 'Timed out', value: 'timed_out' },
+          { name: 'Jailed', value: 'jailed' },
+        ))
+      .addUserOption((o) => o.setName('user').setDescription('Member the action concerns').setRequired(true))));
 
 export async function execute(interaction) {
   await safeExecute(interaction, async () => {
     const group = interaction.options.getSubcommandGroup(false);
     const sub = interaction.options.getSubcommand();
     const guildId = interaction.guildId;
+
+    // Moderation statistics live in their own module and answer for themselves.
+    if (group === 'stats') {
+      const module = await import('./modstats.js');
+      await module.execute(interaction);
+      return;
+    }
 
     // The staff hierarchy is reference information and is public; everything
     // that changes staff settings, quotas or strikes stays behind Manage Server.
