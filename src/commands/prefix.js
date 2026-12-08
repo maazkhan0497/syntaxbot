@@ -1,6 +1,7 @@
 import { slash, respond, langOf, safeExecute, canManageGuild } from './util.js';
 import { cooldownGate } from './guards.js';
 import { getGuildSettings, updateGuildSettings } from '../lib/store.js';
+import { t as translate } from '../lib/i18n.js';
 
 const messages = {
   en: {
@@ -30,7 +31,7 @@ export const data = slash('prefix', 'Set or disable the legacy command prefix')
 
 export async function execute(interaction) {
   const lang = langOf(interaction);
-  const t = (key, vars) => messages[lang]?.[key] || messages.en[key];
+  const t = (key, vars) => translate(lang, messages, key, vars);
   await safeExecute(
     interaction,
     async () => {
