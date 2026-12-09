@@ -3,7 +3,7 @@
  * achievements, crafting and gear operations.
  */
 import { getDb } from './db.js';
-import { getRpgUser, getCooldown, setCooldown, listGear, listCollectibles, listInventory, getInventoryQuantity, addInventoryItem, consumeInventoryItem, getGear } from './rpg-db.js';
+import { getRpgUser, getCooldown, setCooldown, listGear, listCollectibles, listInventory, getInventoryQuantity, addInventoryItem, consumeInventoryItem, getGear, setActiveBoost } from './rpg-db.js';
 import { resolveItem, itemName, GEAR_KINDS } from './rpg-catalog.js';
 import { formatShards, RPG } from './rpg-config.js';
 import { PROFESSIONS, QUEST_TIERS, MISSIONS, RECIPES, EXPANSION_ACHIEVEMENTS, TITLES } from './rpg-expansion-data.js';
@@ -481,7 +481,13 @@ export async function craftCreate(interaction) {
   for (const [material, quantity] of Object.entries(recipe.materials)) {
     consumeInventoryItem(guildId, userId, material, quantity);
   }
-  addInventoryItem(guildId, userId, recipe.key, 1);
+  const craftedItem = resolveItem(recipe.key);
+  if (craftedItem?.type === 'boost') {
+    const multiplier = 1 + (Number(craftedItem.percent) || 0) / 100;
+    setActiveBoost(guildId, userId, craftedItem.boostType === 'xp' ? 'xp' : 'gold', multiplier, Number(craftedItem.seconds) || 0);
+  } else {
+    addInventoryItem(guildId, userId, recipe.key, 1);
+  }
   unlockAchievement(guildId, userId, 'first_craft');
   trackAction(guildId, userId);
   await show(interaction, '🛠️ Crafted', `You made **${itemName(recipe.key)}** for ${shards(recipe.cost)}.`, [], COLOR.good);

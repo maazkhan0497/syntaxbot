@@ -104,6 +104,28 @@ export function getBalance(guildId, userId) {
   return ensureUser(guildId, userId).balance;
 }
 
+export function setActiveBoost(guildId, userId, type, multiplier, seconds, now = nowSeconds()) {
+  ensureUser(guildId, userId, now);
+  const until = now + Math.max(0, Math.trunc(Number(seconds) || 0));
+  const mult = Number(multiplier) || 1;
+  if (type === 'xp') {
+    getDb().prepare('UPDATE rpg_users SET xp_boost_until = ?, xp_boost_multiplier = ?, updated_at = ? WHERE guild_id = ? AND user_id = ?')
+      .run(until, mult, now, String(guildId), String(userId));
+  } else {
+    getDb().prepare('UPDATE rpg_users SET gold_boost_until = ?, gold_boost_multiplier = ?, updated_at = ? WHERE guild_id = ? AND user_id = ?')
+      .run(until, mult, now, String(guildId), String(userId));
+  }
+  return until;
+}
+
+export function getActiveBoostMultiplier(guildId, userId, type, now = nowSeconds()) {
+  const row = ensureUser(guildId, userId, now);
+  const until = type === 'xp' ? row.xp_boost_until : row.gold_boost_until;
+  const multiplier = type === 'xp' ? row.xp_boost_multiplier : row.gold_boost_multiplier;
+  if (!until || Number(until) <= now) return 1;
+  return Number(multiplier) || 1;
+}
+
 /** True once anyone has touched the economy in this guild. */
 export function guildHasRpgUsers(guildId) {
   return Boolean(getDb().prepare('SELECT 1 AS ok FROM rpg_users WHERE guild_id = ? LIMIT 1').get(String(guildId)));
@@ -213,6 +235,10 @@ export function claimEarning({
 
     let amount = Math.trunc(Number(reward) || 0);
     if (amount < 0) amount = -Math.min(user.balance, Math.abs(amount));
+    if (amount > 0) {
+      const goldMultiplier = getActiveBoostMultiplier(guildId, userId, 'gold', now);
+      if (goldMultiplier > 1) amount = Math.round(amount * goldMultiplier);
+    }
     if (amount !== 0) {
       getDb()
         .prepare(
@@ -222,7 +248,8 @@ export function claimEarning({
         )
         .run(Math.max(0, amount), Math.max(0, amount), Math.max(0, -amount), now, String(guildId), String(userId));
     }
-    addXpWithin(guildId, userId, meta.xp || 0);
+    const xpMultiplier = getActiveBoostMultiplier(guildId, userId, 'xp', now);
+    addXpWithin(guildId, userId, Math.round((meta.xp || 0) * xpMultiplier));
 
     const readyAt = ignoreCooldown ? now : now + meta.cooldown;
     if (!ignoreCooldown) {
@@ -394,6 +421,9 @@ export function purchaseCatalogItem({ guildId, userId, itemKey, now = nowSeconds
       getDb()
         .prepare('UPDATE rpg_users SET protection_until = ? WHERE guild_id = ? AND user_id = ?')
         .run(protectionUntil, String(guildId), String(userId));
+    } else if (item.type === 'boost') {
+      const multiplier = 1 + (Number(item.percent) || 0) / 100;
+      setActiveBoost(guildId, userId, item.boostType === 'xp' ? 'xp' : 'gold', multiplier, Number(item.seconds) || 0, now);
     } else if (item.type === 'gear') {
       getDb()
         .prepare(
@@ -474,6 +504,16 @@ export function grantCatalogItem({ guildId, userId, itemKey, quantity = 1, now =
         .run(protectionUntil, String(guildId), String(userId));
       logTransaction({ guildId, toUser: userId, amount: 0, kind: 'owner_grant', memo: item.key, at: now });
       return { item, type: 'ward', duplicate: false, quantity: 1, protectionUntil };
+    }
+    if (item.type === 'boost') {
+      const multiplier = 1 + (Number(item.percent) || 0) / 100;
+      if (item.boostType === 'xp') {
+        setActiveBoost(guildId, userId, 'xp', multiplier, Number(item.seconds) || 0, now);
+      } else {
+        setActiveBoost(guildId, userId, 'gold', multiplier, Number(item.seconds) || 0, now);
+      }
+      logTransaction({ guildId, toUser: userId, amount: 0, kind: 'owner_grant', memo: item.key, at: now });
+      return { item, type: 'boost', duplicate: false, quantity: 1 };
     }
     const owned = getDb()
       .prepare('SELECT quantity FROM rpg_inventory WHERE guild_id = ? AND user_id = ? AND item_key = ?')

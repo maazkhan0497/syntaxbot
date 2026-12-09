@@ -268,9 +268,11 @@ function confirmPurchaseEmbed(item) {
             ? 'The best class of this gear type is equipped automatically.'
             : item.type === 'rankcard'
               ? 'It is equipped and used by `/rank` the moment you buy it.'
-              : item.type === 'ward'
-                ? 'Protection starts immediately and lasts 24 hours.'
-                : 'It is added to your inventory.',
+              :         item.type === 'ward'
+          ? 'Protection starts immediately and lasts 24 hours.'
+          : item.type === 'boost'
+            ? 'The boost starts immediately and lasts for its full duration.'
+            : 'It is added to your inventory.',
       ].join('\n'),
     )
     .setFooter({ text: `Confirm to spend ${RPG.currency.emoji} Titan Shards · Cancel changes nothing` });
@@ -298,6 +300,7 @@ function purchaseSuccessEmbed(result, roleOutcome = null) {
         item.type === 'ward' && result.protectionUntil
           ? `**Protection until:** <t:${result.protectionUntil}:R>`
           : null,
+        item.type === 'boost' ? '**Boost activated.**' : null,
       ]
         .filter(Boolean)
         .join('\n'),

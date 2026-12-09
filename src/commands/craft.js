@@ -1,15 +1,12 @@
 import { slash, safeExecute, respondError } from './util.js';
-import { RECIPES } from '../lib/rpg-expansion-data.js';
 import { itemName } from '../lib/rpg-catalog.js';
 import { craftCreate, craftRecipes, craftMaterials } from '../lib/rpg-expansion.js';
-
-const recipeChoices = Object.keys(RECIPES).map((key) => ({ name: itemName(key), value: key }));
 
 export const data = slash('craft', 'Craft items from the materials you collect')
   .addSubcommand((sub) => sub
     .setName('create')
     .setDescription('Craft one item from a recipe')
-    .addStringOption((option) => option.setName('recipe').setDescription('Recipe').setRequired(true).addChoices(...recipeChoices)))
+    .addStringOption((option) => option.setName('recipe').setDescription('Recipe key from /craft recipes').setRequired(true)))
   .addSubcommand((sub) => sub.setName('recipes').setDescription('List every crafting recipe'))
   .addSubcommand((sub) => sub.setName('materials').setDescription('List the crafting materials you own'));
 

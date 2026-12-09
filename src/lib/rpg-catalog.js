@@ -53,6 +53,7 @@ export const SHOP_CATEGORIES = [
   { key: 'yachts', label: 'Yachts', emoji: '🛥️', blurb: 'Ships for the truly ambitious' },
   { key: 'infrastructure', label: 'Infrastructure', emoji: '🏗️', blurb: 'Airports, oil platforms and utilities' },
   { key: 'troll', label: 'Troll commands', emoji: '🎭', blurb: 'Buy 10-minute troll commands (UwU, lisp, shake locks)' },
+  { key: 'boosts', label: 'Boosts', emoji: '⚡', blurb: 'XP and Titan Shard boosts for a limited time' },
 ];
 
 const role = (key, name, price, rarity, description, color = 0x5865f2) => ({
@@ -189,8 +190,35 @@ const RELIC_ITEMS = [
 ].map(([key, name]) => item(`relic_${key}`, 'relics', name, 0, 'legendary', 'A relic recovered from a titan encounter.'))
   .map((entry, index) => ({ ...entry, key: `relics:${['female', 'armored', 'colossal', 'beast', 'warhammer'][index]}` }));
 
+const BOOST_PERCENTS = [10, 40, 100, 400];
+const BOOST_DURATIONS = [
+  { key: '30m', label: '30 minutes', seconds: 1800 },
+  { key: '1h', label: '1 hour', seconds: 3600 },
+  { key: '1d', label: '1 day', seconds: 86400 },
+];
+
+function boostRarity(percent) {
+  if (percent >= 400) return 'legendary';
+  if (percent >= 100) return 'rare';
+  if (percent >= 40) return 'uncommon';
+  return 'common';
+}
+
+export const BOOST_ITEMS = [];
+for (const type of ['xp', 'gold']) {
+  for (const percent of BOOST_PERCENTS) {
+    for (const duration of BOOST_DURATIONS) {
+      const emoji = type === 'xp' ? '⚡' : '💰';
+      const labelType = type === 'xp' ? 'XP' : 'Shard';
+      const key = `${type}_${percent}_${duration.key}`;
+      const price = Math.max(100, Math.round(100 * (percent / 10) * (duration.seconds / 1800) * (type === 'gold' ? 1.2 : 1)));
+      BOOST_ITEMS.push(item(key, 'boosts', `${emoji} ${labelType} Boost +${percent}% (${duration.label})`, price, boostRarity(percent), `+${percent}% ${labelType.toLowerCase()} for ${duration.label}.`, { type: 'boost', boostType: type, percent, seconds: duration.seconds, effect: `+${percent}% ${labelType.toLowerCase()} for ${duration.label}` }));
+    }
+  }
+}
+
 export const CATALOG = Object.fromEntries(
-  [...RANK_CARD_ITEMS, ...ROLE_ITEMS, ...OTHER_ITEMS, ...CARD_ITEMS, ...TROLL_ITEMS, WARD_ITEM, ...RELIC_ITEMS].map((entry) => [entry.key, entry]),
+  [...RANK_CARD_ITEMS, ...ROLE_ITEMS, ...OTHER_ITEMS, ...CARD_ITEMS, ...TROLL_ITEMS, WARD_ITEM, ...RELIC_ITEMS, ...BOOST_ITEMS].map((entry) => [entry.key, entry]),
 );
 
 export const GEAR_KINDS = {

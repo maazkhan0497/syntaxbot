@@ -92,6 +92,22 @@ export const RECIPES = {
 
 export const PROPERTY_CATEGORIES = ['apartments', 'buildings', 'jets', 'yachts', 'infrastructure'];
 
+const BOOST_PERCENTS = [10, 40, 100, 400];
+const BOOST_DURATIONS = [
+  { key: '30m', seconds: 1800 },
+  { key: '1h', seconds: 3600 },
+  { key: '1d', seconds: 86400 },
+];
+for (const type of ['xp', 'gold']) {
+  for (const percent of BOOST_PERCENTS) {
+    for (const duration of BOOST_DURATIONS) {
+      const key = `boosts:${type}_${percent}_${duration.key}`;
+      const price = Math.max(100, Math.round(100 * (percent / 10) * (duration.seconds / 1800) * (type === 'gold' ? 1.2 : 1)));
+      RECIPES[key] = { key, materials: {}, cost: Math.max(80, Math.round(price * 0.8)) };
+    }
+  }
+}
+
 export const EXPANSION_ACHIEVEMENTS = {
   first_job: { key: 'first_job', label: 'First shift', requirement: 'Apply for a profession', reward: 200 },
   first_quest: { key: 'first_quest', label: 'Quest taker', requirement: 'Claim a quest', reward: 300 },

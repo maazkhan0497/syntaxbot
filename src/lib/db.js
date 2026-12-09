@@ -9,7 +9,7 @@ const log = logger.child('db');
 let db = null;
 
 // Current schema version. Bump this and add a migration guard below together.
-export const SCHEMA_VERSION = 26;
+export const SCHEMA_VERSION = 27;
 
 function applySchema(handle) {
   const schemaPath = path.join(config.root, 'db', 'schema.sql');
@@ -511,6 +511,16 @@ CREATE TABLE IF NOT EXISTS rpg_clan_invites (
   addColumn('rpg_clans', 'xp', 'xp INTEGER NOT NULL DEFAULT 0');
   addColumn('rpg_clans', 'vault', 'vault INTEGER NOT NULL DEFAULT 0');
   addColumn('rpg_auctions', 'fee', 'fee INTEGER NOT NULL DEFAULT 0');
+  const addBoostCol = (column, sql) => {
+    const exists = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='rpg_users'").all();
+    if (!exists.length) return;
+    const columns = db.prepare('PRAGMA table_info(rpg_users)').all().map((row) => row.name);
+    if (!columns.includes(column)) db.exec(`ALTER TABLE rpg_users ADD COLUMN ${sql}`);
+  };
+  addBoostCol('xp_boost_until', 'xp_boost_until INTEGER NOT NULL DEFAULT 0');
+  addBoostCol('xp_boost_multiplier', 'xp_boost_multiplier REAL NOT NULL DEFAULT 1');
+  addBoostCol('gold_boost_until', 'gold_boost_until INTEGER NOT NULL DEFAULT 0');
+  addBoostCol('gold_boost_multiplier', 'gold_boost_multiplier REAL NOT NULL DEFAULT 1');
   if (version < SCHEMA_VERSION) db.pragma(`user_version = ${SCHEMA_VERSION}`);
   log.info(`database ready at ${filename}`);
   return db;
