@@ -449,16 +449,32 @@ export async function craftMaterials(interaction) {
   await show(interaction, '🧪 Crafting materials', lines.join('\n'));
 }
 
+function materialSource(key) {
+  if (key.startsWith('cigarettes:')) return 'buy from `/shop` (Cigarettes & lighters); fishing can drop a Marlboro pack';
+  if (key.startsWith('cards:')) return 'buy from `/shop` (cards), roll with `/roll`, or trade via `/market`';
+  if (key.startsWith('gear:')) return 'buy from `/shop` (RPG equipment) or roll with `/roll`';
+  const item = resolveItem(key);
+  if (item?.category) return `buy from \`/shop\` (${item.category})`;
+  return 'buy from `/shop` or earn from commands';
+}
+
 export async function craftCreate(interaction) {
   const guildId = interaction.guildId;
   const userId = interaction.user.id;
   const key = interaction.options.getString('recipe');
   const recipe = RECIPES[key];
   if (!recipe) return warn(interaction, 'That recipe does not exist.');
+  const missing = [];
   for (const [material, quantity] of Object.entries(recipe.materials)) {
-    if (getInventoryQuantity(guildId, userId, material) < quantity) {
-      return warn(interaction, `You need **${quantity}× ${itemName(material)}**.`);
+    const owned = getInventoryQuantity(guildId, userId, material);
+    if (owned < quantity) {
+      missing.push({ material, quantity, owned, need: quantity - owned });
     }
+  }
+  if (missing.length) {
+    const lines = missing.map(({ material, quantity, owned, need }) =>
+      `• **${need}× ${itemName(material)}** (you have ${owned}/${quantity}) — get it: ${materialSource(material)}`);
+    return warn(interaction, `Missing materials:\n${lines.join('\n')}`);
   }
   if (getShards(guildId, userId) < recipe.cost) return warn(interaction, `Crafting costs ${shards(recipe.cost)}.`);
   debit(guildId, userId, recipe.cost);
