@@ -8,6 +8,9 @@ const log = logger.child('db');
 
 let db = null;
 
+// Current schema version. Bump this and add a migration guard below together.
+export const SCHEMA_VERSION = 25;
+
 function applySchema(handle) {
   const schemaPath = path.join(config.root, 'db', 'schema.sql');
   try {
@@ -347,7 +350,7 @@ CREATE TABLE IF NOT EXISTS honeypot_events (
 );
 CREATE INDEX IF NOT EXISTS idx_honeypot_events_guild ON honeypot_events (guild_id, created_at);
 `);
-  if (version < 25) db.pragma('user_version = 25');
+  if (version < SCHEMA_VERSION) db.pragma(`user_version = ${SCHEMA_VERSION}`);
   log.info(`database ready at ${filename}`);
   return db;
 }

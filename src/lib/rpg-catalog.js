@@ -205,8 +205,10 @@ function gearTier(cls) {
   return label;
 }
 
+// Base gear price. resolveItem applies the equipment multiplier once, so this
+// must not multiply again or gear costs nine times its listed price.
 export function gearPrice(cls) {
-  return Math.round(220 * cls ** 1.65 * priceMultiplier('equipment'));
+  return Math.round(220 * cls ** 1.65);
 }
 
 export function gearRarity(cls) {

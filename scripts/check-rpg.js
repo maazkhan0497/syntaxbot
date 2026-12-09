@@ -42,7 +42,7 @@ await check('schema includes every RPG table and migration version', () => {
   for (const table of ['rpg_users', 'rpg_cooldowns', 'rpg_inventory', 'rpg_gear', 'rpg_collectibles', 'rpg_market', 'rpg_roll_stock', 'rpg_rolls', 'rpg_drops', 'rpg_transactions', 'rpg_trades']) {
     assert.ok(names.has(table), `${table} missing`);
   }
-  assert.equal(db.getDb().pragma('user_version', { simple: true }), 23);
+  assert.equal(db.getDb().pragma('user_version', { simple: true }), db.SCHEMA_VERSION);
   assert.ok(names.has('rpg_card_roles'), 'rpg_card_roles missing');
 });
 
@@ -194,7 +194,11 @@ await check('a duplicate role roll pays compensation instead of duplicating the 
 });
 
 await check('market transfers a role and a rank card without duplicating either', () => {
-  rpg.creditBalance(G, 'seller', 3000, { kind: 'test' });
+  // Fund the seller from the live catalogue so shop price changes do not make
+  // this logic check fail.
+  const sellerBudget =
+    catalog.resolveItem('role:scout').price + catalog.resolveItem('cards:bronze').price;
+  rpg.creditBalance(G, 'seller', sellerBudget, { kind: 'test' });
   rpg.creditBalance(G, 'buyer', 3000, { kind: 'test' });
   rpg.purchaseCatalogItem({ guildId: G, userId: 'seller', itemKey: 'role:scout' });
   rpg.purchaseCatalogItem({ guildId: G, userId: 'seller', itemKey: 'cards:bronze' });
@@ -214,7 +218,7 @@ await check('market transfers a role and a rank card without duplicating either'
 });
 
 await check('bracket sale removes the item and pays the quoted amount', () => {
-  rpg.creditBalance(G, 'u6', 3000, { kind: 'test' });
+  rpg.creditBalance(G, 'u6', catalog.resolveItem('cards:silver').price, { kind: 'test' });
   rpg.purchaseCatalogItem({ guildId: G, userId: 'u6', itemKey: 'cards:silver' });
   const quote = rpg.bracketQuote(G, 'u6', 'cards:silver');
   const before = rpg.getRpgUser(G, 'u6').balance;
