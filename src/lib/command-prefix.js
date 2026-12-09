@@ -45,6 +45,23 @@ export const TEXT_ALIASES = {
   xptop: 'xpleaderboard',
 };
 
+/**
+ * Commands that moved into a hub keep their old typed name. The adapter
+ * rewrites the word and the tokens so `,sword` still runs the real gear view.
+ */
+export const LEGACY_COMMAND_ROUTES = {
+  sword: { command: 'gear', sub: 'view', slot: 'sword' },
+  armor: { command: 'gear', sub: 'view', slot: 'armor' },
+  helmet: { command: 'gear', sub: 'view', slot: 'helmet' },
+  foot: { command: 'gear', sub: 'view', slot: 'boots' },
+  rings: { command: 'gear', sub: 'view', slot: 'ring' },
+  show: { command: 'gear', sub: 'view' },
+  merge: { command: 'gear', sub: 'merge' },
+  assets: { command: 'balance', option: 'assets' },
+  earning: { command: 'balance', option: 'earning' },
+  cd: { command: 'balance', option: 'cooldowns' },
+};
+
 const TRUE = new Set(['true', 'yes', 'y', 'on', '1', 'enable', 'enabled']);
 const FALSE = new Set(['false', 'no', 'n', 'off', '0', 'disable', 'disabled']);
 const FREE_TEXT = new Set([
@@ -382,7 +399,8 @@ export async function handlePrefixedCommand(message, prefix) {
   if (!content) return false;
 
   const [word, ...rest] = tokenize(content);
-  const resolved = resolveTextCommand(word);
+  const route = LEGACY_COMMAND_ROUTES[String(word || '').toLowerCase()];
+  const resolved = resolveTextCommand(route ? route.command : word);
   if (!resolved) return false; // not a command: let chat/learning handle it
 
   const { module, payload } = resolved;
@@ -395,7 +413,14 @@ export async function handlePrefixedCommand(message, prefix) {
     return true;
   }
 
-  const { group, sub, consumed, definition, needsSub } = findSubcommand(payload, rest);
+  // Rewrite the old typed name into its hub subcommand. `,show sword` and
+  // `,assets` behave exactly as they did before the command was folded.
+  const tokens = route?.sub
+    ? [route.sub, ...(route.slot ? [route.slot] : []), ...rest]
+    : route?.option
+      ? [route.option]
+      : rest;
+  const { group, sub, consumed, definition, needsSub } = findSubcommand(payload, tokens);
 
   // Subcommands that only work as a Discord popup cannot be driven by a
   // message; point at the slash version instead of half-running the command.
@@ -416,7 +441,7 @@ export async function handlePrefixedCommand(message, prefix) {
     return true;
   }
 
-  const optionTokens = rest.slice(consumed);
+  const optionTokens = tokens.slice(consumed);
   const rawValues = parseOptionValues(definition?.options || [], optionTokens);
   const missing = (definition?.options || [])
     .filter((option) => option.required && option.type !== OPTION.SUBCOMMAND && option.type !== OPTION.GROUP)

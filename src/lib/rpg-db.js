@@ -645,6 +645,11 @@ export function giveInventoryItem(guildId, fromUser, toUser, itemKey, quantity =
 /* ------------------------------------------------------------------ trades */
 
 export const TRADE_TTL_SECONDS = 24 * 60 * 60;
+/** Trade tax on Shards: the receiver gets the amount minus this share. */
+export const TRADE_TAX_RATE = 0.03;
+export function tradeTax(amount) {
+  return Math.max(0, Math.floor((Number(amount) || 0) * TRADE_TAX_RATE));
+}
 const MAX_PENDING_TRADES = 10;
 
 function tradeAmount(value) {
@@ -867,8 +872,8 @@ export function acceptTrade({ guildId, tradeId, userId, now = nowSeconds() }) {
           `UPDATE rpg_users SET balance = balance + ?, total_earned = total_earned + ?, updated_at = ?
            WHERE guild_id = ? AND user_id = ?`,
         )
-        .run(giveShards, giveShards, now, String(guildId), String(trade.to_user));
-      logTransaction({ guildId, fromUser: trade.from_user, toUser: trade.to_user, amount: giveShards, kind: 'trade', memo: `trade #${trade.id}`, at: now });
+        .run(giveShards - tradeTax(giveShards), giveShards - tradeTax(giveShards), now, String(guildId), String(trade.to_user));
+      logTransaction({ guildId, fromUser: trade.from_user, toUser: trade.to_user, amount: giveShards, kind: 'trade', memo: `trade #${trade.id} (tax ${tradeTax(giveShards)})`, at: now });
     }
     if (wantShards) {
       const debit = getDb()
@@ -883,8 +888,8 @@ export function acceptTrade({ guildId, tradeId, userId, now = nowSeconds() }) {
           `UPDATE rpg_users SET balance = balance + ?, total_earned = total_earned + ?, updated_at = ?
            WHERE guild_id = ? AND user_id = ?`,
         )
-        .run(wantShards, wantShards, now, String(guildId), String(trade.from_user));
-      logTransaction({ guildId, fromUser: trade.to_user, toUser: trade.from_user, amount: wantShards, kind: 'trade', memo: `trade #${trade.id}`, at: now });
+        .run(wantShards - tradeTax(wantShards), wantShards - tradeTax(wantShards), now, String(guildId), String(trade.from_user));
+      logTransaction({ guildId, fromUser: trade.to_user, toUser: trade.from_user, amount: wantShards, kind: 'trade', memo: `trade #${trade.id} (tax ${tradeTax(wantShards)})`, at: now });
     }
 
     // Side-aware validation keeps "you" and "the other member" messages honest

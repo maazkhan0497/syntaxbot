@@ -9,7 +9,7 @@ const log = logger.child('db');
 let db = null;
 
 // Current schema version. Bump this and add a migration guard below together.
-export const SCHEMA_VERSION = 25;
+export const SCHEMA_VERSION = 26;
 
 function applySchema(handle) {
   const schemaPath = path.join(config.root, 'db', 'schema.sql');
@@ -350,6 +350,167 @@ CREATE TABLE IF NOT EXISTS honeypot_events (
 );
 CREATE INDEX IF NOT EXISTS idx_honeypot_events_guild ON honeypot_events (guild_id, created_at);
 `);
+  // v26: Titan RPG expansion — jobs, missions, character sheet, pets, parties,
+  // expeditions, dungeons, world bosses, titan bestiary, raids, property,
+  // clan vaults, auction state and gear enhancement.
+  db.exec(`
+CREATE TABLE IF NOT EXISTS rpg_jobs (
+  guild_id     TEXT NOT NULL,
+  user_id      TEXT NOT NULL,
+  profession   TEXT NOT NULL,
+  level        INTEGER NOT NULL DEFAULT 1,
+  xp           INTEGER NOT NULL DEFAULT 0,
+  contracts    INTEGER NOT NULL DEFAULT 0,
+  joined_at    INTEGER NOT NULL DEFAULT 0,
+  last_promote INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (guild_id, user_id)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS rpg_missions (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id     TEXT NOT NULL,
+  user_id      TEXT NOT NULL,
+  mission_key  TEXT NOT NULL,
+  status       TEXT NOT NULL DEFAULT 'active',
+  progress     INTEGER NOT NULL DEFAULT 0,
+  target       INTEGER NOT NULL DEFAULT 1,
+  accepted_at  INTEGER NOT NULL DEFAULT 0,
+  completed_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_rpg_missions_user ON rpg_missions (guild_id, user_id, status);
+CREATE TABLE IF NOT EXISTS rpg_character (
+  guild_id       TEXT NOT NULL,
+  user_id        TEXT NOT NULL,
+  skill_points   INTEGER NOT NULL DEFAULT 0,
+  skills         TEXT NOT NULL DEFAULT '{}',
+  titles         TEXT NOT NULL DEFAULT '[]',
+  active_title   TEXT,
+  streak         INTEGER NOT NULL DEFAULT 0,
+  last_streak_day TEXT,
+  codex          TEXT NOT NULL DEFAULT '[]',
+  actions        INTEGER NOT NULL DEFAULT 0,
+  updated_at     INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (guild_id, user_id)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS rpg_pets (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id     TEXT NOT NULL,
+  user_id      TEXT NOT NULL,
+  pet_key      TEXT NOT NULL,
+  name         TEXT NOT NULL,
+  level        INTEGER NOT NULL DEFAULT 1,
+  xp           INTEGER NOT NULL DEFAULT 0,
+  hunger       INTEGER NOT NULL DEFAULT 100,
+  equipped     INTEGER NOT NULL DEFAULT 0,
+  created_at   INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_rpg_pets_owner ON rpg_pets (guild_id, user_id);
+CREATE TABLE IF NOT EXISTS rpg_parties (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id     TEXT NOT NULL,
+  name         TEXT NOT NULL,
+  leader_id    TEXT NOT NULL,
+  created_at   INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS rpg_party_members (
+  guild_id     TEXT NOT NULL,
+  party_id     INTEGER NOT NULL,
+  user_id      TEXT NOT NULL,
+  joined_at    INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (guild_id, user_id)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS rpg_expeditions (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id     TEXT NOT NULL,
+  user_id      TEXT NOT NULL,
+  zone_key     TEXT NOT NULL,
+  status       TEXT NOT NULL DEFAULT 'active',
+  started_at   INTEGER NOT NULL DEFAULT 0,
+  ends_at      INTEGER NOT NULL DEFAULT 0,
+  reward       INTEGER NOT NULL DEFAULT 0,
+  titan_key    TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_rpg_expeditions_user ON rpg_expeditions (guild_id, user_id, status);
+CREATE TABLE IF NOT EXISTS rpg_dungeons (
+  guild_id     TEXT NOT NULL,
+  user_id      TEXT NOT NULL,
+  dungeon_key  TEXT NOT NULL,
+  progress     INTEGER NOT NULL DEFAULT 0,
+  cleared      INTEGER NOT NULL DEFAULT 0,
+  updated_at   INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (guild_id, user_id, dungeon_key)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS rpg_bosses (
+  guild_id     TEXT NOT NULL,
+  boss_key     TEXT NOT NULL,
+  hp           INTEGER NOT NULL DEFAULT 0,
+  max_hp       INTEGER NOT NULL DEFAULT 0,
+  spawned_at   INTEGER NOT NULL DEFAULT 0,
+  defeated_at  INTEGER,
+  PRIMARY KEY (guild_id, boss_key)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS rpg_boss_hits (
+  guild_id     TEXT NOT NULL,
+  boss_key     TEXT NOT NULL,
+  user_id      TEXT NOT NULL,
+  damage       INTEGER NOT NULL DEFAULT 0,
+  claimed      INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (guild_id, boss_key, user_id)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS rpg_titans (
+  guild_id     TEXT NOT NULL,
+  user_id      TEXT NOT NULL,
+  titan_key    TEXT NOT NULL,
+  discovered_at INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (guild_id, user_id, titan_key)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS rpg_raids (
+  guild_id     TEXT NOT NULL,
+  raid_key     TEXT NOT NULL,
+  status       TEXT NOT NULL DEFAULT 'active',
+  damage       INTEGER NOT NULL DEFAULT 0,
+  started_at   INTEGER NOT NULL DEFAULT 0,
+  ends_at      INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (guild_id, raid_key)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS rpg_raid_members (
+  guild_id     TEXT NOT NULL,
+  raid_key     TEXT NOT NULL,
+  user_id      TEXT NOT NULL,
+  damage       INTEGER NOT NULL DEFAULT 0,
+  claimed      INTEGER NOT NULL DEFAULT 0,
+  joined_at    INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (guild_id, raid_key, user_id)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS rpg_properties (
+  guild_id     TEXT NOT NULL,
+  user_id      TEXT NOT NULL,
+  property_key TEXT NOT NULL,
+  level        INTEGER NOT NULL DEFAULT 1,
+  last_collect INTEGER NOT NULL DEFAULT 0,
+  created_at   INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (guild_id, user_id, property_key)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS rpg_clan_invites (
+  guild_id   TEXT NOT NULL,
+  clan_id    INTEGER NOT NULL,
+  user_id    TEXT NOT NULL,
+  invited_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (guild_id, clan_id, user_id)
+) WITHOUT ROWID;
+`);
+  const addColumn = (table, column, sql) => {
+    const exists = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").all(table);
+    if (!exists.length) return;
+    const columns = db.prepare(`PRAGMA table_info(${table})`).all().map((row) => row.name);
+    if (!columns.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${sql}`);
+  };
+  addColumn('rpg_gear', 'enhance', 'enhance INTEGER NOT NULL DEFAULT 0');
+  addColumn('rpg_achievements', 'claimed', 'claimed INTEGER NOT NULL DEFAULT 0');
+  addColumn('rpg_clans', 'level', 'level INTEGER NOT NULL DEFAULT 1');
+  addColumn('rpg_clans', 'xp', 'xp INTEGER NOT NULL DEFAULT 0');
+  addColumn('rpg_clans', 'vault', 'vault INTEGER NOT NULL DEFAULT 0');
+  addColumn('rpg_auctions', 'fee', 'fee INTEGER NOT NULL DEFAULT 0');
   if (version < SCHEMA_VERSION) db.pragma(`user_version = ${SCHEMA_VERSION}`);
   log.info(`database ready at ${filename}`);
   return db;

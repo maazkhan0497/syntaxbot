@@ -3,6 +3,7 @@ import { slash, respond, safeExecute } from './util.js';
 import { RARITIES, ROLL_POOL, itemName } from '../lib/rpg-catalog.js';
 import { RPG, formatShards } from '../lib/rpg-config.js';
 import { ensureRollStock, listRollStock, performRoll } from '../lib/rpg-db.js';
+import { trackAction } from '../lib/rpg-expansion-core.js';
 
 export const data = slash('roll', 'Roll for a collectible role, rank card or ring')
   .addStringOption((option) =>
@@ -53,6 +54,7 @@ export async function execute(interaction) {
       return;
     }
 
+    trackAction(interaction.guildId, interaction.user.id);
     const prize = result.prize;
     const rarity = RARITIES[prize.rarity] || RARITIES.common;
     const totalRemaining = listRollStock(interaction.guildId).reduce((sum, row) => sum + row.stock, 0);

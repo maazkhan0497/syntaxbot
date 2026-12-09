@@ -56,7 +56,7 @@ function offerEmbed(trade) {
         `-# <@${trade.to_user}> accepts or declines · <@${trade.from_user}> can cancel · expires <t:${EXPIRES(trade)}:R>`,
       ].join('\n'),
     )
-    .setFooter({ text: 'Both sides must still own what they offered when the trade is accepted.' });
+    .setFooter({ text: 'Both sides must still own what they offered when the trade is accepted. Shard gifts carry a 3% trading tax.' });
 }
 
 function offerComponents(trade) {

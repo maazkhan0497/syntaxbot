@@ -24,6 +24,10 @@ const EXCLUDED = new Set([
   'syncperms.js',
   // Folded into /staff stats to keep the global command list at 100.
   'modstats.js',
+  // Folded into the /gear command so the Titan RPG expansion fits 100 slots.
+  'sword.js', 'armor.js', 'helmet.js', 'foot.js', 'rings.js', 'show.js', 'merge.js',
+  // Folded into /balance view as assets, earning and cooldowns.
+  'assets.js', 'earning.js', 'cd.js',
 ]);
 
 const log = logger.child('commands');

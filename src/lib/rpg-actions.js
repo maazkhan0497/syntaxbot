@@ -33,6 +33,7 @@ import {
   richest,
 } from './rpg-db.js';
 import { isBotOwner } from './owners.js';
+import { trackAction } from './rpg-expansion-core.js';
 
 export function humanDuration(seconds) {
   const total = Math.max(0, Math.ceil(seconds));
@@ -93,6 +94,9 @@ export async function runEarning(interaction, key, random = Math.random) {
       amount: randomInt(RPG.drop.min, RPG.drop.max, random),
     });
   }
+
+  // Every earning command counts towards quests, missions, streaks and titles.
+  trackAction(guildId, userId);
 
   const resultLine = failed
     ? `The job went wrong. You lost ${formatShards(Math.abs(result.amount))}.`

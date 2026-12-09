@@ -175,8 +175,22 @@ export const TROLL_ITEMS = [
   item('shake', 'troll', 'Shake Lock (10 min)', 800000, 'legendary', 'Lock a member into shaky text for 10 minutes.'),
 ];
 
+/**
+ * Titan relics are earned from the bestiary, not sold in the shop. They live in
+ * the catalogue so inventory helpers can validate them; the category is absent
+ * from SHOP_CATEGORIES, so /shop never lists them.
+ */
+const RELIC_ITEMS = [
+  ['female', 'Female Titan Shard'],
+  ['armored', 'Armored Titan Plate'],
+  ['colossal', 'Colossal Ember'],
+  ['beast', 'Beast Titan Claw'],
+  ['warhammer', 'War Hammer Fragment'],
+].map(([key, name]) => item(`relic_${key}`, 'relics', name, 0, 'legendary', 'A relic recovered from a titan encounter.'))
+  .map((entry, index) => ({ ...entry, key: `relics:${['female', 'armored', 'colossal', 'beast', 'warhammer'][index]}` }));
+
 export const CATALOG = Object.fromEntries(
-  [...RANK_CARD_ITEMS, ...ROLE_ITEMS, ...OTHER_ITEMS, ...CARD_ITEMS, ...TROLL_ITEMS, WARD_ITEM].map((entry) => [entry.key, entry]),
+  [...RANK_CARD_ITEMS, ...ROLE_ITEMS, ...OTHER_ITEMS, ...CARD_ITEMS, ...TROLL_ITEMS, WARD_ITEM, ...RELIC_ITEMS].map((entry) => [entry.key, entry]),
 );
 
 export const GEAR_KINDS = {
