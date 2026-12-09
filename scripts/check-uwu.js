@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * UwU Lock checks: the text transformer, lock storage/expiry, and that both
- * commands are wired as bot-owner-only.
+ * UwU Lock checks: the text transformer, lock storage/expiry, and that the
+ * /troll subcommands are wired.
  */
 import assert from 'node:assert/strict';
 import { openDatabase } from '../src/lib/db.js';
@@ -110,22 +110,18 @@ unlockMember(guildId, userId);
 
 /* --------------------------------------------------------------- commands */
 
-assert.ok(commands.has('uwulock'), '/uwulock is registered');
-assert.ok(commands.has('lisplock'), '/lisplock is registered');
-assert.ok(commands.has('shakelock'), '/shakelock is registered');
-assert.ok(commands.has('mock'), '/mock is registered');
-assert.ok(commands.has('unlock'), '/unlock is registered');
-
-for (const name of ['lisplock', 'shakelock']) {
-  const command = commands.get(name).data.toJSON();
-  assert.deepEqual(command.options.map((option) => option.name).slice(1).sort(), ['days', 'hours', 'minutes', 'seconds'], `/${name} takes days/hours/minutes/seconds`);
-  assert.equal(command.options[0].name, 'member');
+assert.ok(commands.has('troll'), '/troll is registered');
+const troll = commands.get('troll').data.toJSON();
+const subNames = troll.options.map((option) => option.name);
+for (const name of ['uwulock', 'lisplock', 'shakelock', 'mock', 'unlock']) {
+  assert.ok(subNames.includes(name), `/troll ${name} is registered`);
 }
 
-const uwulock = commands.get('uwulock').data.toJSON();
-const optionNames = uwulock.options.map((option) => option.name);
-assert.deepEqual(optionNames.slice(1).sort(), ['days', 'hours', 'minutes', 'seconds'], 'the lock takes days/hours/minutes/seconds');
-assert.equal(uwulock.options[0].name, 'member');
+for (const name of ['uwulock', 'lisplock', 'shakelock']) {
+  const sub = troll.options.find((option) => option.name === name);
+  assert.deepEqual(sub.options.map((option) => option.name).slice(1).sort(), ['days', 'hours', 'minutes', 'seconds'], `/troll ${name} takes days/hours/minutes/seconds`);
+  assert.equal(sub.options[0].name, 'member');
+}
 
 /* ------------------------------------------------- owner-vs-owner rules */
 
@@ -137,18 +133,13 @@ assert.match(lockTargetError('second', 'main', perms) || '', /main bot owner/, '
 assert.match(lockTargetError('second', 'other-owner', perms) || '', /main bot owner/, 'an added owner cannot lock another owner');
 assert.equal(lockTargetError('second', 'member', perms), null, 'an added owner can lock an ordinary member');
 
-assert.equal(requiresBotOwner('uwulock'), true, '/uwulock is owner-only by default');
-assert.equal(requiresBotOwner('lisplock'), true, '/lisplock is owner-only by default');
-assert.equal(requiresBotOwner('shakelock'), true, '/shakelock is owner-only by default');
+// /troll must stay open at the command level: members reach it with a lock
+// bought in the shop, and the subcommand itself checks the owner or the item.
+assert.equal(requiresBotOwner('troll'), false, '/troll is not gated as owner-only');
 assert.equal(requiresBotOwner('unlock'), true, '/unlock is owner-only by default');
 setOwnerOnlyCommands([]);
-assert.equal(requiresBotOwner('uwulock'), true, '/uwulock stays owner-only when the owner list is emptied');
-assert.equal(requiresBotOwner('lisplock'), true, '/lisplock stays owner-only when the owner list is emptied');
-assert.equal(requiresBotOwner('shakelock'), true, '/shakelock stays owner-only when the owner list is emptied');
 assert.equal(requiresBotOwner('unlock'), true, '/unlock stays owner-only when the owner list is emptied');
-assert.ok(listOwnerOnlyCommands().includes('uwulock'));
-assert.ok(listOwnerOnlyCommands().includes('lisplock'));
-assert.ok(listOwnerOnlyCommands().includes('shakelock'));
+assert.ok(listOwnerOnlyCommands().includes('unlock'));
 
 // A non-locked message is never touched, and nothing is sent to Discord.
 let touched = false;

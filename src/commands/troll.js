@@ -20,7 +20,7 @@ const lockOptions = (sub) => sub
   .addIntegerOption((option) => option.setName('minutes').setDescription('Minutes').setMinValue(0).setMaxValue(1440))
   .addIntegerOption((option) => option.setName('seconds').setDescription('Seconds').setMinValue(0).setMaxValue(86400));
 
-export const data = slash('troll', 'Speech locks, mocking and releasing a member (bot owner only)')
+export const data = slash('troll', 'Speech locks (buy in the shop), mocking and releasing a member')
   .addSubcommand((s) => lockOptions(s.setName('uwulock').setDescription('Lock a member into UwU speech for a set time')))
   .addSubcommand((s) => lockOptions(s.setName('lisplock').setDescription('Lock a member into lisp speech for a set time')))
   .addSubcommand((s) => lockOptions(s.setName('shakelock').setDescription('Lock a member into shaky text for a set time')))
@@ -35,9 +35,9 @@ const handlers = { uwulock, lisplock, shakelock, mock, unlock };
 export async function execute(interaction) {
   await safeExecute(interaction, async () => {
     const sub = interaction.options.getSubcommand();
-    // The locks were owner-only as standalone commands; keep that now they
-    // live under /troll, which anyone can see in the picker.
-    if (sub !== 'mock' && !isBotOwner(interaction.user.id)) {
+    // Owner locks are free; everyone else spends a lock bought in /shop.
+    // Releasing someone stays owner-only.
+    if (sub === 'unlock' && !isBotOwner(interaction.user.id)) {
       await respond(interaction, { content: 'Only a bot owner can use speech locks.', ephemeral: true });
       return;
     }

@@ -27,7 +27,7 @@ const PRICE_MULTIPLIERS = {
   yachts: 2,
   infrastructure: 2,
   cards: 2,
-  rankcards: 2,
+  rankcards: 1,
   troll: 1,
 };
 
@@ -162,7 +162,7 @@ export const RANK_CARD_ITEMS = RANK_CARDS.map((card) => ({
   category: 'rankcards',
   type: 'rankcard',
   name: card.name,
-  price: Math.round((card.price || 0) * priceMultiplier('rankcards')),
+  price: card.price || 0,
   rarity: card.rarity,
   description: card.description,
   effect: card.tagline,

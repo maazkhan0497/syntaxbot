@@ -287,6 +287,32 @@ export function addInventoryItem(guildId, userId, itemKey, quantity = 1) {
   });
 }
 
+/** How many of one item a member holds; 0 when the row is missing. */
+export function getInventoryQuantity(guildId, userId, itemKey) {
+  const row = getDb()
+    .prepare('SELECT quantity FROM rpg_inventory WHERE guild_id = ? AND user_id = ? AND item_key = ?')
+    .get(String(guildId), String(userId), itemKey);
+  return Math.max(0, Number(row?.quantity) || 0);
+}
+
+/** Use one item from the inventory. Returns false when the member has none. */
+export function consumeInventoryItem(guildId, userId, itemKey, quantity = 1) {
+  const amount = Math.max(1, Math.trunc(quantity));
+  return inTransaction(() => {
+    const debit = getDb()
+      .prepare(
+        `UPDATE rpg_inventory SET quantity = quantity - ?
+         WHERE guild_id = ? AND user_id = ? AND item_key = ? AND quantity >= ?`,
+      )
+      .run(amount, String(guildId), String(userId), itemKey, amount);
+    if (debit.changes !== 1) return false;
+    getDb()
+      .prepare('DELETE FROM rpg_inventory WHERE guild_id = ? AND user_id = ? AND item_key = ? AND quantity <= 0')
+      .run(String(guildId), String(userId), itemKey);
+    return true;
+  });
+}
+
 export function listInventory(guildId, userId) {
   return getDb()
     .prepare(

@@ -87,6 +87,8 @@ await check('every shop page fits Discord limits and every custom id fits 100 ch
 
 await check('browsing roles → item → buy → confirm debits once and grants the item', async () => {
   rpg.creditBalance(G, USER, 5000, { kind: 'test' });
+  const price = catalog.resolveItem('role:cadet').price;
+  const start = rpg.getRpgUser(G, USER).balance;
   const shop = ui.shopPayload({ user: { id: USER } }, 'roles', 0);
   const selectId = shop.components[0].toJSON().components[0].custom_id;
 
@@ -95,7 +97,7 @@ await check('browsing roles → item → buy → confirm debits once and grants 
   assert.equal(pick.calls.update.length, 1);
   const detail = embedJson(pick.calls.update[0].embeds[0]);
   assert.match(detail.title, /Survey Corps Cadet/);
-  assert.match(detail.fields.find((field) => field.name === 'Price').value, /800/);
+  assert.match(detail.fields.find((field) => field.name === 'Price').value, new RegExp(price.toLocaleString('en-US')));
 
   const buyId = componentIds(pick.calls.update[0])[0];
   const buy = makeInteraction(buyId);
@@ -106,16 +108,17 @@ await check('browsing roles → item → buy → confirm debits once and grants 
   const confirm = makeInteraction(confirmId);
   assert.equal(await ui.handleRpgComponent(confirm.call), true);
   assert.match(embedJson(confirm.calls.update[0].embeds[0]).title, /Purchase complete/);
-  assert.equal(rpg.getRpgUser(G, USER).balance, 4200);
+  assert.equal(rpg.getRpgUser(G, USER).balance, start - price);
   assert.ok(rpg.getCollectible(G, USER, 'role:cadet'));
 
   const replay = makeInteraction(confirmId);
   assert.equal(await ui.handleRpgComponent(replay.call), true);
   assert.match(embedJson(replay.calls.update[0].embeds[0]).title, /Purchase failed/);
-  assert.equal(rpg.getRpgUser(G, USER).balance, 4200);
+  assert.equal(rpg.getRpgUser(G, USER).balance, start - price);
 });
 
 await check('buying a role card creates the Discord role and puts it on the buyer', async () => {
+  rpg.creditBalance(G, USER, 20000, { kind: 'test' });
   const roles = new Map();
   const created = [];
   const added = [];
@@ -189,6 +192,7 @@ await check('pagination moves next and previous without leaving the category', a
 });
 
 await check('bracket confirmation sells a spare rank card for the quoted amount', async () => {
+  rpg.creditBalance(G, USER, 20000, { kind: 'test' });
   rpg.purchaseCatalogItem({ guildId: G, userId: USER, itemKey: 'cards:bronze' });
   const before = rpg.getRpgUser(G, USER).balance;
   const interaction = { guildId: G, user: { id: USER } };

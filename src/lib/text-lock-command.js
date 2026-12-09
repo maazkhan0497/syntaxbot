@@ -8,7 +8,16 @@
 import { PermissionFlagsBits } from 'discord.js';
 import { isBotOwner } from './owners.js';
 import { humanDuration, listLocks, lockMember, lockTargetError, MAX_LOCK_SECONDS } from './uwu-lock.js';
+import { addInventoryItem, consumeInventoryItem, getInventoryQuantity } from './rpg-db.js';
 import { respond } from '../commands/util.js';
+
+/** A lock bought in the shop is always 10 minutes, as the item name says. */
+export const TROLL_LOCK_SECONDS = 10 * 60;
+const TROLL_ITEM_LABELS = {
+  uwu: 'UwU Lock (10 min)',
+  lisp: 'Lisp Lock (10 min)',
+  shake: 'Shake Lock (10 min)',
+};
 
 const STYLES = {
   uwu: {
@@ -59,18 +68,26 @@ async function listActive(interaction, style) {
 
 export async function runTextLock(interaction, styleKey) {
   const style = { ...STYLES[styleKey], key: styleKey };
+  const owner = isBotOwner(interaction.user.id);
 
-  if (!isBotOwner(interaction.user.id)) {
-    await respond(interaction, { content: 'This command is restricted to the bot owner.', ephemeral: true });
-    return;
-  }
   if (!interaction.guildId) {
     await respond(interaction, { content: 'Text locks only work inside a server.', ephemeral: true });
     return;
   }
 
   const target = interaction.options.getUser('member');
-  if (!target) {
+  if (!owner) {
+    // Members get a 10-minute lock by buying it in /shop → Troll commands.
+    const hint = `Buy **${TROLL_ITEM_LABELS[styleKey]}** in \`/shop\` → **Troll commands**, then run \`/troll ${style.command} member:@someone\` to use it.`;
+    if (!target) {
+      await respond(interaction, { content: hint, ephemeral: true });
+      return;
+    }
+    if (!getInventoryQuantity(interaction.guildId, interaction.user.id, `troll:${styleKey}`)) {
+      await respond(interaction, { content: hint, ephemeral: true });
+      return;
+    }
+  } else if (!target) {
     await listActive(interaction, style);
     return;
   }
@@ -84,7 +101,7 @@ export async function runTextLock(interaction, styleKey) {
     return;
   }
 
-  const seconds = readDuration(interaction);
+  const seconds = owner ? readDuration(interaction) : TROLL_LOCK_SECONDS;
   if (seconds < 1) {
     await respond(interaction, {
       content: `Choose a duration with at least one of \`days\`, \`hours\`, \`minutes\` or \`seconds\`.\nExample: \`/${style.command} member:@user minutes:30\``,
@@ -103,7 +120,25 @@ export async function runTextLock(interaction, styleKey) {
     return;
   }
 
-  const expiresAt = lockMember(interaction.guildId, target.id, seconds, interaction.user.id, Date.now(), style.key);
+  let expiresAt;
+  if (!owner) {
+    const used = consumeInventoryItem(interaction.guildId, interaction.user.id, `troll:${styleKey}`);
+    if (!used) {
+      await respond(interaction, {
+        content: `You do not hold a **${TROLL_ITEM_LABELS[styleKey]}** any more. Buy one in \`/shop\` → **Troll commands**.`,
+        ephemeral: true,
+      });
+      return;
+    }
+  }
+  try {
+    expiresAt = lockMember(interaction.guildId, target.id, seconds, interaction.user.id, Date.now(), style.key);
+  } catch (error) {
+    // Give the bought lock back when it could not be applied.
+    if (!owner) addInventoryItem(interaction.guildId, interaction.user.id, `troll:${styleKey}`);
+    await respond(interaction, { content: error.message || 'That lock could not be applied.', ephemeral: true });
+    return;
+  }
   const me = interaction.guild.members.me;
   const canRewrite = Boolean(
     me?.permissions.has(PermissionFlagsBits.ManageWebhooks) && me.permissions.has(PermissionFlagsBits.ManageMessages),
@@ -112,7 +147,8 @@ export async function runTextLock(interaction, styleKey) {
     ? style.note
     : '⚠️ I need **Manage Webhooks** and **Manage Messages** in this channel before their messages can be rewritten.';
 
+  const usedNote = owner ? '' : '\nYour bought lock was used — buy another in `/shop` → **Troll commands**.';
   await respond(interaction, {
-    content: `🔒 Locked ${member} ${style.mode} for **${humanDuration(seconds)}** (until <t:${expiresAt}:f>, <t:${expiresAt}:R>).\n${note}\nRelease them any time with \`/unlock\`.`,
+    content: `🔒 Locked ${member} ${style.mode} for **${humanDuration(seconds)}** (until <t:${expiresAt}:f>, <t:${expiresAt}:R>).\n${note}${usedNote}`,
   });
 }

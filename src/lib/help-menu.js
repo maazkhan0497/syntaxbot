@@ -143,7 +143,7 @@ export const HELP_CATEGORIES = [
     label: 'Troll commands',
     description: 'Speech locks, mocking and other mischief',
     entries: [
-      ['troll', 'UwU, lisp and shaky-text locks, mocking, and releasing a member'],
+      ['troll', 'UwU, lisp and shaky-text locks bought in /shop, mocking, and releasing a member'],
     ],
   },
   {

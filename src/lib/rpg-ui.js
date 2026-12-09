@@ -37,6 +37,13 @@ import { getXPBalance, getXPRank, xpProgress } from './xp.js';
 import { voiceMinutes } from './voice.js';
 import { countVouches } from './vouches.js';
 
+/** Bought troll items map to the /troll subcommand that applies them. */
+const TROLL_ITEM_COMMANDS = {
+  'troll:uwu': 'uwulock',
+  'troll:lisp': 'lisplock',
+  'troll:shake': 'shakelock',
+};
+
 export const RPG_MENU_TTL_MS = 15 * 60 * 1000;
 export const SHOP_PAGE_SIZE = 8;
 const PREFIX = 'rpg';
@@ -284,6 +291,9 @@ function purchaseSuccessEmbed(result, roleOutcome = null) {
           ? `**Role:** I could not add it yet — ${roleOutcome.message}\nEquip it with \`/role manage\` once I have **Manage Roles** and a role above it.`
           : null,
         item.type === 'role' && !roleOutcome ? '**Next:** equip it with `/role manage`.' : null,
+        TROLL_ITEM_COMMANDS[item.key]
+          ? `**Use it:** \`/troll ${TROLL_ITEM_COMMANDS[item.key]} member:@user\` — it applies the 10-minute lock.`
+          : null,
         item.type === 'rankcard' ? '**Equipped:** run `/rank` to see your new card.' : null,
         item.type === 'ward' && result.protectionUntil
           ? `**Protection until:** <t:${result.protectionUntil}:R>`
