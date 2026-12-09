@@ -48,7 +48,7 @@ function avatarOf(user, size) { return user.displayAvatarURL({ extension: 'png',
 
 /** The reply once aura has been added or removed, laid out like the rep result card. */
 function auraResultCard({ color, headline, sign, target, amount, author, remaining, level, xp, gif }) {
-  return new EmbedBuilder()
+  const embed = new EmbedBuilder()
     .setColor(color)
     .setDescription(
       `**${headline}**\n\n` +
@@ -58,20 +58,23 @@ function auraResultCard({ color, headline, sign, target, amount, author, remaini
     .addFields(
       { name: '📈 Level', value: `**${num(level)}**`, inline: true },
       { name: '💫 XP', value: `**${num(xp)}**`, inline: true },
-    )
-    .setImage(gif);
+    );
+  // Small round badge in the corner instead of a full-width GIF banner.
+  if (gif) embed.setThumbnail(gif);
+  return embed;
 }
 
 /** The card posted by `aura`: a GIF banner with Aura + / Aura - controls. */
 function auraMenuCard(target, { level, gif }) {
-  return new EmbedBuilder()
+  const embed = new EmbedBuilder()
     .setColor(MENU_COLOR)
     .setDescription(
       '## ✨ Aura\n' +
       `${target} · Level **${num(level)}**\n` +
       'Add or remove aura from members with simple controls.',
-    )
-    .setImage(gif);
+    );
+  if (gif) embed.setThumbnail(gif);
+  return embed;
 }
 
 function auraMenuRow() {
@@ -84,9 +87,9 @@ function auraMenuRow() {
 
 /** The aura profile card: level, XP and the shard balance. */
 function auraProfileCard(target, { level, xp, balance, gif }) {
-  return new EmbedBuilder()
+  const embed = new EmbedBuilder()
     .setColor(GOOD_COLOR)
-    .setThumbnail(avatarOf(target, 256))
+    .setThumbnail(gif || avatarOf(target, 256))
     .setDescription(`### ✨ Aura\n${target} · Level **${num(level)}**`)
     .addFields(
       {
@@ -99,8 +102,8 @@ function auraProfileCard(target, { level, xp, balance, gif }) {
       },
     )
     .setFooter({ text: 'Aura grows with XP and level' })
-    .setTimestamp()
-    .setImage(gif);
+    .setTimestamp();
+  return embed;
 }
 
 /** Grant or take aura and reply with the result card. */
@@ -114,6 +117,7 @@ async function applyAura({ guildId, author, target, positive, amount, reply }) {
     const user = positive
       ? grantAura(guildId, target.id, value)
       : removeAura(guildId, target.id, value);
+    const gifUrl = isRealOwner(target.id) ? ownerFlexGif() : pick(positive ? GOOD_AURA_GIFS : BAD_AURA_GIFS);
     const embed = auraResultCard({
       color: positive ? GOOD_COLOR : BAD_COLOR,
       headline: positive ? 'Aura given' : 'Aura removed',
@@ -125,7 +129,7 @@ async function applyAura({ guildId, author, target, positive, amount, reply }) {
       remaining: null,
       level: user.level,
       xp: user.xp,
-      gif: isRealOwner(target.id) ? ownerFlexGif() : pick(positive ? GOOD_AURA_GIFS : BAD_AURA_GIFS),
+      gif: gifUrl,
     });
     await reply({ embeds: [embed] });
   } catch (error) {
@@ -135,9 +139,10 @@ async function applyAura({ guildId, author, target, positive, amount, reply }) {
 
 /** Buttons -> member picker -> amount prompt, scoped to the member who ran `aura`. */
 async function runAuraMenu({ message, guildId, target, level }) {
+  const menuGif = isRealOwner(target.id) ? ownerFlexGif() : pick(AURA_GIFS);
   const reply = await message
     .reply({
-      embeds: [auraMenuCard(target, { level, gif: isRealOwner(target.id) ? ownerFlexGif() : pick(AURA_GIFS) })],
+      embeds: [auraMenuCard(target, { level, gif: menuGif })],
       components: [auraMenuRow()],
       allowedMentions: { parse: [] },
     })
@@ -157,12 +162,13 @@ async function runAuraMenu({ message, guildId, target, level }) {
 
   if (press.customId === BUTTON_STATS) {
     const worth = netWorth(guildId, message.author.id);
+    const statsGif = isRealOwner(message.author.id) ? ownerFlexGif() : pick(AURA_GIFS);
     await press.reply({
       embeds: [auraProfileCard(message.author, {
         level: worth.level ?? 1,
         xp: worth.xp ?? 0,
         balance: worth.balance ?? 0,
-        gif: isRealOwner(message.author.id) ? ownerFlexGif() : pick(AURA_GIFS),
+        gif: statsGif,
       })],
       ephemeral: true,
     }).catch(() => {});
@@ -331,11 +337,12 @@ export async function handleAuraCommand(message) {
     await runAuraMenu({ message, guildId, target, level: worth.level ?? 1 });
     return;
   }
+  const profileGif = isRealOwner(target.id) ? ownerFlexGif() : pick(AURA_GIFS);
   const embed = auraProfileCard(target, {
     level: worth.level ?? 1,
     xp: worth.xp ?? 0,
     balance: worth.balance ?? 0,
-    gif: isRealOwner(target.id) ? ownerFlexGif() : pick(AURA_GIFS),
+    gif: profileGif,
   });
   await message.reply({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => {});
 }

@@ -1,11 +1,11 @@
-import { AttachmentBuilder } from 'discord.js';
+import { AttachmentBuilder, EmbedBuilder } from 'discord.js';
 import { slash, respond, respondError, safeExecute } from './util.js';
 import { getXPBalance, getXPRank, getXPSettings, xpProgress } from '../lib/xp.js';
 import { xpAccentHex } from '../lib/xp-ui.js';
 import { renderRankCard, renderRankThemeCard, renderTitanGhoulsCard } from '../lib/xp-card.js';
 import { rankCardByKey, rankCardChoices } from '../lib/rank-cards.js';
 import { isPrimaryOwner } from '../lib/owners.js';
-import { ownerFlexEmbed } from '../lib/owner-flex.js';
+import { ownerFlexGif } from '../lib/owner-flex.js';
 import { equipRankCard, getEquippedRankCard, netWorth } from '../lib/rpg-db.js';
 import { voiceMinutes } from '../lib/voice.js';
 import { countVouches } from '../lib/vouches.js';
@@ -92,8 +92,16 @@ export async function showRank(interaction) {
       aura: worth.level,
     });
 
+    // The flex GIF is a small thumbnail tucked into the card corner, not a
+    // full-width banner below it.
+    const flex = new EmbedBuilder()
+      .setColor(0xffd83d)
+      .setImage('attachment://titan-ghouls-card.png')
+      .setThumbnail(ownerFlexGif())
+      .setFooter({ text: '👑 Owner flex' });
+
     await respond(interaction, {
-      embeds: [ownerFlexEmbed({ footer: '👑 Owner flex' })],
+      embeds: [flex],
       files: [new AttachmentBuilder(card, { name: 'titan-ghouls-card.png' })],
       allowedMentions: { parse: [] },
     });

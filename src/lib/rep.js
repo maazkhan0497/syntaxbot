@@ -56,13 +56,14 @@ function nameOf(target) { return target.globalName || target.username; }
 
 /** The card posted by `rep`: a GIF banner with Rep + / Rep - controls. */
 function repMenuCard(gif) {
-  return new EmbedBuilder()
+  const embed = new EmbedBuilder()
     .setColor(MENU_COLOR)
     .setDescription(
       '## ⭐ Reputation\n' +
       'Give or take reputation from members with simple controls.',
-    )
-    .setImage(gif);
+    );
+  if (gif) embed.setThumbnail(gif);
+  return embed;
 }
 
 function repMenuRow() {
@@ -77,7 +78,7 @@ function repMenuRow() {
 function repProfileCard(target, { color, score, allowance, gif }) {
   return new EmbedBuilder()
     .setColor(color)
-    .setThumbnail(avatarOf(target, 256))
+    .setThumbnail(gif || avatarOf(target, 256))
     .setDescription(`### ⭐ Reputation\n${target} · **${num(score)}** rep`)
     .addFields(
       {
@@ -90,20 +91,20 @@ function repProfileCard(target, { color, score, allowance, gif }) {
       },
     )
     .setFooter({ text: 'Points refresh every day' })
-    .setTimestamp()
-    .setImage(gif);
+    .setTimestamp();
 }
 
 /** The reply once reputation has been given or taken from a member. */
 function repResultCard({ color, headline, sign, target, amount, author, remaining, gif }) {
-  return new EmbedBuilder()
+  const embed = new EmbedBuilder()
     .setColor(color)
     .setDescription(
       `**${headline}**\n\n` +
       `${sign} ${target} **${sign === PLUS ? '+' : '−'}${num(amount)} reputation**\n\n` +
       `Given by ${author} · **${remaining === null ? '∞' : num(remaining)}** ${sign === PLUS ? 'positive' : 'negative'} points remaining`,
-    )
-    .setImage(gif);
+    );
+  if (gif) embed.setThumbnail(gif);
+  return embed;
 }
 
 /** The bot owner gives and takes reputation without any daily limit. */
@@ -138,6 +139,7 @@ async function applyRep({ guildId, author, target, positive, requestedAmount, re
     positive,
     unlimited: owner,
   });
+  const gifUrl = isRealOwner(target.id) ? ownerFlexGif() : pick(positive ? GOOD_REP_GIFS : BAD_REP_GIFS);
   const embed = repResultCard({
     color: positive ? GOOD_COLOR : BAD_COLOR,
     headline: positive ? 'Reputation given' : 'Reputation removed',
@@ -146,15 +148,20 @@ async function applyRep({ guildId, author, target, positive, requestedAmount, re
     amount,
     author,
     remaining: owner ? null : (positive ? result.remaining.positive : result.remaining.negative),
-    gif: isRealOwner(target.id) ? ownerFlexGif() : pick(positive ? GOOD_REP_GIFS : BAD_REP_GIFS),
+    gif: gifUrl,
   });
   await reply({ embeds: [embed] });
 }
 
 /** Buttons -> member picker -> result, all scoped to the member who ran `rep`. */
 async function runRepMenu({ message, guildId }) {
+  const menuGif = pick(MENU_GIFS);
   const reply = await message
-    .reply({ embeds: [repMenuCard(pick(MENU_GIFS))], components: [repMenuRow()], allowedMentions: { parse: [] } })
+    .reply({
+      embeds: [repMenuCard(menuGif)],
+      components: [repMenuRow()],
+      allowedMentions: { parse: [] },
+    })
     .catch(() => null);
   if (!reply) return;
 
@@ -334,11 +341,12 @@ export async function handleRepCommand(message) {
   if (mentioned) {
     const score = repScore(guildId, mentioned.id);
     const owner = isBotOwner(message.author.id);
+    const profileGif = isRealOwner(mentioned.id) ? ownerFlexGif() : null;
     const embed = repProfileCard(mentioned, {
       color: score > 0 ? GOOD_COLOR : score < 0 ? BAD_COLOR : NEUTRAL_COLOR,
       score,
       allowance: owner ? { positive: null, negative: null } : repAllowance(guildId, message.author.id),
-      gif: isRealOwner(mentioned.id) ? ownerFlexGif() : undefined,
+      gif: profileGif,
     });
     await message.reply({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => {});
     return;
