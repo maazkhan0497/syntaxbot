@@ -12,8 +12,9 @@
 import { PermissionsBitField } from 'discord.js';
 import { ROLE_ITEMS } from './rpg-catalog.js';
 import {
-  equipCollectible, getCardRole, guildHasRpgUsers, listCollectibles, saveCardRole, setCollectibleRoleId,
+  equipCollectible, getCardRole, listCollectibles, saveCardRole, setCollectibleRoleId,
 } from './rpg-db.js';
+import { registerGuildIds } from './rpg-shared.js';
 import { logger } from './logger.js';
 
 const MANAGE_ROLES_MISSING = 'I need the **Manage Roles** permission to create and assign collectible roles.';
@@ -114,11 +115,14 @@ export async function syncCardRoles(guild, { create = true } = {}) {
 }
 
 /**
- * Startup helper: keeps the shop roles present in guilds that already use the
- * economy, so `/shop roles` never advertises a role the server does not have.
+ * Startup helper: keeps the shop roles present in every served guild, so
+ * `/shop roles` never advertises a role the server does not have and every
+ * server has the same collectible roles.
  */
 export async function syncGuildCardRoles(guild) {
-  if (!guildHasRpgUsers(guild.id)) return null;
+  // Every served guild shares one RPG profile, so teach the scope module which
+  // guild ids are members' homes.
+  registerGuildIds(guild.client?.guilds?.cache?.keys?.() || [guild.id]);
   const me = botMember(guild);
   if (!me?.permissions?.has(PermissionsBitField.Flags.ManageRoles)) return null;
   try {

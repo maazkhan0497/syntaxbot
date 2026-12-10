@@ -8,7 +8,10 @@
  */
 import { PermissionsBitField } from 'discord.js';
 import { getDb } from './db.js';
+import { logger } from './logger.js';
 import { listLevelRewards, rewardsBetweenLevels, setLevelReward } from './xp.js';
+
+const LEVEL_ROLE_COLOR = 0x5865f2;
 
 export const LEVEL_ROLE_PREFIX = 'ℇ • ';
 
@@ -156,8 +159,55 @@ export async function renameLevelRoles(guild, plan) {
   return { renamed, failed };
 }
 
+/**
+ * Create the ladder roles a guild does not have yet, so every server ends up
+ * with the same ten level roles. Skips guilds where the bot cannot manage
+ * roles, and never duplicates a role that already exists by name.
+ */
+async function createMissingLevelRoles(guild) {
+  const me = guild.members?.me;
+  if (!me?.permissions?.has(PermissionsBitField.Flags.ManageRoles)) return 0;
+  let created = 0;
+  for (const entry of INITIAL_LEVEL_ROLES) {
+    const existing = new Map(listLevelRewards(guild.id).map((row) => [row.level, row.role_id]));
+    if (existing.has(entry.level)) continue;
+    const found = resolveLevelRole(guild, entry.name, entry.level);
+    if (found) {
+      setLevelReward(guild.id, entry.level, found.id);
+      continue;
+    }
+    try {
+      const role = await guild.roles.create({
+        name: referenceRoleName(entry.name, entry.level),
+        colors: { primaryColor: LEVEL_ROLE_COLOR },
+        permissions: [],
+        mentionable: false,
+        reason: `Titan RPG level role: level ${entry.level}`,
+      });
+      setLevelReward(guild.id, entry.level, role.id);
+      created += 1;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    } catch (error) {
+      logger.warn(`could not create the level ${entry.level} role in ${guild.name}: ${error.message}`);
+    }
+  }
+  return created;
+}
+
 /** Only fill configured levels when nothing is set up for this guild yet. */
 export function ensureInitialLevelRewards(guild) {
   if (levelRewardsSeeded(guild.id)) return { skipped: true, seeded: [], missing: [] };
-  return seedInitialLevelRewards(guild);
+  const plan = seedInitialLevelRewards(guild);
+  if (plan.missing.length) {
+    // Creating roles is async and this function is called on boot, so the work
+    // continues in the background and the next boot sees the seeded ladder.
+    createMissingLevelRoles(guild)
+      .then((created) => {
+        if (created) logger.info(`created ${created} level role(s) in ${guild.name}`);
+        const after = seedInitialLevelRewards(guild);
+        if (after.missing.length) logger.warn(`level roles still missing in ${guild.name}: ${after.missing.join(', ')}`);
+      })
+      .catch((error) => logger.warn(`level role creation failed in ${guild.name}`, error.message));
+  }
+  return plan;
 }
