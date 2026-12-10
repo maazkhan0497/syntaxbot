@@ -5,7 +5,12 @@ import { formatShards } from '../lib/rpg-config.js';
 import { bracketQuote, listBracketItems } from '../lib/rpg-db.js';
 import { bracketPayload } from '../lib/rpg-ui.js';
 
-const choices = [...ROLE_ITEMS, ...CARD_ITEMS].map((entry) => ({ name: entry.name.slice(0, 100), value: entry.key }));
+// Discord allows 25 choices. Keep the most valuable ones, which are the roles
+// a member is most likely to sell.
+const choices = [...ROLE_ITEMS, ...CARD_ITEMS]
+  .sort((a, b) => (b.price || 0) - (a.price || 0))
+  .slice(0, 25)
+  .map((entry) => ({ name: entry.name.slice(0, 100), value: entry.key }));
 
 export const data = slash('bracket', 'Sell spare roles, rings and rank cards directly to the bot')
   .addStringOption((option) =>

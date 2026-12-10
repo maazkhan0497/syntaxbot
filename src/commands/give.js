@@ -17,7 +17,11 @@ import {
 } from '../lib/rpg-db.js';
 
 const TTL = 15 * 60 * 1000;
-const choices = [...ROLE_ITEMS, ...CARD_ITEMS].map((entry) => ({ name: entry.name.slice(0, 100), value: entry.key }));
+// Discord allows 25 choices per option; keep the most valuable ones.
+const choices = [...ROLE_ITEMS, ...CARD_ITEMS]
+  .sort((a, b) => (b.price || 0) - (a.price || 0))
+  .slice(0, 25)
+  .map((entry) => ({ name: entry.name.slice(0, 100), value: entry.key }));
 
 export const data = slash('give', 'Give Titan Shards, cards or gear to another member')
   .addUserOption((option) => option.setName('member').setDescription('Member who receives the gift').setRequired(true))
