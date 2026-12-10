@@ -46,6 +46,7 @@ export const data = slash('job', 'Professions, job levels, training and contract
       .setDescription('CEO only: give a member a job and a salary')
       .addUserOption((option) => option.setName('member').setDescription('Member to hire').setRequired(true))
       .addIntegerOption((option) => option.setName('salary').setDescription('Salary per pay').setMinValue(1).setMaxValue(1_000_000))
+      .addStringOption((option) => option.setName('item').setDescription('RPG item or role given on every pay (optional)'))
       .addStringOption((option) => option.setName('position').setDescription('Job position').addChoices(
         { name: 'Intern', value: 'intern' },
         { name: 'Worker', value: 'worker' },
@@ -62,7 +63,8 @@ export const data = slash('job', 'Professions, job levels, training and contract
       .setName('salary')
       .setDescription('CEO only: change a worker\'s salary')
       .addUserOption((option) => option.setName('member').setDescription('Worker').setRequired(true))
-      .addIntegerOption((option) => option.setName('amount').setDescription('New salary per pay').setRequired(true).setMinValue(1).setMaxValue(1_000_000)))
+      .addIntegerOption((option) => option.setName('amount').setDescription('New salary per pay').setRequired(true).setMinValue(1).setMaxValue(1_000_000))
+      .addStringOption((option) => option.setName('item').setDescription('RPG item or role to add to each pay (use none to clear)')))
     .addSubcommand((sub) => sub
       .setName('position')
       .setDescription('CEO only: give a worker a position')
@@ -79,7 +81,8 @@ export const data = slash('job', 'Professions, job levels, training and contract
       .setName('pay')
       .setDescription('CEO only: pay a worker from your wallet')
       .addUserOption((option) => option.setName('member').setDescription('Worker to pay').setRequired(true))
-      .addIntegerOption((option) => option.setName('amount').setDescription('Override the salary with a bonus or partial pay').setMinValue(1).setMaxValue(1_000_000)))
+      .addIntegerOption((option) => option.setName('amount').setDescription('Override the salary with a bonus or partial pay').setMinValue(1).setMaxValue(1_000_000))
+      .addStringOption((option) => option.setName('item').setDescription('Also give this RPG item or role (optional)')))
     .addSubcommand((sub) => sub.setName('payroll').setDescription('CEO only: pay every worker their salary at once'))
     .addSubcommand((sub) => sub.setName('leaderboard').setDescription('Top companies by Shards paid to workers')));
 

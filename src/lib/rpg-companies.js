@@ -7,7 +7,9 @@
  * rpg_companies and rpg_employees (schema v28).
  */
 import { getDb } from './db.js';
-import { transferBalance } from './rpg-db.js';
+import { transferBalance, addInventoryItem } from './rpg-db.js';
+import { findCatalogItem } from './rpg-catalog.js';
+import { grantCardRole } from './rpg-roles.js';
 import {
   COMPANY_CREATE_COST,
   COMPANY_MAX_EMPLOYEES,
@@ -67,6 +69,47 @@ function salaryValue(raw) {
 
 function positionMeta(key) {
   return COMPANY_POSITIONS[key] || COMPANY_POSITIONS.worker;
+}
+
+/** Item types a pay can carry. Gear and rank cards are excluded. */
+const SALARY_ITEM_TYPES = new Set(['collectible', 'role', 'ward', 'boost']);
+
+/** An RPG item or role from the catalogue, or null. `none` clears it. */
+function salaryItemFrom(raw) {
+  const query = String(raw || '').trim();
+  if (!query || query.toLowerCase() === 'none') return null;
+  const item = findCatalogItem(query);
+  if (!item || !SALARY_ITEM_TYPES.has(item.type)) return null;
+  return item;
+}
+
+/** True when the text is meant to name an item, not clear one. */
+function namesItem(raw) {
+  const query = String(raw || '').trim();
+  return Boolean(query) && query.toLowerCase() !== 'none';
+}
+
+/** Give one catalogue item to a worker. Roles also get their Discord role. */
+async function deliverSalaryItem(interaction, guildId, userId, item) {
+  if (!item) return null;
+  if (item.type === 'role') {
+    getDb()
+      .prepare('INSERT OR IGNORE INTO rpg_collectibles (guild_id, user_id, item_key, equipped, created_at) VALUES (?, ?, ?, 0, ?)')
+      .run(String(guildId), String(userId), item.key, now());
+    const member = interaction.guild
+      ? await interaction.guild.members.fetch(String(userId)).catch(() => null)
+      : null;
+    if (member) await grantCardRole(interaction.guild, member, item).catch(() => {});
+    return item;
+  }
+  addInventoryItem(guildId, userId, item.key, 1);
+  return item;
+}
+
+/** Readable name for a stored salary item key. */
+function itemLabel(key) {
+  const item = findCatalogItem(String(key || ''));
+  return item ? `${item.emoji || '📦'} ${item.name}` : null;
 }
 
 export async function companyTemplates(interaction) {
@@ -137,7 +180,7 @@ export async function companyInfo(interaction) {
     company.perk ? `Perk: ${company.perk}` : null,
     '',
     ...(workers.length
-      ? workers.map((row) =>     `• <@${row.user_id}> — ${positionMeta(row.position).emoji} ${positionMeta(row.position).label} · ${shards(row.salary)}/pay · ${shards(row.total_paid)} earned`)
+      ? workers.map((row) =>     `• <@${row.user_id}> — ${positionMeta(row.position).emoji} ${positionMeta(row.position).label} · ${shards(row.salary)}/pay · ${shards(row.total_paid)} earned${row.salary_item ? ` · ${itemLabel(row.salary_item) || row.salary_item}` : ''}`)
       : ['No workers yet.']),
   ].filter(Boolean);
   await show(interaction, `🏢 ${company.name}`, lines.join('\n'), [
@@ -193,14 +236,16 @@ export async function companyHire(interaction) {
   }
   const salary = salaryValue(interaction.options.getInteger('salary') ?? COMPANY_DEFAULT_SALARY);
   const position = positionMeta(interaction.options.getString('position') || 'worker');
+  const bonusItem = salaryItemFrom(interaction.options.getString('item'));
   getDb()
-    .prepare('INSERT INTO rpg_employees (guild_id, company_id, user_id, position, salary, total_paid, last_paid, joined_at) VALUES (?,?,?,?,?,0,0,?)')
-    .run(guildId, company.id, String(target.id), position.key, salary, now());
+    .prepare('INSERT INTO rpg_employees (guild_id, company_id, user_id, position, salary, salary_item, total_paid, last_paid, joined_at) VALUES (?,?,?,?,?,?,0,0,?)')
+    .run(guildId, company.id, String(target.id), position.key, salary, bonusItem ? bonusItem.key : null, now());
   await show(interaction, '📋 Worker hired', [
     `<@${target.id}> now works for **${company.name}** as **${position.emoji} ${position.label}**.`,
     `Salary: ${shards(salary)} per pay.`,
+    bonusItem ? `Each pay also gives ${bonusItem.emoji || '📦'} **${bonusItem.name}**.` : null,
     `Pay them with \`/job company pay member:@${target.username}\`.`,
-  ].join('\n'), [], COLOR.good);
+  ].filter(Boolean).join('\n'), [], COLOR.good);
 }
 
 export async function companyFire(interaction) {
@@ -224,8 +269,23 @@ export async function companySalary(interaction) {
   const row = employeeOf(guildId, company.id, target.id);
   if (!row) return warn(interaction, 'That member does not work for your company.');
   const salary = salaryValue(interaction.options.getInteger('amount'));
+  const rawItem = interaction.options.getString('item');
+  if (namesItem(rawItem) && !salaryItemFrom(rawItem)) {
+    return warn(interaction, `\`${String(rawItem).slice(0, 50)}\` is not an RPG item or role. Try a name from \`/inventory\`.`);
+  }
+  const bonusItem = salaryItemFrom(rawItem);
   getDb().prepare('UPDATE rpg_employees SET salary=? WHERE guild_id=? AND user_id=?').run(salary, guildId, String(target.id));
-  await show(interaction, '💵 Salary updated', `<@${target.id}> now earns ${shards(salary)} per pay at **${company.name}**.`, [], COLOR.good);
+  if (rawItem !== null && rawItem !== undefined) {
+    getDb()
+      .prepare('UPDATE rpg_employees SET salary_item=? WHERE guild_id=? AND user_id=?')
+      .run(bonusItem ? bonusItem.key : null, guildId, String(target.id));
+  }
+  const itemLine = rawItem === null || rawItem === undefined
+    ? ''
+    : bonusItem
+      ? ` Each pay also gives ${bonusItem.emoji || '📦'} **${bonusItem.name}**.`
+      : ' No item is added to the pay now.';
+  await show(interaction, '💵 Salary updated', `<@${target.id}> now earns ${shards(salary)} per pay at **${company.name}**.${itemLine}`, [], COLOR.good);
 }
 
 export async function companyPosition(interaction) {
@@ -260,10 +320,14 @@ export async function companyPay(interaction) {
   getDb()
     .prepare('UPDATE rpg_employees SET total_paid = total_paid + ?, last_paid = ? WHERE guild_id=? AND user_id=?')
     .run(amount, now(), guildId, String(target.id));
+  const chosen = salaryItemFrom(interaction.options.getString('item'))
+    || (row.salary_item ? findCatalogItem(String(row.salary_item)) : null);
+  const given = await deliverSalaryItem(interaction, guildId, target.id, chosen);
   await show(interaction, '💸 Salary paid', [
     `You paid <@${target.id}> ${shards(amount)} from **${company.name}**.`,
     `Their total earned: ${shards(Number(row.total_paid) + amount)}.`,
-  ].join('\n'), [], COLOR.good);
+    given ? `Also given: ${given.emoji || '📦'} **${given.name}**.` : null,
+  ].filter(Boolean).join('\n'), [], COLOR.good);
 }
 
 export async function companyPayroll(interaction) {
@@ -279,6 +343,7 @@ export async function companyPayroll(interaction) {
     return warn(interaction, `Payroll needs ${shards(total)} but you have ${shards(balance)}.`);
   }
   const at = now();
+  let itemsGiven = 0;
   for (const worker of workers) {
     const amount = Number(worker.salary || 0);
     if (amount <= 0) continue;
@@ -286,12 +351,15 @@ export async function companyPayroll(interaction) {
     getDb()
       .prepare('UPDATE rpg_employees SET total_paid = total_paid + ?, last_paid = ? WHERE guild_id=? AND user_id=?')
       .run(amount, at, guildId, String(worker.user_id));
+    const bonus = worker.salary_item ? findCatalogItem(String(worker.salary_item)) : null;
+    if (bonus && await deliverSalaryItem(interaction, guildId, worker.user_id, bonus)) itemsGiven += 1;
   }
   trackAction(guildId, userId);
   await show(interaction, '💰 Payroll complete', [
     `You paid **${workers.length}** worker(s) a total of ${shards(total)}.`,
+    itemsGiven ? `**${itemsGiven}** salary item(s) were handed out.` : null,
     `Remaining balance: ${shards(balance - total)}.`,
-  ].join('\n'), [], COLOR.gold);
+  ].filter(Boolean).join('\n'), [], COLOR.gold);
 }
 
 export async function companyLeaderboard(interaction) {
