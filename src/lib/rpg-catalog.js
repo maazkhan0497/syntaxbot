@@ -143,6 +143,9 @@ export const ROLE_ITEMS = [
   role('warhammer', 'War Hammer Titan', 42000, 'legendary', 'A weapon that answers only to its bearer.', 0xd68910),
   role('ymir', 'Ymir’s Chosen', 60000, 'mythic', 'A rare title for a rare member.', 0xe74c3c),
   role('paths', 'Keeper of the Paths', 75000, 'mythic', 'The rarest collectible role in the catalogue.', 0xc0392b),
+  role('rumbling', 'The Rumbling', 95000, 'legendary', 'The ground shakes when this name is spoken.', 0xb9770e),
+  role('titanlord', 'Titan Lord', 120000, 'mythic', 'A ruler of titans, feared across the walls.', 0xb03a2e),
+  role('paths_heir', 'Heir of the Paths', 150000, 'mythic', 'The founder’s bloodline, reborn in you.', 0x6c3483),
 ];
 
 const item = (key, category, name, price, rarity, description, extra = {}) => ({
@@ -344,7 +347,8 @@ export function gearOffer(kind, cls) {
 }
 
 export function equipmentOffers() {
-  const classes = [1, 3, 5, 7, 10];
+  // High classes climb into epic, legendary and mythic rarity.
+  const classes = [1, 3, 5, 7, 10, 15, 20, 25, 30];
   return Object.keys(GEAR_KINDS).flatMap((kind) =>
     classes.map((cls) => gearOffer(kind, cls)),
   );
