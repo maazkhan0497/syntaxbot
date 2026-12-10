@@ -56,6 +56,58 @@ export const SHOP_CATEGORIES = [
   { key: 'boosts', label: 'Boosts', emoji: '⚡', blurb: 'XP and Titan Shard boosts for a limited time' },
 ];
 
+const CATEGORY_EMOJI = {
+  rankcards: '🎴',
+  roles: '🎭',
+  equipment: '⚔️',
+  cigarettes: '🚬',
+  apartments: '🏠',
+  buildings: '🏢',
+  jets: '✈️',
+  yachts: '🛥️',
+  infrastructure: '🏗️',
+  troll: '🤡',
+  boosts: '⚡',
+  cards: '🃏',
+  relics: '💎',
+};
+
+const ITEM_EMOJI_OVERRIDES = {
+  'cigarettes:zippo': '🔥',
+  'cigarettes:brass': '🔥',
+  'apartments:dorm': '🛏️',
+  'apartments:trost': '🏠',
+  'apartments:stohess': '🏙️',
+  'apartments:mitras': '🏰',
+  'apartments:penthouse': '🏙️',
+  'buildings:depot': '📦',
+  'buildings:yard': '🥋',
+  'buildings:smithy': '🔨',
+  'buildings:distillery': '🍺',
+  'buildings:hall': '🏛️',
+  'jets:cargo': '📦',
+  'jets:scoutjet': '🛩️',
+  'jets:founderjet': '🛫',
+  'yachts:cruiser': '🛥️',
+  'yachts:oceanic': '⛵',
+  'yachts:superyacht': '🛳️',
+  'infrastructure:airport': '🛫',
+  'infrastructure:oil': '🛢️',
+  'infrastructure:rail': '🚆',
+  'infrastructure:port': '⚓',
+  'infrastructure:grid': '⚡',
+  'cards:bronze': '🥉',
+  'cards:silver': '🥈',
+  'cards:gold': '🥇',
+  'cards:platinum': '💎',
+  'cards:bronze': '🥉',
+  'cards:silver': '🥈',
+  'cards:gold': '🥇',
+  'troll:uwu': '🐱',
+  'troll:lisp': '🐍',
+  'troll:shake': '🫨',
+};
+
 const role = (key, name, price, rarity, description, color = 0x5865f2) => ({
   key: `role:${key}`,
   category: 'roles',
@@ -64,6 +116,7 @@ const role = (key, name, price, rarity, description, color = 0x5865f2) => ({
   price,
   rarity,
   description,
+  emoji: ITEM_EMOJI_OVERRIDES[`roles:${key}`] || CATEGORY_EMOJI.roles,
   roleColor: color,
   unique: true,
 });
@@ -100,6 +153,7 @@ const item = (key, category, name, price, rarity, description, extra = {}) => ({
   price,
   rarity,
   description,
+  emoji: ITEM_EMOJI_OVERRIDES[`${category}:${key}`] || CATEGORY_EMOJI[category] || '📦',
   ...extra,
 });
 
@@ -146,6 +200,7 @@ export const WARD_ITEM = {
   rarity: 'rare',
   description: 'Protects your wallet from robbery for 24 hours after purchase.',
   effect: '24h robbery protection',
+  emoji: '🛡️',
 };
 
 export const CARD_ITEMS = [
@@ -157,6 +212,12 @@ export const CARD_ITEMS = [
 
 // Rank cards are the big community cards: buying one equips it for /rank.
 // The catalogue is generated from rank-cards.js so new art is one entry there.
+const RANK_CARD_EMOJI = {
+  silver_fang: '🐺',
+  crimson_moon: '🌙',
+  gilded_walls: '🏰',
+};
+
 export const RANK_CARD_ITEMS = RANK_CARDS.map((card) => ({
   key: `rankcard:${card.key}`,
   cardKey: card.key,
@@ -167,6 +228,7 @@ export const RANK_CARD_ITEMS = RANK_CARDS.map((card) => ({
   rarity: card.rarity,
   description: card.description,
   effect: card.tagline,
+  emoji: RANK_CARD_EMOJI[card.key] || CATEGORY_EMOJI.rankcards,
   unique: true,
 }));
 
@@ -212,7 +274,7 @@ for (const type of ['xp', 'gold']) {
       const labelType = type === 'xp' ? 'XP' : 'Shard';
       const key = `${type}_${percent}_${duration.key}`;
       const price = Math.max(100, Math.round(100 * (percent / 10) * (duration.seconds / 1800) * (type === 'gold' ? 1.2 : 1)));
-      BOOST_ITEMS.push(item(key, 'boosts', `${emoji} ${labelType} Boost +${percent}% (${duration.label})`, price, boostRarity(percent), `+${percent}% ${labelType.toLowerCase()} for ${duration.label}.`, { type: 'boost', boostType: type, percent, seconds: duration.seconds, effect: `+${percent}% ${labelType.toLowerCase()} for ${duration.label}` }));
+      BOOST_ITEMS.push(item(key, 'boosts', `${emoji} ${labelType} Boost +${percent}% (${duration.label})`, price, boostRarity(percent), `+${percent}% ${labelType.toLowerCase()} for ${duration.label}.`, { type: 'boost', boostType: type, percent, seconds: duration.seconds, effect: `+${percent}% ${labelType.toLowerCase()} for ${duration.label}`, emoji }));
     }
   }
 }
@@ -277,6 +339,7 @@ export function gearOffer(kind, cls) {
     rarity,
     description: `Class ${cls} ${meta.label.toLowerCase()} · +${cls * 2}% ${meta.effect}. Durability ${100}.`,
     effect: `+${cls * 2}% ${meta.effect}`,
+    emoji: meta.emoji,
   };
 }
 
