@@ -92,6 +92,27 @@ export const RECIPES = {
 
 export const PROPERTY_CATEGORIES = ['apartments', 'buildings', 'jets', 'yachts', 'infrastructure'];
 
+/** Suggested companies a founder can name their company after. */
+export const COMPANY_TEMPLATES = [
+  { key: 'paradis', name: 'Paradis Trading Co.', emoji: '🏪', perk: '+5% contract pay' },
+  { key: 'survey', name: 'Survey Corps Logistics', emoji: '🚚', perk: '+5% expedition rewards' },
+  { key: 'rose', name: 'Wall Rose Industries', emoji: '🏭', perk: '+5% mining rewards' },
+  { key: 'marley', name: 'Marley Arms', emoji: '⚔️', perk: '+5% boss damage' },
+  { key: 'eldia', name: 'Eldian Mining Guild', emoji: '⛏️', perk: '+5% crafting value' },
+];
+export const COMPANY_POSITIONS = {
+  intern: { key: 'intern', label: 'Intern', emoji: '📎' },
+  worker: { key: 'worker', label: 'Worker', emoji: '🧑‍🏭' },
+  supervisor: { key: 'supervisor', label: 'Supervisor', emoji: '📋' },
+  manager: { key: 'manager', label: 'Manager', emoji: '💼' },
+  director: { key: 'director', label: 'Director', emoji: '🎩' },
+  executive: { key: 'executive', label: 'Executive', emoji: '🏛️' },
+};
+export const COMPANY_CREATE_COST = 5000;
+export const COMPANY_MAX_EMPLOYEES = 25;
+export const COMPANY_DEFAULT_SALARY = 100;
+export const COMPANY_MAX_SALARY = 1_000_000;
+
 const BOOST_PERCENTS = [10, 40, 100, 400];
 const BOOST_DURATIONS = [
   { key: '30m', seconds: 1800 },
