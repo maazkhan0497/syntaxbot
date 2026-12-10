@@ -4,17 +4,17 @@
  * commands. The categories live in lib/help-menu.js.
  */
 import { getGuildSettings } from '../lib/store.js';
-import { HELP_CATEGORIES, helpCategoryEmbed, helpMenuPayload, helpBackRow } from '../lib/help-menu.js';
+import { HELP_CATEGORIES, helpCategoryEmbed, helpCategoryByKey, helpMenuPayload, helpBackRow } from '../lib/help-menu.js';
 import { config } from '../lib/config.js';
 import { langOf, respond, safeExecute, slash } from './util.js';
 
 export const data = slash('help', 'List every command the bot offers')
   .addStringOption((option) => option
     .setName('category')
-    .setDescription('Show one help category (use rpg for the Titan RPG commands)')
+    .setDescription('Show only one help category (for example rpg)')
     .addChoices(
       ...HELP_CATEGORIES.map((category) => ({ name: category.label, value: category.key })),
-      { name: 'Titan RPG', value: 'rpg' },
+      { name: 'RPG commands', value: 'rpg' },
     ));
 
 export async function execute(interaction) {
@@ -29,12 +29,19 @@ export async function execute(interaction) {
       const prefix = settings.prefix ? ` · legacy prefix \`${settings.prefix}\`` : '';
       const requested = interaction.options.getString('category');
       if (requested) {
-        const key = requested === 'rpg' ? 'titan' : requested;
-        const embed = helpCategoryEmbed(key);
+        const category = helpCategoryByKey(requested);
+        const embed = category ? helpCategoryEmbed(category.key) : null;
         if (embed) {
           await respond(interaction, { embeds: [embed], components: [helpBackRow()] });
           return;
         }
+        // Never fall back to the full menu when a category was asked for: that
+        // showed every command instead of the one category.
+        await respond(interaction, {
+          content: `There is no help category called \`${String(requested).slice(0, 50)}\`. Run \`/help\` to see them.`,
+          ephemeral: true,
+        });
+        return;
       }
       const payload = helpMenuPayload();
       // Keep the dashboard hint without crowding the category list.
