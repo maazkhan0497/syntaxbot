@@ -19,7 +19,11 @@ import {
 
 const PAGE_SIZE = 8;
 const TTL = 15 * 60 * 1000;
-const choices = [...ROLE_ITEMS, ...CARD_ITEMS].map((entry) => ({ name: entry.name.slice(0, 100), value: entry.key }));
+// Discord allows 25 choices per option; keep the most valuable ones.
+const choices = [...ROLE_ITEMS, ...CARD_ITEMS]
+  .sort((a, b) => (b.price || 0) - (a.price || 0))
+  .slice(0, 25)
+  .map((entry) => ({ name: entry.name.slice(0, 100), value: entry.key }));
 
 export const data = slash('market', 'Buy and sell member roles, spare rings and rank cards')
   .addSubcommand((sub) => sub.setName('browse').setDescription('Browse active player market listings'))
