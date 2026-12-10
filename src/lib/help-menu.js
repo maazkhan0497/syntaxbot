@@ -106,11 +106,11 @@ export const HELP_CATEGORIES = [
     entries: [
       ['job', 'professions, job levels, training, contracts and companies (CEO, hiring, positions, salaries)'],
       ['quest', 'daily, weekly and special quests, plus missions'],
-      ['character', 'profile, skills, prestige, titles, streaks and achievements'],
+      ['character', 'profile, skills, prestige, titles, PvP duels, streaks and achievements'],
       ['craft', 'craft items from the materials you collect'],
       ['expedition', 'expeditions, dungeons, bosses, titans and raids'],
       ['clan', 'clans, clan vaults and adventuring parties'],
-      ['pet', 'adopt, feed, train and evolve a Titan pet'],
+      ['pet', 'adopt, feed, train, evolve and see the power of a Titan pet'],
       ['auction', 'auction inventory items to other members'],
       ['property', 'buy, upgrade and earn income from property'],
     ],
