@@ -1,8 +1,11 @@
 /** Per-user, per-command cooldowns held in memory (cheap and good enough). */
+import { isBotOwner } from './owners.js';
 
 const buckets = new Map();
 
 export function checkCooldown({ userId, command, guildId, seconds }) {
+  // Bot owners are never throttled, anywhere.
+  if (isBotOwner(userId)) return { ok: true, remaining: 0 };
   if (!seconds || seconds <= 0) return { ok: true, remaining: 0 };
   const key = `${guildId}:${userId}:${command}`;
   const now = Date.now();

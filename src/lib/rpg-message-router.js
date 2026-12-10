@@ -4,6 +4,7 @@ import { enforceMessageCommandChannel } from './command-channel.js';
 import { resolveFeatureTrigger, getFeatureConfig, isFeatureEnabled, logActivity } from './rpg-feature-config.js';
 import { RPG_NEW_FEATURE_KEYS } from './rpg-feature-registry.js';
 import { handleRpgNewFeature } from './rpg-new-features.js';
+import { isBotOwner } from './owners.js';
 
 const log = logger.child('rpg-router');
 
@@ -71,10 +72,11 @@ export async function handleRpgMessageCommand(message) {
   // Channel command gating (reuse existing).
   if (!(await enforceMessageCommandChannel(message))) return true;
 
-  // Cooldown check.
+  // Cooldown check — a bot owner never waits.
   const cooldownKey = `rpgfeat:${featureKey}`;
+  const owner = isBotOwner(message.author.id);
   const { getCooldown } = await import('./rpg-db.js');
-  const cd = getCooldown(guildId, message.author.id, cooldownKey);
+  const cd = owner ? null : getCooldown(guildId, message.author.id, cooldownKey);
   const now = Math.floor(Date.now() / 1000);
   if (cd && cd.ready_at > now) {
     const remaining = cd.ready_at - now;
@@ -87,7 +89,7 @@ export async function handleRpgMessageCommand(message) {
   try {
     await handleRpgNewFeature(message, featureKey, rest, cfg);
     const { setCooldown } = await import('./rpg-db.js');
-    if (cfg.cooldownSeconds > 0) setCooldown(guildId, message.author.id, cooldownKey, cfg.cooldownSeconds);
+    if (!owner && cfg.cooldownSeconds > 0) setCooldown(guildId, message.author.id, cooldownKey, cfg.cooldownSeconds);
     logActivity(guildId, message.author.id, featureKey, 'use', rest.slice(0, 200));
   } catch (error) {
     log.error(`${featureKey} failed`, error);

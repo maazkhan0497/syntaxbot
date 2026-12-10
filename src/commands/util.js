@@ -3,6 +3,8 @@ import { config } from '../lib/config.js';
 import { getGuildSettings } from '../lib/store.js';
 import { c, resolveLanguage } from '../lib/i18n.js';
 import { logger } from '../lib/logger.js';
+import { isBotOwner } from '../lib/owners.js';
+import { getDb } from '../lib/db.js';
 
 const log = logger.child('commands');
 
@@ -72,8 +74,22 @@ export function canManageGuild(interaction) {
   return Boolean(interaction.memberPermissions?.has(PermissionsBitField.Flags.ManageGuild));
 }
 
+/**
+ * Bot owners never wait. Every cooldown row for an owner is cleared before
+ * their command runs, so no database cooldown can block them.
+ */
+function clearOwnerCooldowns(userId) {
+  if (!userId || !isBotOwner(userId)) return;
+  try {
+    getDb().prepare('DELETE FROM rpg_cooldowns WHERE user_id = ?').run(String(userId));
+  } catch {
+    /* the table may not exist yet on a fresh database */
+  }
+}
+
 /** Wrap execution so a thrown error never leaves an interaction hanging. */
 export async function safeExecute(interaction, fn, lang = 'en') {
+  clearOwnerCooldowns(interaction.user?.id);
   try {
     await fn();
   } catch (error) {
