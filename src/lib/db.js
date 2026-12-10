@@ -9,7 +9,7 @@ const log = logger.child('db');
 let db = null;
 
 // Current schema version. Bump this and add a migration guard below together.
-export const SCHEMA_VERSION = 27;
+export const SCHEMA_VERSION = 29;
 
 function applySchema(handle) {
   const schemaPath = path.join(config.root, 'db', 'schema.sql');
@@ -499,6 +499,31 @@ CREATE TABLE IF NOT EXISTS rpg_clan_invites (
   PRIMARY KEY (guild_id, clan_id, user_id)
 ) WITHOUT ROWID;
 `);
+  // v28: companies — a founder is CEO, hires workers, sets salaries and pays
+  // them from their own wallet. One company per member per guild.
+  db.exec(`
+CREATE TABLE IF NOT EXISTS rpg_companies (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id   TEXT NOT NULL,
+  name       TEXT NOT NULL,
+  ceo_id     TEXT NOT NULL,
+  perk       TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_rpg_companies_name ON rpg_companies (guild_id, name COLLATE NOCASE);
+CREATE TABLE IF NOT EXISTS rpg_employees (
+  guild_id   TEXT NOT NULL,
+  company_id INTEGER NOT NULL,
+  user_id    TEXT NOT NULL,
+  position   TEXT NOT NULL DEFAULT 'Worker',
+  salary     INTEGER NOT NULL DEFAULT 100,
+  total_paid INTEGER NOT NULL DEFAULT 0,
+  last_paid  INTEGER NOT NULL DEFAULT 0,
+  joined_at  INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (guild_id, user_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_rpg_employees_company ON rpg_employees (guild_id, company_id);
+`);
   const addColumn = (table, column, sql) => {
     const exists = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").all(table);
     if (!exists.length) return;
@@ -521,6 +546,7 @@ CREATE TABLE IF NOT EXISTS rpg_clan_invites (
   addBoostCol('xp_boost_multiplier', 'xp_boost_multiplier REAL NOT NULL DEFAULT 1');
   addBoostCol('gold_boost_until', 'gold_boost_until INTEGER NOT NULL DEFAULT 0');
   addBoostCol('gold_boost_multiplier', 'gold_boost_multiplier REAL NOT NULL DEFAULT 1');
+  addColumn('rpg_employees', 'position', "position TEXT NOT NULL DEFAULT 'Worker'");
   if (version < SCHEMA_VERSION) db.pragma(`user_version = ${SCHEMA_VERSION}`);
   log.info(`database ready at ${filename}`);
   return db;
