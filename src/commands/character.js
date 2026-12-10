@@ -5,6 +5,7 @@ import {
   characterTitles, characterTitle, characterStreak, characterCollection, characterCodex,
   achievementList, achievementClaim, achievementProgress,
 } from '../lib/rpg-expansion.js';
+import { duelOpponent } from '../lib/rpg-pvp.js';
 
 const titleChoices = [
   ...Object.values(TITLES).map((title) => ({ name: title.label, value: title.key })),
@@ -37,6 +38,15 @@ export const data = slash('character', 'Your Titan RPG character: stats, skills,
   .addSubcommand((sub) => sub.setName('streak').setDescription('Show your daily streak'))
   .addSubcommand((sub) => sub.setName('collection').setDescription('Show your gear, cards, pets and titans'))
   .addSubcommand((sub) => sub.setName('codex').setDescription('Show discovered titans, bosses and pets'))
+  .addSubcommand((sub) => sub
+    .setName('duel')
+    .setDescription('Fight another member in PvP. Pet power, gear and skills decide the odds')
+    .addUserOption((option) => option.setName('opponent').setDescription('Member to duel').setRequired(true))
+    .addIntegerOption((option) => option
+      .setName('wager')
+      .setDescription('Shards the loser pays the winner (max 5,000)')
+      .setMinValue(0)
+      .setMaxValue(5000)))
   .addSubcommandGroup((group) => group
     .setName('achievement')
     .setDescription('Achievements: list, claim and progress')
@@ -69,6 +79,7 @@ export async function execute(interaction) {
       streak: characterStreak,
       collection: characterCollection,
       codex: characterCodex,
+      duel: duelOpponent,
     };
     const handler = handlers[sub];
     if (!handler) {

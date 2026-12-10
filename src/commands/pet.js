@@ -1,6 +1,7 @@
 import { slash, safeExecute, respondError } from './util.js';
 import { PETS } from '../lib/rpg-expansion-data.js';
 import { petView, petAdopt, petFeed, petTrain, petEquip, petCollection, petEvolve } from '../lib/rpg-expansion-world.js';
+import { petPowerView } from '../lib/rpg-pvp.js';
 
 const adoptable = Object.values(PETS).filter((pet) => pet.cost > 0).map((pet) => ({ name: pet.label, value: pet.key }));
 
@@ -23,6 +24,7 @@ export const data = slash('pet', 'Adopt, feed, train and evolve a Titan pet')
     .setDescription('Make one pet your active companion')
     .addIntegerOption((option) => option.setName('pet_id').setDescription('Pet ID from /pet view').setRequired(true).setMinValue(1)))
   .addSubcommand((sub) => sub.setName('collection').setDescription('Show your pet collection'))
+  .addSubcommand((sub) => sub.setName('power').setDescription('Show the battle power of every pet you own'))
   .addSubcommand((sub) => sub
     .setName('evolve')
     .setDescription('Evolve a pet that reached level 10')
@@ -39,6 +41,7 @@ export async function execute(interaction) {
       equip: petEquip,
       collection: petCollection,
       evolve: petEvolve,
+      power: petPowerView,
     };
     const handler = handlers[sub];
     if (!handler) {
