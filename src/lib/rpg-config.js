@@ -2,6 +2,9 @@
  * RPG tuning. Every reward, cooldown, risk and stock value lives here so the
  * economy can be balanced without hunting through command files.
  */
+// Side effect: one shared RPG profile for every server.
+import './rpg-shared.js';
+
 const TITAN_SHARDS_EMOJI = '<:Titanshards:1576308495169618061>';
 
 export const RPG = {
