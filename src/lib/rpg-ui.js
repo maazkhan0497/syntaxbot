@@ -415,7 +415,7 @@ export function shopOverviewPayload(interaction) {
   const issuedAt = Date.now();
   return {
     embeds: [shopOverviewEmbed()],
-    components: [shopOverviewComponents(userId, issuedAt)],
+    components: shopOverviewComponents(userId, issuedAt),
     allowedMentions: { parse: [] },
   };
 }
