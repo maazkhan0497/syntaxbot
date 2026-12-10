@@ -117,7 +117,7 @@ export function shopEmbed(category, page = 0) {
         ...slice.map((item) => {
           const rank = itemRank(item);
           return (
-            `${rank ? `#${rank.position} ` : ''}${rarityLine(item.key)} **${item.name}** — ${formatShards(item.price)}\n` +
+            `${rank ? `#${rank.position} ` : ''}${item.emoji || '📦'} **${item.name}** — ${rarityLine(item.key)} · ${formatShards(item.price)}\n` +
             `-# ${clip(item.description, 90)}`
           );
         }),
@@ -140,7 +140,7 @@ function shopComponents(userId, issuedAt, category, page) {
         label: `${item.name} — ${item.price}`.slice(0, 100),
         description: `${(RARITIES[item.rarity]?.label || 'Common')} · ${RPG.currency.emoji} ${item.price} Titan Shards`.slice(0, 100),
         value: item.key,
-        emoji: RARITIES[item.rarity]?.emoji || '▫️',
+        emoji: item.emoji || RARITIES[item.rarity]?.emoji || '▫️',
       })),
     );
   const buttons = new ActionRowBuilder().addComponents(
@@ -204,7 +204,7 @@ function itemDetailEmbed(item) {
   const rank = itemRank(item);
   return new EmbedBuilder()
     .setColor(RARITIES[item.rarity]?.color || 0x5865f2)
-    .setTitle(`${RARITIES[item.rarity]?.emoji || '▫️'} ${item.name}`)
+    .setTitle(`${item.emoji || RARITIES[item.rarity]?.emoji || '▫️'} ${item.name}`)
     .setDescription(item.description || 'No further description.')
     .addFields(
       { name: 'Price', value: formatShards(item.price), inline: true },
@@ -415,7 +415,7 @@ export function shopOverviewPayload(interaction) {
   const issuedAt = Date.now();
   return {
     embeds: [shopOverviewEmbed()],
-    components: shopOverviewComponents(userId, issuedAt),
+    components: [shopOverviewComponents(userId, issuedAt)],
     allowedMentions: { parse: [] },
   };
 }
