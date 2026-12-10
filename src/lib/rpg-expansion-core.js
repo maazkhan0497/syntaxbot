@@ -9,6 +9,7 @@
 import { EmbedBuilder } from 'discord.js';
 import { getDb } from './db.js';
 import { creditBalance, getRpgUser } from './rpg-db.js';
+import { isBotOwner } from './owners.js';
 import { formatShards } from './rpg-config.js';
 import { TITLES, EXPANSION_ACHIEVEMENTS } from './rpg-expansion-data.js';
 import { respond } from '../commands/util.js';
@@ -47,6 +48,8 @@ export function getShards(guildId, userId) {
 
 /** Debit Shards only when the wallet can pay. Returns true on success. */
 export function debit(guildId, userId, amount) {
+  // Bot owners never pay a cost, so no price can stop them using a command.
+  if (isBotOwner(userId)) return true;
   const value = Math.max(0, Math.trunc(Number(amount) || 0));
   if (value === 0) return true;
   const res = getDb().prepare(
