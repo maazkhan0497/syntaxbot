@@ -28,6 +28,7 @@ import { countVouches } from './vouches.js';
 const TTL_MS = 7 * 60 * 1000;
 const MAX_SLOTS = 10;
 const ANSWER_TIMEOUT_MS = 5 * 60 * 1000;
+const REVIEW_TIMEOUT_MS = 15 * 60 * 1000;
 const KEY = 'carry';
 const log = logger.child('carry');
 
@@ -576,7 +577,7 @@ function applicationPanelPayload() {
       '',
       ...Object.entries(APPLICATION_TYPES).map(([key, value]) => `${value.emoji} **${value.label}** — ${APPLICATION_QUESTIONS[key].length} questions`),
       '',
-      'Pick a type. I ask the questions one at a time in a private thread, and a ticket opens for staff when you submit.',
+      'I ask the questions one at a time in a private thread. At the end, press **Submit** and a ticket opens for staff.',
     ].join('\n'))
     .setFooter({ text: 'Carriers host free and paid carries' });
   const menu = new StringSelectMenuBuilder()
@@ -595,13 +596,74 @@ function applicationPanelPayload() {
   };
 }
 
-/** Members with an application in progress, keyed by guild and user. */
+/** Applications in progress, keyed by the private thread id. */
 const activeApplications = new Map();
+
+function findApplication(guildId, userId) {
+  for (const app of activeApplications.values()) {
+    if (String(app.guildId) === String(guildId) && String(app.userId) === String(userId)) return app;
+  }
+  return null;
+}
+
+function progressBar(step, total) {
+  const size = 10;
+  const filled = Math.max(0, Math.min(size, Math.round((step / Math.max(total, 1)) * size)));
+  return `${'🟨'.repeat(filled)}${'⬛'.repeat(size - filled)}  \`${step} / ${total}\``;
+}
+
+function applicationHeader({ type, user, total }) {
+  return new EmbedBuilder()
+    .setColor(0xf1c40f)
+    .setAuthor({ name: 'Carrier Application' })
+    .setTitle(`${type.emoji} ${type.label}`)
+    .setDescription([
+      `${user} — this is your private application.`,
+      '',
+      `I will ask **${total}** questions, one at a time. Answer each one in this thread.`,
+      'You can type `cancel` at any time to stop.',
+      '',
+      'At the end you can check your answers, then press **Submit**.',
+    ].join('\n'))
+    .setFooter({ text: 'Only you and staff can see this thread' });
+}
+
+function questionEmbed({ type, guild, question, step, total }) {
+  return new EmbedBuilder()
+    .setColor(0xf1c40f)
+    .setTitle(`${type.emoji} ${type.label} — Question ${step} of ${total}`)
+    .setDescription(`**${question}**\n\nAnswer in this thread.`)
+    .addFields({ name: 'Progress', value: progressBar(step, total) })
+    .setFooter({ text: guild?.name || 'Carrier application' });
+}
+
+function reviewEmbed({ type, user, questions, answers }) {
+  const embed = new EmbedBuilder()
+    .setColor(0x57f287)
+    .setTitle(`${type.emoji} ${type.label} — Check your answers`)
+    .setDescription(`${user}, read your answers below. Press **Submit** to open a staff ticket, or **Cancel** to stop.`)
+    .setFooter({ text: `${questions.length} answers · Submit within 15 minutes` });
+  questions.forEach((question, index) => {
+    embed.addFields({
+      name: `${index + 1}. ${question}`.slice(0, 256),
+      value: String(answers[index] || '—').slice(0, 300),
+    });
+  });
+  return embed;
+}
+
+function reviewButtons(threadId) {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId(`${KEY}:appsubmit:${threadId}`).setLabel('Submit').setEmoji('📨').setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId(`${KEY}:appcancel:${threadId}`).setLabel('Cancel').setEmoji('❌').setStyle(ButtonStyle.Danger),
+  );
+}
 
 function answerEmbed(type, user, body) {
   return new EmbedBuilder()
     .setColor(0xf1c40f)
-    .setTitle(`${type.emoji} ${type.label} answers`)
+    .setAuthor({ name: 'Carrier Application' })
+    .setTitle(`${type.emoji} ${type.label} — Answers`)
     .setDescription(String(body || '').slice(0, 4096))
     .setFooter({ text: `Applicant: ${user.tag || user.username || user.id}` });
 }
@@ -629,11 +691,84 @@ async function postApplication(channel, { type, questions, answers, user }) {
   }).catch(() => {});
 }
 
-async function endApplication(thread, key, note) {
-  activeApplications.delete(key);
+async function endApplication(app, note) {
+  activeApplications.delete(app.threadId);
+  clearTimeout(app.timer);
+  app.state = 'closed';
+  try {
+    app.collector?.stop('closed');
+  } catch {
+    // The collector may already be stopped.
+  }
+  const thread = app.thread;
+  if (!thread) return;
   if (note) await thread.send({ content: note, allowedMentions: { parse: [] } }).catch(() => {});
   await thread.setLocked(true).catch(() => {});
   await thread.setArchived(true).catch(() => {});
+}
+
+/** Open the staff ticket from the reviewed answers. */
+async function submitApplication(app, origin = {}) {
+  if (app.state !== 'review') return true;
+  app.state = 'submitting';
+  try {
+    app.collector?.stop('submitted');
+  } catch {
+    // The collector may already be stopped.
+  }
+
+  const thread = app.thread;
+  const guild = app.guild;
+  const user = app.user;
+
+  try {
+    const member = app.member || await guild.members.fetch(user.id).catch(() => null);
+    if (!member) throw new Error('applicant is not in the server');
+    const { createTicket } = await import('./support-tickets.js');
+    const result = await createTicket({
+      guild,
+      opener: member,
+      answers: [`Carrier application: ${app.type.label}`],
+    });
+    if (!result.ok) {
+      app.state = 'review';
+      log.warn(`carrier ticket failed for ${user.id} in ${guild.id}: ${result.reason}`);
+      const content = result.reason === 'limit'
+        ? 'You already have an open ticket. Close it, then press **Submit** again.'
+        : 'I could not open a ticket. Check my permissions and the ticket category.';
+      if (origin.interaction) await origin.interaction.followUp({ content, flags: MessageFlags.Ephemeral }).catch(() => {});
+      else await thread.send({ content, allowedMentions: { parse: [] } }).catch(() => {});
+      return true;
+    }
+
+    const channel = result.channel;
+    await postApplication(channel, { type: app.type, questions: app.questions, answers: app.answers, user });
+    activeApplications.delete(app.threadId);
+    clearTimeout(app.timer);
+    app.state = 'done';
+    if (origin.interaction) await origin.interaction.message?.edit({ components: [] }).catch(() => {});
+    await thread.send({
+      content: `✅ Submitted. Staff can see your answers in ${channel}. This thread closes in 15 seconds.`,
+      allowedMentions: { parse: [] },
+    }).catch(() => {});
+    setTimeout(() => { thread.delete().catch(() => {}); }, 15000);
+    return true;
+  } catch (error) {
+    log.error('carrier application submit failed', error);
+    app.state = 'review';
+    const content = '❌ Something went wrong, so no ticket opened. Press **Submit** to try again.';
+    if (origin.interaction) await origin.interaction.followUp({ content, flags: MessageFlags.Ephemeral }).catch(() => {});
+    else await thread.send({ content, allowedMentions: { parse: [] } }).catch(() => {});
+    return true;
+  }
+}
+
+async function cancelApplication(app, origin = {}) {
+  if (app.state === 'closed' || app.state === 'submitting' || app.state === 'done') return true;
+  app.state = 'cancelled';
+  if (origin.interaction) await origin.interaction.message?.edit({ components: [] }).catch(() => {});
+  await endApplication(app, '❌ Application cancelled. Start again with `.carrier`.');
+  return true;
 }
 
 async function openCarrierTicket(interaction, typeKey) {
@@ -648,8 +783,7 @@ async function openCarrierTicket(interaction, typeKey) {
   const questions = APPLICATION_QUESTIONS[typeKey];
   log.info(`carrier application ${typeKey} started by ${user?.id} in ${guild?.id}`);
 
-  const key = `${guild.id}:${user.id}`;
-  if (activeApplications.has(key)) {
+  if (findApplication(guild.id, user.id)) {
     await interaction.editReply({ content: 'You already have an application open. Finish that one first.' }).catch(() => {});
     return true;
   }
@@ -674,22 +808,34 @@ async function openCarrierTicket(interaction, typeKey) {
     return true;
   }
 
-  activeApplications.set(key, thread.id);
+  const app = {
+    threadId: thread.id,
+    thread,
+    guild,
+    guildId: guild.id,
+    userId: user.id,
+    member: interaction.member || null,
+    user,
+    typeKey,
+    type,
+    questions,
+    answers: [],
+    state: 'questions',
+    collector: null,
+    timer: null,
+  };
+  activeApplications.set(thread.id, app);
   await interaction.editReply({ content: `Your ${type.label} application is open here: ${thread}` }).catch(() => {});
 
   try {
     await thread.send({
-      content: [
-        `${user} — this is your private ${type.label} application.`,
-        `I will ask ${questions.length} questions, one at a time. Answer each question in this thread.`,
-        'Type `cancel` at any time to stop.',
-      ].join('\n'),
+      content: `${user}`,
+      embeds: [applicationHeader({ type, user, total: questions.length })],
       allowedMentions: { users: [user.id], parse: [] },
     });
 
-    const answers = [];
     for (const [index, question] of questions.entries()) {
-      await thread.send({ content: `**${index + 1}/${questions.length}.** ${question}`, allowedMentions: { parse: [] } });
+      await thread.send({ embeds: [questionEmbed({ type, guild, question, step: index + 1, total: questions.length })] });
       const collected = await thread.awaitMessages({
         filter: (message) => message.author.id === user.id && !message.author.bot,
         max: 1,
@@ -697,53 +843,49 @@ async function openCarrierTicket(interaction, typeKey) {
       });
       const answer = collected.first();
       if (!answer) {
-        await endApplication(thread, key, '⏳ No answer came in 5 minutes, so I closed this application. Start again with `.carrier`.');
+        await endApplication(app, '⏳ No answer came in 5 minutes, so I closed this application. Start again with `.carrier`.');
         return true;
       }
       if (String(answer.content).trim().toLowerCase() === 'cancel') {
-        await endApplication(thread, key, '❌ Application cancelled.');
+        await endApplication(app, '❌ Application cancelled. Start again with `.carrier`.');
         return true;
       }
-      answers.push(String(answer.content).slice(0, 1000));
+      app.answers.push(String(answer.content).slice(0, 1000));
       await answer.react('✅').catch(() => {});
     }
 
-    await thread.send({ content: 'That is every question. Type `submit` to send your application to staff, or `cancel` to stop.' });
-    const final = await thread.awaitMessages({
+    app.state = 'review';
+    await thread.send({
+      embeds: [reviewEmbed({ type, user, questions, answers: app.answers })],
+      components: [reviewButtons(thread.id)],
+      allowedMentions: { parse: [] },
+    });
+
+    app.collector = thread.createMessageCollector({
       filter: (message) => message.author.id === user.id && !message.author.bot,
-      max: 1,
-      time: ANSWER_TIMEOUT_MS,
+      time: REVIEW_TIMEOUT_MS,
     });
-    if (String(final.first()?.content || '').trim().toLowerCase() !== 'submit') {
-      await endApplication(thread, key, '❌ Application cancelled. Start again with `.carrier`.');
-      return true;
-    }
-
-    const member = interaction.member || await guild.members.fetch(user.id).catch(() => null);
-    const { createTicket } = await import('./support-tickets.js');
-    const result = await createTicket({
-      guild,
-      opener: member || user,
-      answers: [`Carrier application: ${type.label}`],
+    app.collector.on('collect', (message) => {
+      const word = String(message.content || '').trim().toLowerCase();
+      if (word === 'submit') {
+        submitApplication(app, {}).catch((error) => log.error('carrier submit from text failed', error));
+        return;
+      }
+      if (word === 'cancel') {
+        cancelApplication(app, {}).catch((error) => log.error('carrier cancel from text failed', error));
+        return;
+      }
+      thread.send({ content: 'Press **Submit** to send your application, or **Cancel** to stop.', allowedMentions: { parse: [] } }).catch(() => {});
     });
-    if (!result.ok) {
-      log.warn(`carrier ticket failed for ${user.id} in ${guild.id}: ${result.reason}`);
-      const content = result.reason === 'limit'
-        ? 'You already have an open ticket. Close it, then type `submit` again.'
-        : 'I could not open a ticket. Check my permissions and the ticket category.';
-      await thread.send({ content, allowedMentions: { parse: [] } }).catch(() => {});
-      return true;
-    }
-
-    const channel = result.channel;
-    await postApplication(channel, { type, questions, answers, user });
-    await thread.send({ content: `✅ Submitted. Staff can see your answers in ${channel}.`, allowedMentions: { parse: [] } }).catch(() => {});
-    activeApplications.delete(key);
-    setTimeout(() => { thread.delete().catch(() => {}); }, 15000);
+    app.collector.on('end', () => {
+      if (app.state !== 'review') return;
+      endApplication(app, '⏳ No submit came in 15 minutes, so I closed this application. Start again with `.carrier`.')
+        .catch((error) => log.error('carrier review timeout failed', error));
+    });
     return true;
   } catch (error) {
     log.error('carrier application failed', error);
-    await endApplication(thread, key, '❌ Something went wrong, so this application stopped. Ask staff for help.');
+    await endApplication(app, '❌ Something went wrong, so this application stopped. Ask staff for help.');
     return true;
   }
 }
@@ -818,7 +960,9 @@ export async function handleCarryMessage(message, prefix = '.') {
 }
 
 async function reply(interaction, content) {
-  await interaction.reply({ content, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } }).catch(() => {});
+  const body = { content, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } };
+  if (interaction.deferred || interaction.replied) await interaction.followUp(body).catch(() => {});
+  else await interaction.reply(body).catch(() => {});
 }
 
 /** Buttons, menus and the carrier application flow. Returns true when handled. */
@@ -853,6 +997,22 @@ async function runCarryComponent(interaction, customId) {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral }).catch(() => {});
     const value = typeof interaction.values?.[0] === 'string' ? interaction.values[0] : 'general';
     return openCarrierTicket(interaction, value);
+  }
+  if (action === 'appsubmit' || action === 'appcancel') {
+    if (!interaction.isButton()) return false;
+    const app = activeApplications.get(String(rawId));
+    if (!app) {
+      await reply(interaction, 'This application is closed.');
+      return true;
+    }
+    if (String(interaction.user.id) !== String(app.userId)) {
+      await reply(interaction, 'Only the applicant can use these buttons.');
+      return true;
+    }
+    await interaction.deferUpdate().catch(() => {});
+    return action === 'appsubmit'
+      ? submitApplication(app, { interaction })
+      : cancelApplication(app, { interaction });
   }
   if (action === 'approve' || action === 'decline') {
     if (!interaction.isButton()) return false;
