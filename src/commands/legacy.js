@@ -14,11 +14,15 @@ import { avatarUrl, loadImageOrNull, pickStoredImage, randomMemberAvatar } from 
 import { logger } from '../lib/logger.js';
 import { handlePrefixedCommand, tokenize } from '../lib/command-prefix.js';
 import { enforceMessageCommandChannel } from '../lib/command-channel.js';
+import { handleCarryMessage } from '../lib/carry.js';
 
 const log = logger.child('legacy');
 
 export async function handleLegacyCommand(message, prefix) {
   if (!message.guild || message.author.bot) return false;
+  // Carry host commands (.kick, .start, .close) run first, so a host can
+  // remove a player without touching the moderation /kick command.
+  if (await handleCarryMessage(message, prefix)) return true;
   if (await handlePrefixedCommand(message, prefix)) return true;
 
   const content = message.content.slice(prefix.length).trim();
