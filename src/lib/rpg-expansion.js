@@ -4,6 +4,7 @@
  */
 import { getDb } from './db.js';
 import { isBotOwner } from './owners.js';
+import { jobRankTitle, nextJobRank } from './rpg-job-ranks.js';
 import { getRpgUser, getCooldown, setCooldown, listGear, listCollectibles, listInventory, getInventoryQuantity, addInventoryItem, consumeInventoryItem, getGear, setActiveBoost } from './rpg-db.js';
 import { resolveItem, itemName, GEAR_KINDS } from './rpg-catalog.js';
 import { formatShards, RPG } from './rpg-config.js';
@@ -54,12 +55,15 @@ export async function jobInfo(interaction) {
   if (!job) return warn(interaction, 'You do not have a profession. Use `/job apply`.');
   const meta = PROFESSIONS[job.profession] || { label: job.profession, emoji: '🛠️', bonus: '—', pay: 0 };
   const needed = job.level * 100;
+  const next = nextJobRank(job.level);
   await show(interaction, `${meta.emoji} ${meta.label}`, [
+    `Position: **${jobRankTitle(job.level, meta.label)}**`,
     `Level **${job.level}** · XP **${job.xp}/${needed}**`,
     `Contracts completed: **${job.contracts}**`,
     `Bonus: ${meta.bonus}`,
   ].join('\n'), [
     { name: 'Salary', value: shards(meta.pay * job.level), inline: true },
+    { name: 'Next position', value: next ? `${next.emoji} ${next.label} at level ${next.minLevel}` : 'Top position reached', inline: true },
     { name: 'Next promotion', value: `${Math.max(0, needed - job.xp)} XP`, inline: true },
   ]);
 }
@@ -82,8 +86,14 @@ export async function jobPromote(interaction) {
   }
   pay(interaction.guildId, interaction.user.id, salary, 'job_salary');
   trackAction(interaction.guildId, interaction.user.id);
+  const newLevel = job.level + 1;
+  const position = jobRankTitle(newLevel, meta.label);
+  const next = nextJobRank(newLevel);
+  const nextLine = next
+    ? `\nNext position: **${next.emoji} ${next.label}** at level ${next.minLevel}.`
+    : '\nYou reached the top position.';
   const ownerLine = owner ? '\nBot owner: no XP cost and no cooldown.' : '';
-  await show(interaction, '📈 Promotion', `You reached **${meta.label} level ${job.level + 1}** and earned ${shards(salary)}.${ownerLine}`, [], COLOR.good);
+  await show(interaction, '📈 Promotion', `You reached **${position}** (level ${newLevel}) and earned ${shards(salary)}.${nextLine}${ownerLine}`, [], COLOR.good);
 }
 
 export async function jobLeaderboard(interaction) {
