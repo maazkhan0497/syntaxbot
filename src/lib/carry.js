@@ -17,16 +17,19 @@
  *   .carrier                                           carrier application panel
  */
 import {
-  ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags, PermissionFlagsBits,
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, EmbedBuilder, MessageFlags, PermissionFlagsBits,
   StringSelectMenuBuilder,
 } from 'discord.js';
 import { getDb } from './db.js';
+import { logger } from './logger.js';
 import { isBotOwner } from './owners.js';
 import { countVouches } from './vouches.js';
 
 const TTL_MS = 7 * 60 * 1000;
 const MAX_SLOTS = 10;
+const ANSWER_TIMEOUT_MS = 5 * 60 * 1000;
 const KEY = 'carry';
+const log = logger.child('carry');
 
 const DIFFICULTIES = {
   easy: { label: 'Easy', emoji: '🟢' },
@@ -573,7 +576,7 @@ function applicationPanelPayload() {
       '',
       ...Object.entries(APPLICATION_TYPES).map(([key, value]) => `${value.emoji} **${value.label}** — ${APPLICATION_QUESTIONS[key].length} questions`),
       '',
-      'A private ticket opens with the questions. Answer them, then staff review it.',
+      'Pick a type. I ask the questions one at a time in a private thread, and a ticket opens for staff when you submit.',
     ].join('\n'))
     .setFooter({ text: 'Carriers host free and paid carries' });
   const menu = new StringSelectMenuBuilder()
@@ -592,48 +595,157 @@ function applicationPanelPayload() {
   };
 }
 
-async function openCarrierTicket(interaction, typeKey) {
-  const type = APPLICATION_TYPES[typeKey];
-  if (!type) return false;
-  const guild = interaction.guild;
-  const member = interaction.member || await guild.members.fetch(interaction.user.id).catch(() => null);
-  const { createTicket } = await import('./support-tickets.js');
-  const result = await createTicket({
-    guild,
-    opener: member || interaction.user,
-    answers: [`Carrier application: ${type.label}`],
-  });
-  if (!result.ok) {
-    const content = result.reason === 'limit'
-      ? 'You already have an open ticket. Close it before you apply again.'
-      : 'I could not open a ticket. Check my permissions and the ticket category.';
-    await interaction.editReply({ content }).catch(() => {});
-    return true;
-  }
-  const channel = result.channel;
-  const questions = APPLICATION_QUESTIONS[typeKey];
-  const embed = new EmbedBuilder()
+/** Members with an application in progress, keyed by guild and user. */
+const activeApplications = new Map();
+
+function answerEmbed(type, user, body) {
+  return new EmbedBuilder()
     .setColor(0xf1c40f)
-    .setTitle(`${type.emoji} ${type.label} Application`)
-    .setDescription([
-      `${interaction.user}, answer every question below in this channel.`,
-      'You can send the answers in one message or one per question.',
-      '',
-      questions.map((question, index) => `**${index + 1}.** ${question}`).join('\n'),
-    ].join('\n').slice(0, 4096))
-    .setFooter({ text: 'Staff review this ticket, then accept or decline' });
+    .setTitle(`${type.emoji} ${type.label} answers`)
+    .setDescription(String(body || '').slice(0, 4096))
+    .setFooter({ text: `Applicant: ${user.tag || user.username || user.id}` });
+}
+
+/** Post the finished answers in the ticket, then the accept/decline buttons. */
+async function postApplication(channel, { type, questions, answers, user }) {
+  let buffer = '';
+  for (const [index, question] of questions.entries()) {
+    const block = `**${index + 1}. ${question}**\n${answers[index] || '—'}\n\n`;
+    if (buffer.length + block.length > 3500) {
+      await channel.send({ embeds: [answerEmbed(type, user, buffer)] }).catch(() => {});
+      buffer = '';
+    }
+    buffer += block;
+  }
+  if (buffer.trim()) await channel.send({ embeds: [answerEmbed(type, user, buffer)] }).catch(() => {});
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId(`${KEY}:approve:${channel.id}`).setLabel('Accept as carrier').setEmoji('✅').setStyle(ButtonStyle.Success),
     new ButtonBuilder().setCustomId(`${KEY}:decline:${channel.id}`).setLabel('Decline').setEmoji('❌').setStyle(ButtonStyle.Danger),
   );
   await channel.send({
-    content: `<@${interaction.user.id}>${carryRole(guild) ? ` · staff: ${carryRole(guild)}` : ''}`,
-    embeds: [embed],
+    content: 'Staff: review the answers above, then accept or decline.',
     components: [row],
-    allowedMentions: { users: [interaction.user.id], parse: [] },
+    allowedMentions: { parse: [] },
   }).catch(() => {});
-  await interaction.editReply({ content: `Your carrier ticket is ready: ${channel}` }).catch(() => {});
-  return true;
+}
+
+async function endApplication(thread, key, note) {
+  activeApplications.delete(key);
+  if (note) await thread.send({ content: note, allowedMentions: { parse: [] } }).catch(() => {});
+  await thread.setLocked(true).catch(() => {});
+  await thread.setArchived(true).catch(() => {});
+}
+
+async function openCarrierTicket(interaction, typeKey) {
+  const type = APPLICATION_TYPES[typeKey];
+  if (!type) {
+    log.warn(`unknown carrier application type: ${typeKey}`);
+    await interaction.editReply({ content: 'That application type is not available.' }).catch(() => {});
+    return true;
+  }
+  const guild = interaction.guild;
+  const user = interaction.user;
+  const questions = APPLICATION_QUESTIONS[typeKey];
+  log.info(`carrier application ${typeKey} started by ${user?.id} in ${guild?.id}`);
+
+  const key = `${guild.id}:${user.id}`;
+  if (activeApplications.has(key)) {
+    await interaction.editReply({ content: 'You already have an application open. Finish that one first.' }).catch(() => {});
+    return true;
+  }
+  if (typeof interaction.channel?.threads?.create !== 'function') {
+    await interaction.editReply({ content: 'I cannot start an application in this channel. Ask staff to open a ticket for you.' }).catch(() => {});
+    return true;
+  }
+
+  let thread;
+  try {
+    const slug = String(user.username || 'user').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 20) || 'user';
+    thread = await interaction.channel.threads.create({
+      name: `carrier-app-${slug}`.slice(0, 95),
+      type: ChannelType.PrivateThread,
+      invitable: false,
+      reason: `Carrier application: ${type.label}`,
+    });
+    await thread.members.add(user.id);
+  } catch (error) {
+    log.error('could not create the carrier application thread', error);
+    await interaction.editReply({ content: 'I could not start a private application. Check that I have the Create Private Threads permission.' }).catch(() => {});
+    return true;
+  }
+
+  activeApplications.set(key, thread.id);
+  await interaction.editReply({ content: `Your ${type.label} application is open here: ${thread}` }).catch(() => {});
+
+  try {
+    await thread.send({
+      content: [
+        `${user} — this is your private ${type.label} application.`,
+        `I will ask ${questions.length} questions, one at a time. Answer each question in this thread.`,
+        'Type `cancel` at any time to stop.',
+      ].join('\n'),
+      allowedMentions: { users: [user.id], parse: [] },
+    });
+
+    const answers = [];
+    for (const [index, question] of questions.entries()) {
+      await thread.send({ content: `**${index + 1}/${questions.length}.** ${question}`, allowedMentions: { parse: [] } });
+      const collected = await thread.awaitMessages({
+        filter: (message) => message.author.id === user.id && !message.author.bot,
+        max: 1,
+        time: ANSWER_TIMEOUT_MS,
+      });
+      const answer = collected.first();
+      if (!answer) {
+        await endApplication(thread, key, '⏳ No answer came in 5 minutes, so I closed this application. Start again with `.carrier`.');
+        return true;
+      }
+      if (String(answer.content).trim().toLowerCase() === 'cancel') {
+        await endApplication(thread, key, '❌ Application cancelled.');
+        return true;
+      }
+      answers.push(String(answer.content).slice(0, 1000));
+      await answer.react('✅').catch(() => {});
+    }
+
+    await thread.send({ content: 'That is every question. Type `submit` to send your application to staff, or `cancel` to stop.' });
+    const final = await thread.awaitMessages({
+      filter: (message) => message.author.id === user.id && !message.author.bot,
+      max: 1,
+      time: ANSWER_TIMEOUT_MS,
+    });
+    if (String(final.first()?.content || '').trim().toLowerCase() !== 'submit') {
+      await endApplication(thread, key, '❌ Application cancelled. Start again with `.carrier`.');
+      return true;
+    }
+
+    const member = interaction.member || await guild.members.fetch(user.id).catch(() => null);
+    const { createTicket } = await import('./support-tickets.js');
+    const result = await createTicket({
+      guild,
+      opener: member || user,
+      answers: [`Carrier application: ${type.label}`],
+    });
+    if (!result.ok) {
+      log.warn(`carrier ticket failed for ${user.id} in ${guild.id}: ${result.reason}`);
+      const content = result.reason === 'limit'
+        ? 'You already have an open ticket. Close it, then type `submit` again.'
+        : 'I could not open a ticket. Check my permissions and the ticket category.';
+      await thread.send({ content, allowedMentions: { parse: [] } }).catch(() => {});
+      return true;
+    }
+
+    const channel = result.channel;
+    await postApplication(channel, { type, questions, answers, user });
+    await thread.send({ content: `✅ Submitted. Staff can see your answers in ${channel}.`, allowedMentions: { parse: [] } }).catch(() => {});
+    activeApplications.delete(key);
+    setTimeout(() => { thread.delete().catch(() => {}); }, 15000);
+    return true;
+  } catch (error) {
+    log.error('carrier application failed', error);
+    await endApplication(thread, key, '❌ Something went wrong, so this application stopped. Ask staff for help.');
+    return true;
+  }
 }
 
 async function decideCarrier(interaction, channelId, approve) {
@@ -713,12 +825,29 @@ async function reply(interaction, content) {
 export async function handleCarryComponent(interaction) {
   const customId = interaction?.customId || interaction?.custom_id || '';
   if (!customId.startsWith(`${KEY}:`)) return false;
+  try {
+    log.info(`carry component ${customId} by ${interaction.user?.id || 'unknown'}`);
+    return await runCarryComponent(interaction, customId);
+  } catch (error) {
+    log.error(`carry component ${customId} failed`, error);
+    const body = {
+      content: 'That carry action failed. Please try again. The error is in my log.',
+      flags: MessageFlags.Ephemeral,
+      allowedMentions: { parse: [] },
+    };
+    if (interaction.deferred || interaction.replied) await interaction.followUp(body).catch(() => {});
+    else await interaction.reply(body).catch(() => {});
+    return true;
+  }
+}
+
+async function runCarryComponent(interaction, customId) {
   rememberClient(interaction.client);
   startTimers();
 
   const [, action, rawId] = customId.split(':');
 
-  // Carrier applications run in their own ticket channel, not a lobby.
+  // Carrier applications run in their own private thread, not a lobby.
   if (action === 'apptype') {
     if (!interaction.isStringSelectMenu()) return false;
     await interaction.deferReply({ flags: MessageFlags.Ephemeral }).catch(() => {});
