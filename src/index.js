@@ -19,6 +19,7 @@ import { matchPrefix } from './lib/prefix.js';
 import { handleAotrComponent } from './lib/aotr-help.js';
 import { handleHelpComponent } from './lib/help-menu.js';
 import { handleServerInfoComponent } from './lib/server-info.js';
+import { handleCarryComponent } from './lib/carry.js';
 import { handleVouchComponent } from './lib/vouches-ui.js';
 import { handleLeaderboardComponent } from './lib/leaderboard-ui.js';
 import { isPathsMessage, claimPathsCooldown, pathsGreeting } from './lib/paths-help.js';
@@ -566,6 +567,7 @@ async function main() {
     if (await handleHelpComponent(interaction)) return;
     if ((interaction.isStringSelectMenu() || interaction.isButton()) && (await handleAotrComponent(interaction))) return;
     if (await handleServerInfoComponent(interaction)) return;
+    if (await handleCarryComponent(interaction)) return;
     if (await handleVouchComponent(interaction)) return;
     if (await handleLeaderboardComponent(interaction)) return;
     if (await handleRpgComponent(interaction)) return;
