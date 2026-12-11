@@ -8,6 +8,14 @@
 import { ChannelType, PermissionsBitField } from 'discord.js';
 import { getStaffSettings, listStaffRanks } from './staff.js';
 import { isBotOwner } from './owners.js';
+import { canonicalCommandName } from './command-names.js';
+
+/** Commands that every member may use in any channel. */
+const ANY_CHANNEL_COMMANDS = new Set(['help', 'serverinfo']);
+
+function isAnyChannelCommand(name) {
+  return ANY_CHANNEL_COMMANDS.has(canonicalCommandName(String(name || '').trim().toLowerCase()));
+}
 
 function normalizedName(name) {
   return String(name || '').normalize('NFKC').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -63,8 +71,9 @@ export function findBotCommandsChannel(guild) {
 }
 
 /** Why this command should be rejected, or null when it may run here. */
-export function commandChannelIssue(guild, member, channelId) {
+export function commandChannelIssue(guild, member, channelId, commandName = null) {
   if (!guild) return null;
+  if (commandName && isAnyChannelCommand(commandName)) return null;
   if (isStaffMember(guild, member)) return null;
 
   const channel = findBotCommandsChannel(guild);
@@ -77,7 +86,7 @@ export function commandChannelIssue(guild, member, channelId) {
 
 /** Gate a slash command. Returns false when a rejection was sent. */
 export async function enforceCommandChannel(interaction) {
-  const issue = commandChannelIssue(interaction.guild, interaction.member, interaction.channelId);
+  const issue = commandChannelIssue(interaction.guild, interaction.member, interaction.channelId, interaction.commandName);
   if (!issue) return true;
   await interaction.reply({
     content: issue,
@@ -89,7 +98,8 @@ export async function enforceCommandChannel(interaction) {
 
 /** Gate a prefixed/text command. Returns false when a rejection was sent. */
 export async function enforceMessageCommandChannel(message) {
-  const issue = commandChannelIssue(message.guild, message.member, message.channelId);
+  const firstWord = String(message?.content || '').replace(/^[^a-z0-9]+/i, '').split(/\s+/)[0];
+  const issue = commandChannelIssue(message.guild, message.member, message.channelId, firstWord);
   if (!issue) return true;
   await message.reply({
     content: issue,
