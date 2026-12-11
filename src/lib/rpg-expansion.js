@@ -3,6 +3,7 @@
  * achievements, crafting and gear operations.
  */
 import { getDb } from './db.js';
+import { isBotOwner } from './owners.js';
 import { getRpgUser, getCooldown, setCooldown, listGear, listCollectibles, listInventory, getInventoryQuantity, addInventoryItem, consumeInventoryItem, getGear, setActiveBoost } from './rpg-db.js';
 import { resolveItem, itemName, GEAR_KINDS } from './rpg-catalog.js';
 import { formatShards, RPG } from './rpg-config.js';
@@ -66,15 +67,23 @@ export async function jobInfo(interaction) {
 export async function jobPromote(interaction) {
   const job = getJob(interaction.guildId, interaction.user.id);
   if (!job) return warn(interaction, 'You do not have a profession.');
+  const owner = isBotOwner(interaction.user.id);
   const needed = job.level * 100;
-  if (job.xp < needed) return warn(interaction, `You need **${needed - job.xp}** more job XP. Train with \`/job train\`.`);
+  if (!owner && job.xp < needed) return warn(interaction, `You need **${needed - job.xp}** more job XP. Train with \`/job train\`.`);
   const meta = PROFESSIONS[job.profession];
   const salary = meta.pay * job.level;
-  getDb().prepare('UPDATE rpg_jobs SET level=level+1, xp=xp-?, last_promote=? WHERE guild_id=? AND user_id=?')
-    .run(needed, now(), String(interaction.guildId), String(interaction.user.id));
+  if (owner) {
+    // Bot owner: no XP cost and no wait between promotions.
+    getDb().prepare('UPDATE rpg_jobs SET level=level+1, last_promote=? WHERE guild_id=? AND user_id=?')
+      .run(now(), String(interaction.guildId), String(interaction.user.id));
+  } else {
+    getDb().prepare('UPDATE rpg_jobs SET level=level+1, xp=xp-?, last_promote=? WHERE guild_id=? AND user_id=?')
+      .run(needed, now(), String(interaction.guildId), String(interaction.user.id));
+  }
   pay(interaction.guildId, interaction.user.id, salary, 'job_salary');
   trackAction(interaction.guildId, interaction.user.id);
-  await show(interaction, '📈 Promotion', `You reached **${meta.label} level ${job.level + 1}** and earned ${shards(salary)}.`, [], COLOR.good);
+  const ownerLine = owner ? '\nBot owner: no XP cost and no cooldown.' : '';
+  await show(interaction, '📈 Promotion', `You reached **${meta.label} level ${job.level + 1}** and earned ${shards(salary)}.${ownerLine}`, [], COLOR.good);
 }
 
 export async function jobLeaderboard(interaction) {
