@@ -9,8 +9,11 @@
  * registered again as its own command for the documented `/botowner add` flow;
  * both entry points share botowner.js.
  */
-import { slash, safeExecute, respond } from './util.js';
-import { isBotOwner } from '../lib/owners.js';
+import { MessageFlags } from 'discord.js';
+import { slash, safeExecute, respond, embed } from './util.js';
+import { isBotOwner, primaryOwnerIds } from '../lib/owners.js';
+import { grantRoleToEveryone, roleAssignProblem } from '../lib/owner-role.js';
+import { config } from '../lib/config.js';
 import { execute as botowner } from './botowner.js';
 import { execute as botjoin } from './botjoin.js';
 import { execute as renamecommand } from './renamecommand.js';
@@ -33,6 +36,8 @@ export const data = slash('owner', 'Bot-owner tools: owners, invites, renames, d
     .addStringOption((o) => o.setName('command').setDescription('Command to rename, e.g. values').setMinLength(1).setMaxLength(32))
     .addStringOption((o) => o.setName('new_name').setDescription('New name: lowercase letters, numbers, - or _').setMinLength(1).setMaxLength(32))
     .addBooleanOption((o) => o.setName('reset').setDescription('Restore the command’s original name')))
+  .addSubcommand((s) => s.setName('giverole').setDescription('Original bot owner only: give one role to every member here')
+    .addRoleOption((o) => o.setName('role').setDescription('Role to give every member').setRequired(true)))
   .addSubcommand((s) => s.setName('deploy').setDescription('Re-register the slash commands'))
   .addSubcommand((s) => s.setName('wipe').setDescription('Delete message data I have stored')
     .addStringOption((o) => o.setName('scope').setDescription('What to delete').setRequired(true)
@@ -71,6 +76,45 @@ export async function execute(interaction) {
     // top-level name, so it has to be checked here for /owner subcommands.
     if (!isBotOwner(interaction.user.id)) {
       await respond(interaction, { content: 'Only a bot owner can use `/owner`.', ephemeral: true });
+      return;
+    }
+    if (sub === 'giverole') {
+      const originalOwnerId = primaryOwnerIds()[0];
+      if (!originalOwnerId || interaction.user.id !== originalOwnerId) {
+        await respond(interaction, { content: 'Only the original bot owner can use this.', ephemeral: true });
+        return;
+      }
+      const role = interaction.options.getRole('role', true);
+      const guild = interaction.guild;
+      const me = guild.members.me || await guild.members.fetch(interaction.client.user.id).catch(() => null);
+      const problem = roleAssignProblem(me, guild, role);
+      if (problem) {
+        await respond(interaction, { content: problem, ephemeral: true });
+        return;
+      }
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      let lastEdit = 0;
+      const result = await grantRoleToEveryone(guild, role, {
+        onProgress: (counts) => {
+          if (Date.now() - lastEdit < 5000) return;
+          lastEdit = Date.now();
+          interaction.editReply({ content: `Giving <@&${role.id}>… **${counts.given}** member${counts.given === 1 ? '' : 's'} done.`, allowedMentions: { parse: [] } }).catch(() => {});
+        },
+      });
+      await respond(interaction, {
+        embeds: [embed({
+          title: 'Role given to everyone',
+          description: [
+            `Role: <@&${role.id}>`,
+            `Members here: **${result.total}** · bots skipped: **${result.bots}**`,
+            `Given now: **${result.given}** · already had it: **${result.already}** · failed: **${result.failed}**`,
+          ].join('\n'),
+          color: result.failed ? config.colors.warn : config.colors.success,
+          footer: 'Failed members usually have a higher role than mine, or left during the run.',
+        })],
+        ephemeral: true,
+        allowedMentions: { parse: [] },
+      });
       return;
     }
     if (sub === 'list' || sub === 'add' || sub === 'remove' || sub === 'role') {
