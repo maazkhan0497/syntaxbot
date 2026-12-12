@@ -51,7 +51,7 @@ function punishmentLabel(settings) {
 function headerImage(embedBuilder) {
   const image = honeypotImage();
   if (!image) return { embed: embedBuilder, files: [] };
-  return { embed: embedBuilder.setThumbnail(`attachment://${HONEYPOT_IMAGE}`), files: [image] };
+  return { embed: embedBuilder.setImage(`attachment://${HONEYPOT_IMAGE}`), files: [image] };
 }
 
 export async function execute(interaction) {
@@ -87,12 +87,15 @@ export async function execute(interaction) {
         : ['Nobody has been caught yet.'];
       const { embed: card, files } = headerImage(
         embed({
-          title: 'Honeypot status',
+          title: '🍯 Honeypot status',
           description: [
             `**${existing.enabled ? '🟢 Armed' : '🔴 Disarmed'}**`,
             `Trap channel: <#${existing.channel_id}>`,
             `Punishment: **${punishmentLabel(existing)}**`,
             `Log channel: ${existing.log_channel_id ? `<#${existing.log_channel_id}>` : 'not set — catches are only counted'}`,
+            '',
+            "Don't send messages in this channel.",
+            `Kicks: ${stats.total}`,
             '',
             `Catches: **${stats.count}** in the last ${stats.days} days · **${stats.total}** all time`,
             '',
@@ -127,6 +130,29 @@ export async function execute(interaction) {
       if (staffLog) patch.log_channel_id = staffLog;
     }
     const saved = updateHoneypotSettings(guildId, patch);
+    saved.guild_id = guildId;
+
+    const stats = honeypotStats(guildId);
+
+    // Post a warning message in the trap channel, like the Honeypot bot does.
+    const warnImage = honeypotImage();
+    const warnEmbed = embed({
+      title: '🍯 Honeypot',
+      description: [
+        '## DO NOT SEND MESSAGES IN THIS CHANNEL',
+        '',
+        'This channel is used to catch spam bots. Any messages sent here will result in **' + (HONEYPOT_ACTION_LABELS[saved.action] || saved.action) + '**.',
+        '',
+        "Don't send messages in this channel.",
+        `Kicks: ${stats.total}`,
+      ].join('\n'),
+      color: config.colors.danger,
+      footer: 'Staff, the server owner and bot owners are never caught',
+      image: warnImage ? `attachment://${HONEYPOT_IMAGE}` : null,
+    });
+    if (channel?.send) {
+      await channel.send({ embeds: [warnEmbed], files: warnImage ? [warnImage] : [], allowedMentions: { parse: [] } }).catch(() => {});
+    }
 
     const { embed: card, files } = headerImage(
       embed({
@@ -134,12 +160,14 @@ export async function execute(interaction) {
         description: [
           `${created ? 'Created' : 'Armed'} <#${saved.channel_id}> as the trap channel.`,
           'It stays visible to @everyone and looks like ordinary chat, so bots, self-bots and compromised accounts walk straight into it.',
+          "Don't send messages in this channel.",
           'Anyone who posts there has the message deleted and the punishment applied; staff, the server owner and bot owners are never caught.',
         ].join('\n\n'),
         color: config.colors.success,
         fields: [
           { name: 'Punishment', value: punishmentLabel(saved), inline: true },
           { name: 'Log channel', value: saved.log_channel_id ? `<#${saved.log_channel_id}>` : 'not set', inline: true },
+          { name: 'Kicks', value: String(stats.total), inline: true },
         ],
         footer: '/honeypot status for catches · /honeypot off to disarm',
       }),
