@@ -3,6 +3,7 @@ import {
 } from 'discord.js';
 import { slash, respond, safeExecute, embed, canManageGuild } from './util.js';
 import { config } from '../lib/config.js';
+import { staffHelpPayload } from '../lib/staff-help.js';
 import {
   DEFAULT_PROMOTION_TEMPLATE, QUOTA_METRICS, TEMPLATE_PLACEHOLDERS,
   getStaffSettings, listStaffRanks, removeStaffRank, renderPromotionTemplate, setStaffRank, updateStaffSettings,
@@ -50,6 +51,7 @@ function staffHierarchyRoles(guild, ranks, settings) {
 }
 
 export const data = slash('staff', 'Configure staff promotions, the announcement message and the rank ladder')
+  .addSubcommand((s) => s.setName('info').setDescription('Show the staff help panel with moderation commands and boost info'))
   .addSubcommand((s) => s.setName('config').setDescription('Set announcement/log channels, defaults and strike settings')
     .addChannelOption((o) => o.setName('announcement_channel').setDescription('Where promotions are announced'))
     .addChannelOption((o) => o.setName('log_channel').setDescription('Private channel for promotion, demotion and strike logs'))
@@ -111,7 +113,12 @@ export async function execute(interaction) {
 
     // The staff hierarchy is reference information and is public; everything
     // that changes staff settings, quotas or strikes stays behind Manage Server.
-    const publicView = group === 'rank' && sub === 'list';
+    const publicView = (group === 'rank' && sub === 'list') || sub === 'info';
+
+    if (sub === 'info') {
+      await respond(interaction, staffHelpPayload(interaction.guild));
+      return;
+    }
     if (!publicView && !canManageGuild(interaction)) {
       await respond(interaction, { content: 'You need Manage Server to configure the staff team.', ephemeral: true });
       return;
