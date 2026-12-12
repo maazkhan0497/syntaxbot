@@ -68,7 +68,7 @@ export function updateHoneypotSettings(guildId, patch) {
       .prepare(`UPDATE honeypot_settings SET ${entries.map(([key]) => `${key} = ?`).join(', ')}, updated_at = ? WHERE guild_id = ?`)
       .run(...entries.map(([, value]) => value), now(), guildId);
   }
-  return getHoneypotSettings(guildId);
+  return findHoneypotSettings(guildId);
 }
 
 /* ------------------------------------------------------------------ *\
@@ -186,10 +186,11 @@ async function postCatch(guild, settings, { member, message, action, outcome }) 
 
   const image = honeypotImage();
   const author = message.author;
+  const stats = honeypotStats(guild.id);
   const embed = new EmbedBuilder()
     .setColor(config.colors.danger)
     .setAuthor({ name: '🍯 Honeypot triggered' })
-    .setDescription(`${member ? member.toString() : `<@${author.id}>`} posted in <#${message.channelId}>.`)
+    .setDescription(`${member ? member.toString() : `<@${author.id}>`} posted in <#${message.channelId}>.\nDon't send messages in this channel.`)
     .addFields(
       {
         name: 'Account',
@@ -197,6 +198,7 @@ async function postCatch(guild, settings, { member, message, action, outcome }) 
         inline: true,
       },
       { name: 'Action', value: `${HONEYPOT_ACTION_LABELS[action] || action}\n${outcome}`, inline: true },
+      { name: 'Kicks', value: String(stats.total), inline: true },
       { name: 'Message', value: (message.content || '').trim().slice(0, 900) || '— (no text: attachment or embed only)' },
     )
     .setFooter({ text: 'Run /honeypot off to disarm the trap' });
