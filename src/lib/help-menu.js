@@ -347,7 +347,10 @@ export function helpCategoryEmbed(key, guildId = null) {
   if (blockedHelpCategories(guildId).has(category.key)) return null;
 
   // Bare-text categories list usages, not slash commands, and need fields so
-  // every command fits without truncating the embed.
+  // every command fits without truncating the embed. Discord counts the
+  // description, field names and field values against one 6000-character
+  // budget per embed, so the lines are clipped and the field list stops before
+  // the budget is used up.
   if (category.bare) {
     const embed = new EmbedBuilder()
       .setColor(config.colors.muted)
@@ -359,20 +362,37 @@ export function helpCategoryEmbed(key, guildId = null) {
         '',
         category.entries.map(([usage]) => `/${usage}`).join('  '),
       ].join('\n').slice(0, 4096));
+    let used = embed.data.description.length;
+    const BUDGET = 5700;
     for (const group of category.groups || [{ name: category.label, entries: category.entries }]) {
-      const lines = group.entries.map(([usage, description]) => `\`${usage}\` — ${description}`);
+      const lines = group.entries.map(([usage, description]) => {
+        const text = String(description || '').replace(/\s+/g, ' ').trim();
+        const short = text.length > 60 ? `${text.slice(0, 59)}…` : text;
+        return short ? `\`${usage}\` — ${short}` : `\`${usage}\``;
+      });
       // Discord caps a field at 1024 characters, so split a long group into
       // several fields instead of truncating the tail of it.
       let chunk = '';
       for (const line of lines) {
-        if (chunk && chunk.length + 1 + line.length > 1024) {
-          embed.addFields({ name: group.name, value: chunk });
-          chunk = line;
+        const next = chunk ? `${chunk}\n${line}` : line;
+        if (next.length > 1024) {
+          if (chunk) {
+            embed.addFields({ name: group.name, value: chunk });
+            used += group.name.length + chunk.length;
+          }
+          chunk = line.slice(0, 1024);
         } else {
-          chunk = chunk ? `${chunk}\n${line}` : line;
+          chunk = next;
         }
       }
-      if (chunk) embed.addFields({ name: group.name, value: chunk });
+      if (!chunk) continue;
+      if (used + group.name.length + chunk.length > BUDGET) {
+        const room = BUDGET - used - group.name.length;
+        if (room > 40) embed.addFields({ name: group.name, value: `${chunk.slice(0, room - 1)}…` });
+        break;
+      }
+      embed.addFields({ name: group.name, value: chunk });
+      used += group.name.length + chunk.length;
     }
     return embed.setFooter({ text: 'Use the menu to switch category · /help to start over' });
   }
@@ -421,9 +441,35 @@ export function helpDashboardRow() {
   );
 }
 
-/** A compact embed listing the bare-text secret commands, shown on the first screen. */
+/**
+ * A compact embed that summarises the bare-text secret commands on the first
+ * screen. The full list is one button press away; showing every line here made
+ * the first screen exceed Discord's 6000-character embed budget.
+ */
 export function helpSecretSectionEmbed(guildId = null) {
-  return helpCategoryEmbed('secret', guildId);
+  const category = helpCategoryByKey('secret');
+  if (!category || blockedHelpCategories(guildId).has(category.key)) return null;
+  const groups = category.groups || [{ name: category.label, entries: category.entries }];
+  return new EmbedBuilder()
+    .setColor(config.colors.muted)
+    .setAuthor({ name: 'PATHS Help Menu · Secret commands' })
+    .setDescription([
+      `**${category.emoji} ${category.label}**`,
+      category.description,
+      '',
+      ...groups.map((group) => `**${group.name}** · ${group.entries.length} command${group.entries.length === 1 ? '' : 's'}`),
+      '',
+      'Press **Secret commands** to see the full list.',
+    ].join('\n').slice(0, 2000))
+    .addFields(...[groups[0], { name: 'Giveaway · start and finish', entries: GIVEAWAY_COMMAND_HELP.slice(0, 2) }]
+      .filter(Boolean)
+      .map((group) => ({
+        name: String(group.name).slice(0, 256),
+        value: group.entries
+          .map(([usage, description]) => `\`${usage}\` — ${String(description || '').slice(0, 60)}`)
+          .join('\n')
+          .slice(0, 1024),
+      })));
 }
 
 /** A row with the button that opens the full secret-commands view. */
@@ -443,7 +489,7 @@ export function helpSecretButtonRow() {
  */
 export function helpMenuPayload(guildId = null) {
   return {
-    embeds: [helpOverviewEmbed(guildId), helpSecretSectionEmbed(guildId)],
+    embeds: [helpOverviewEmbed(guildId), helpSecretSectionEmbed(guildId)].filter(Boolean),
     components: [helpSelectRow(guildId), helpSecretButtonRow(), helpDashboardRow()],
     allowedMentions: { parse: [] },
   };
