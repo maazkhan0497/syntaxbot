@@ -10,6 +10,7 @@ import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, StringSelec
 import { registeredCommandName } from './command-names.js';
 import { config } from './config.js';
 import { GIVEAWAY_COMMAND_HELP } from './giveaway.js';
+import { blockedHelpCategories } from './guild-features.js';
 
 export const HELP_SELECT_ID = 'help:category';
 export const HELP_BACK_ID = 'help:back';
@@ -320,8 +321,11 @@ function shown(command) {
   return `/${registeredCommandName(command)}`;
 }
 
-export function helpOverviewEmbed() {
-  const lines = HELP_CATEGORIES.map((category) => `${category.emoji} **${category.label}** | ${category.description}`);
+export function helpOverviewEmbed(guildId = null) {
+  const blocked = blockedHelpCategories(guildId);
+  const lines = HELP_CATEGORIES
+    .filter((category) => !blocked.has(category.key))
+    .map((category) => `${category.emoji} **${category.label}** | ${category.description}`);
   return new EmbedBuilder()
     .setColor(config.colors.brand)
     .setAuthor({ name: 'PATHS Help Menu' })
@@ -336,9 +340,11 @@ function secretLines(entries) {
   return entries.map(([usage, description]) => `\`${usage}\` — ${description}`).join('\n');
 }
 
-export function helpCategoryEmbed(key) {
+export function helpCategoryEmbed(key, guildId = null) {
   const category = helpCategoryByKey(key);
   if (!category) return null;
+  // A category blocked in this guild is not shown, even from an old menu.
+  if (blockedHelpCategories(guildId).has(category.key)) return null;
 
   // Bare-text categories list usages, not slash commands, and need fields so
   // every command fits without truncating the embed.
@@ -379,13 +385,16 @@ export function helpCategoryEmbed(key) {
     .setFooter({ text: 'Use the menu to switch category · /help to start over' });
 }
 
-export function helpSelectRow() {
+export function helpSelectRow(guildId = null) {
+  const blocked = blockedHelpCategories(guildId);
   return new ActionRowBuilder().addComponents(
     new StringSelectMenuBuilder()
       .setCustomId(HELP_SELECT_ID)
       .setPlaceholder('Select a help category')
       .addOptions(
-        HELP_CATEGORIES.map((category) => ({
+        HELP_CATEGORIES
+          .filter((category) => !blocked.has(category.key))
+          .map((category) => ({
           label: category.label,
           description: category.description.slice(0, 100),
           value: category.key,
@@ -413,8 +422,8 @@ export function helpDashboardRow() {
 }
 
 /** A compact embed listing the bare-text secret commands, shown on the first screen. */
-export function helpSecretSectionEmbed() {
-  return helpCategoryEmbed('secret');
+export function helpSecretSectionEmbed(guildId = null) {
+  return helpCategoryEmbed('secret', guildId);
 }
 
 /** A row with the button that opens the full secret-commands view. */
@@ -432,10 +441,10 @@ export function helpSecretButtonRow() {
  * The first screen: the category overview, the secret commands section, the
  * category menu, the secret-commands button and the dashboard link.
  */
-export function helpMenuPayload() {
+export function helpMenuPayload(guildId = null) {
   return {
-    embeds: [helpOverviewEmbed(), helpSecretSectionEmbed()],
-    components: [helpSelectRow(), helpSecretButtonRow(), helpDashboardRow()],
+    embeds: [helpOverviewEmbed(guildId), helpSecretSectionEmbed(guildId)],
+    components: [helpSelectRow(guildId), helpSecretButtonRow(), helpDashboardRow()],
     allowedMentions: { parse: [] },
   };
 }
@@ -446,7 +455,7 @@ export function helpMenuPayload() {
  */
 export async function handleHelpComponent(interaction) {
   if (interaction.isStringSelectMenu() && interaction.customId === HELP_SELECT_ID) {
-    const embed = helpCategoryEmbed(interaction.values?.[0]);
+    const embed = helpCategoryEmbed(interaction.values?.[0], interaction.guildId);
     if (!embed) {
       await interaction.reply({ content: 'That category is not available. Run `/help` again.', ephemeral: true }).catch(() => {});
       return true;
@@ -455,12 +464,12 @@ export async function handleHelpComponent(interaction) {
     return true;
   }
   if (interaction.isButton() && interaction.customId === HELP_SECRET_ID) {
-    const embed = helpCategoryEmbed('secret');
+    const embed = helpCategoryEmbed('secret', interaction.guildId);
     await interaction.update({ embeds: [embed], components: [helpBackRow()] }).catch(() => {});
     return true;
   }
   if (interaction.isButton() && interaction.customId === HELP_BACK_ID) {
-    await interaction.update(helpMenuPayload()).catch(() => {});
+    await interaction.update(helpMenuPayload(interaction.guildId)).catch(() => {});
     return true;
   }
   return false;
