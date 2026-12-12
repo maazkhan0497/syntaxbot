@@ -85,28 +85,23 @@ export async function execute(interaction) {
       const lines = stats.recent.length
         ? stats.recent.map((event) => `<t:${event.created_at}:R> · <@${event.user_id}> · ${HONEYPOT_ACTION_LABELS[event.action] || event.action} · ${event.outcome}`)
         : ['Nobody has been caught yet.'];
-      const { embed: card, files } = headerImage(
-        embed({
-          title: '🍯 Honeypot status',
-          description: [
-            `**${existing.enabled ? '🟢 Armed' : '🔴 Disarmed'}**`,
-            `Trap channel: <#${existing.channel_id}>`,
-            `Punishment: **${punishmentLabel(existing)}**`,
-            `Log channel: ${existing.log_channel_id ? `<#${existing.log_channel_id}>` : 'not set — catches are only counted'}`,
-            '',
-            "Don't send messages in this channel.",
-            `Kicks: ${stats.total}`,
-            '',
-            `Catches: **${stats.count}** in the last ${stats.days} days · **${stats.total}** all time`,
-            '',
-            '**Recent catches**',
-            ...lines,
-          ].join('\n'),
-          color: existing.enabled ? config.colors.success : config.colors.muted,
-          footer: 'Staff, the server owner and bot owners are never caught',
-        }),
-      );
-      await respond(interaction, { embeds: [card], files, ephemeral: true, allowedMentions: { parse: [] } });
+      const card = embed({
+        title: '🍯 Honeypot status',
+        description: [
+          `**${existing.enabled ? '🟢 Armed' : '🔴 Disarmed'}**`,
+          `Trap channel: <#${existing.channel_id}>`,
+          `Punishment: **${punishmentLabel(existing)}**`,
+          `Log channel: ${existing.log_channel_id ? `<#${existing.log_channel_id}>` : 'not set — catches are only counted'}`,
+          '',
+          `Catches: **${stats.count}** in the last ${stats.days} days · **${stats.total}** all time`,
+          '',
+          '**Recent catches**',
+          ...lines,
+        ].join('\n'),
+        color: existing.enabled ? config.colors.success : config.colors.muted,
+        footer: 'Staff, the server owner and bot owners are never caught',
+      });
+      await respond(interaction, { embeds: [card], ephemeral: true, allowedMentions: { parse: [] } });
       return;
     }
 
