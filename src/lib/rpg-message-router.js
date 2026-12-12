@@ -1,5 +1,6 @@
 import { logger } from './logger.js';
 import { isGuildAllowed } from './guild-access.js';
+import { isFeatureBlocked } from './guild-features.js';
 import { enforceMessageCommandChannel } from './command-channel.js';
 import { resolveFeatureTrigger, getFeatureConfig, isFeatureEnabled, logActivity } from './rpg-feature-config.js';
 import { RPG_NEW_FEATURE_KEYS } from './rpg-feature-registry.js';
@@ -22,6 +23,8 @@ function cleanupSeen() {
 export async function handleRpgMessageCommand(message) {
   if (!message?.guild || message.author?.bot || message.system) return false;
   if (!isGuildAllowed(message.guild.id)) return false;
+  // Servers with the RPG feature removed keep no bare-word RPG triggers.
+  if (isFeatureBlocked(message.guild.id, 'rpg')) return false;
 
   const content = String(message.content || '').trim();
   if (!content) return false;

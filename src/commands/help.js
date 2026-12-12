@@ -6,6 +6,7 @@
 import { getGuildSettings } from '../lib/store.js';
 import { HELP_CATEGORIES, helpCategoryEmbed, helpCategoryByKey, helpMenuPayload, helpBackRow } from '../lib/help-menu.js';
 import { config } from '../lib/config.js';
+import { blockedHelpCategories } from '../lib/guild-features.js';
 import { langOf, respond, safeExecute, slash } from './util.js';
 
 export const data = slash('help', 'List every command the bot offers')
@@ -30,7 +31,14 @@ export async function execute(interaction) {
       const requested = interaction.options.getString('category');
       if (requested) {
         const category = helpCategoryByKey(requested);
-        const embed = category ? helpCategoryEmbed(category.key) : null;
+        if (category && blockedHelpCategories(interaction.guildId).has(category.key)) {
+          await respond(interaction, {
+            content: 'That category is turned off in this server.',
+            ephemeral: true,
+          });
+          return;
+        }
+        const embed = category ? helpCategoryEmbed(category.key, interaction.guildId) : null;
         if (embed) {
           await respond(interaction, { embeds: [embed], components: [helpBackRow()] });
           return;
@@ -43,7 +51,7 @@ export async function execute(interaction) {
         });
         return;
       }
-      const payload = helpMenuPayload();
+      const payload = helpMenuPayload(interaction.guildId);
       // Keep the dashboard hint without crowding the category list.
       payload.embeds[0].setFooter({ text: `Dashboard: ${config.publicUrl}${prefix}`.slice(0, 2048) });
       await respond(interaction, payload);
