@@ -604,6 +604,17 @@ async function main() {
     if (await handleTicketPanelComponent(interaction)) return;
     if (await handleSupportComponent(interaction)) return;
     if (await handleApplicationComponent(interaction)) return;
+    if (interaction.isAutocomplete()) {
+      const command = getCommand(interaction.commandName);
+      if (command?.autocomplete) {
+        try {
+          await command.autocomplete(interaction);
+        } catch (error) {
+          log.warn(`autocomplete /${interaction.commandName} failed: ${error.message}`);
+        }
+      }
+      return;
+    }
     if (!interaction.isChatInputCommand()) return;
     // `/help` is public: it works in DMs and in any server, even when the bot is
     // running in private mode, so people can always look up how to use it.
