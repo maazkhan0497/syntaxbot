@@ -1,3 +1,6 @@
+/**
+ * SyntaxBot entrypoint: Discord client + optional web dashboard.
+ */
 import { Client, Events, GatewayIntentBits, Partials, ActivityType, EmbedBuilder, PermissionFlagsBits } from 'discord.js';
 import { config, assertConfig, dashboardConfigIssues, isPrivateMode } from './lib/config.js';
 import { logger } from './lib/logger.js';
@@ -15,6 +18,7 @@ import { handleLegacyCommand } from './commands/legacy.js';
 import { matchPrefix } from './lib/prefix.js';
 import { handleAotrComponent } from './lib/aotr-help.js';
 import { handleHelpComponent } from './lib/help-menu.js';
+import { handleHoneypotComponent } from './lib/honeypot.js';
 import { handleServerInfoComponent } from './lib/server-info.js';
 import { handleStaffHelpComponent } from './lib/staff-help.js';
 import { handleCarryComponent } from './lib/carry.js';
@@ -583,6 +587,7 @@ async function main() {
     if (await handleVerificationButton(interaction)) return;
     if (await handleHelpComponent(interaction)) return;
     if ((interaction.isStringSelectMenu() || interaction.isButton()) && (await handleAotrComponent(interaction))) return;
+    if (await handleHoneypotComponent(interaction)) return;
     if (await handleServerInfoComponent(interaction)) return;
     if (await handleStaffHelpComponent(interaction)) return;
     if (await handleCarryComponent(interaction)) return;

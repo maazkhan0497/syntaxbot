@@ -248,6 +248,77 @@ export async function handleHoneypotMessage(message) {
 }
 
 /* ------------------------------------------------------------------ *\
+ * Trap button (honeypot button in the warning embed)
+ * ------------------------------------------------------------------ */
+
+/**
+ * Handles a click on the honeypot trap button. Returns true when this module
+ * owned the interaction, so the caller stops before other handlers run.
+ */
+export async function handleHoneypotComponent(interaction) {
+  if (!interaction?.isButton?.()) return false;
+  if (!String(interaction.customId || '').startsWith('honeypot:')) return false;
+
+  const guild = interaction.guild;
+  if (!guild) {
+    await interaction.reply({ content: 'This only works in a server.', ephemeral: true }).catch(() => {});
+    return true;
+  }
+  const settings = findHoneypotSettings(guild.id);
+  if (!settings?.channel_id || !settings.enabled) {
+    await interaction.reply({ content: 'This honeypot is not armed.', ephemeral: true }).catch(() => {});
+    return true;
+  }
+  const member = interaction.member || await guild.members.fetch(interaction.user.id).catch(() => null);
+  if (isHoneypotExempt(member, guild)) {
+    await interaction.reply({ content: 'You are exempt from the honeypot.', ephemeral: true }).catch(() => {});
+    return true;
+  }
+
+  await interaction.deferReply({ ephemeral: true }).catch(() => {});
+
+  let result;
+  try {
+    const channelName = guild.channels.cache.get(settings.channel_id)?.name;
+    result = await runAction(guild, member, settings, channelName);
+  } catch (error) {
+    log.warn(`honeypot button action failed for ${interaction.user.id}: ${error.message}`);
+    result = {
+      action: HONEYPOT_ACTIONS.includes(settings.action) ? settings.action : 'timeout',
+      outcome: `failed: ${error.message || 'Discord rejected the action'}`,
+    };
+  }
+
+  recordCatch({
+    guildId: guild.id,
+    userId: interaction.user.id,
+    channelId: settings.channel_id,
+    messageId: null,
+    action: result.action,
+    outcome: result.outcome,
+  });
+
+  const fakeMessage = {
+    author: interaction.user,
+    channelId: settings.channel_id,
+    content: '(clicked the honeypot button)',
+    id: interaction.id,
+    createdTimestamp: Date.now(),
+  };
+  await postCatch(guild, settings, { member, message: fakeMessage, ...result });
+
+  const image = honeypotImage();
+  const embed = new EmbedBuilder()
+    .setColor(config.colors.danger)
+    .setTitle('🍯 Honeypot')
+    .setDescription(`You triggered the honeypot.\n**${HONEYPOT_ACTION_LABELS[result.action] || result.action}** — ${result.outcome}`)
+    .setFooter({ text: "Don't click trap buttons" });
+  if (image) embed.setImage(`attachment://${HONEYPOT_IMAGE}`);
+  await interaction.editReply({ embeds: [embed], files: image ? [image] : [] }).catch(() => {});
+  return true;
+}
+
+/* ------------------------------------------------------------------ *\
  * Statistics
  * ------------------------------------------------------------------ */
 

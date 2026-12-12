@@ -1,4 +1,4 @@
-import { ChannelType } from 'discord.js';
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType } from 'discord.js';
 import { slash, respond, safeExecute, canManageGuild, embed } from './util.js';
 import { config } from '../lib/config.js';
 import { getStaffSettings } from '../lib/staff.js';
@@ -145,8 +145,16 @@ export async function execute(interaction) {
       footer: 'Staff, the server owner and bot owners are never caught',
       image: warnImage ? `attachment://${HONEYPOT_IMAGE}` : null,
     });
+    const trapRow = new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId('honeypot:trap')
+        .setLabel('🍯 Show honeypot')
+        .setStyle(ButtonStyle.Primary),
+    );
     if (channel?.send) {
-      await channel.send({ embeds: [warnEmbed], files: warnImage ? [warnImage] : [], allowedMentions: { parse: [] } }).catch(() => {});
+      await channel
+        .send({ embeds: [warnEmbed], components: [trapRow], files: warnImage ? [warnImage] : [], allowedMentions: { parse: [] } })
+        .catch(() => {});
     }
 
     const { embed: card, files } = headerImage(
