@@ -40,8 +40,9 @@ const FEATURE_HELP_CATEGORIES = {
 
 /** Guild id -> features removed in that guild. */
 export const GUILD_FEATURE_BLOCKS = {
-  // This server runs support and community only: no game systems.
+  // These servers run support and community only: no game systems.
   '1433792191175721003': ['economy', 'rpg'],
+  '1581242697736396894': ['economy', 'rpg'],
 };
 
 /** The features removed in one guild. Empty for every other guild. */
