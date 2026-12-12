@@ -4,6 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { logger } from '../lib/logger.js';
 import { canonicalCommandName, getCommandRenames } from '../lib/command-names.js';
 import { applyOverrideToPayload } from '../lib/command-overrides.js';
+import { blockedFeatureFor, blockedFeatureReply } from '../lib/guild-features.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const EXCLUDED = new Set([
@@ -32,6 +33,26 @@ const EXCLUDED = new Set([
 
 const log = logger.child('commands');
 
+/**
+ * Servers in GUILD_FEATURE_BLOCKS do not run some command groups. The gate sits
+ * here so the slash command, the typed command and every other caller stop at
+ * the same place.
+ */
+function withFeatureGate(name, module) {
+  return {
+    ...module,
+    async execute(interaction) {
+      const feature = blockedFeatureFor(interaction?.guildId, name);
+      if (feature) {
+        const reply = interaction?.reply?.({ content: blockedFeatureReply(feature), ephemeral: true });
+        if (reply?.catch) await reply.catch(() => {});
+        return;
+      }
+      return module.execute(interaction);
+    },
+  };
+}
+
 export const commands = new Map();
 export const commandPayload = [];
 /** Payloads exactly as coded, before owner renames. */
@@ -53,7 +74,7 @@ for (const file of files) {
     log.warn(`duplicate command name ${json.name} in ${file}`);
     continue;
   }
-  commands.set(json.name, module);
+  commands.set(json.name, withFeatureGate(json.name, module));
   basePayload.push(json);
   commandPayload.push(json);
 }
