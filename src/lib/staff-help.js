@@ -23,6 +23,7 @@ export const SECTIONS = [
   { key: 'commands', label: 'Mod Commands', style: ButtonStyle.Primary },
   { key: 'boosts', label: 'XP & Shard Boosts', style: ButtonStyle.Success },
   { key: 'staff', label: 'Staff Ranks', style: ButtonStyle.Secondary },
+  { key: 'rpg', label: 'RPG & Economy', style: ButtonStyle.Secondary },
   { key: 'appeals', label: 'Appeals', style: ButtonStyle.Secondary },
 ];
 
@@ -192,11 +193,37 @@ function appealsEmbed(guild) {
     .setFooter({ text: `${guild?.name || 'Server'} · appeals` });
 }
 
+function rpgEmbed(guild) {
+  return new EmbedBuilder()
+    .setColor(0x5865f2)
+    .setTitle('🩸 RPG and economy commands')
+    .setDescription(
+      [
+        '**Economy** — `/daily`, `/work`, `/fish`, `/hunt`, `/mine`, `/beg`, `/crime`, `/explore`, `/scavenge`, `/pick`, `/rob`, `/balance`, `/rich`, `/invest`, `/give`, `/trade`, `/messages`.',
+        '**Shop & items** — `/shop`, `/grant` (owner).',
+        '**Gear & inventory** — `/gear`, `/bracket`, `/inventory`, `/market`, `/role`, `/roll`.',
+        '**Titan RPG** — `/job`, `/quest`, `/character`, `/craft`, `/expedition`, `/clan`, `/pet`, `/auction`, `/property`.',
+        '**Levels** — `/rank`, `/xp`, `/xpleaderboard`, `/levelrewards`, `/xpboost`, `/leaderboard`.',
+        '',
+        '**How staff use them**',
+        '• Economy and RPG commands are available to all members; staff moderate misuse.',
+        '• `/grant` is bot-owner only and can give Shards, items or gear.',
+        '• `/balance` and `/rich` help check wealth when handling disputes.',
+        '• `/inventory` and `/gear` show what a member owns.',
+        '• Boosts: `/xpboost` for server-wide; personal boosts via `/xpboost item:<key>`.',
+        '',
+        '-# See `/help` for the full list and descriptions.',
+      ].join('\\n'),
+    )
+    .setFooter({ text: `${guild?.name || 'Server'} · rpg & economy` });
+}
+
 const BUILDERS = {
   moderation: moderationEmbed,
   commands: commandsEmbed,
   boosts: boostsEmbed,
   staff: staffEmbed,
+  rpg: rpgEmbed,
   appeals: appealsEmbed,
 };
 
