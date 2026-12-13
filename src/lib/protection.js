@@ -4,6 +4,7 @@
  * Runs in every guild by default. No command needed to turn it on.
  */
 import { Events, PermissionsBitField, EmbedBuilder } from 'discord.js';
+import { getDb } from './db.js';
 import { logger } from './logger.js';
 import { isBotOwner } from './owners.js';
 
@@ -219,11 +220,46 @@ async function handleJoin(member) {
   }
 }
 
+/* ------------------------------------------------------------------ *\
+ * Per-guild settings
+ * ------------------------------------------------------------------ */
+
+function nowSec() { return Math.floor(Date.now() / 1000); }
+
+export function getProtectionSettings(guildId) {
+  const db = getDb();
+  db.prepare('INSERT INTO protection_settings (guild_id, updated_at) VALUES (?, ?) ON CONFLICT(guild_id) DO NOTHING')
+    .run(guildId, nowSec());
+  return db.prepare('SELECT * FROM protection_settings WHERE guild_id = ?').get(guildId) || { guild_id: guildId, enabled: 1, updated_at: 0 };
+}
+
+export function updateProtectionSettings(guildId, patch) {
+  getProtectionSettings(guildId);
+  const entries = Object.entries(patch).filter(([key]) => key === 'enabled');
+  if (entries.length) {
+    getDb()
+      .prepare(`UPDATE protection_settings SET ${entries.map(([key]) => `${key} = ?`).join(', ')}, updated_at = ? WHERE guild_id = ?`)
+      .run(...entries.map(([, value]) => value), nowSec(), guildId);
+  }
+  return getProtectionSettings(guildId);
+}
+
+export function isProtectionEnabled(guildId) {
+  try {
+    const row = getDb().prepare('SELECT enabled FROM protection_settings WHERE guild_id = ?').get(guildId);
+    if (!row) return true; // default on for every server
+    return Number(row.enabled) !== 0;
+  } catch {
+    return true;
+  }
+}
+
 export function setupProtection(client) {
   client.on(Events.ChannelDelete, async (channel) => {
     try {
       const guild = channel.guild;
       if (!guild) return;
+      if (!isProtectionEnabled(guild.id)) return;
       const executor = await getAuditExecutor(guild, 12, channel.id);
       if (!executor || isTrusted(guild, executor)) return;
       await recordNukeAction(guild, executor, 'channel_delete');
@@ -236,6 +272,7 @@ export function setupProtection(client) {
     try {
       const guild = role.guild;
       if (!guild) return;
+      if (!isProtectionEnabled(guild.id)) return;
       const executor = await getAuditExecutor(guild, 32, role.id);
       if (!executor || isTrusted(guild, executor)) return;
       await recordNukeAction(guild, executor, 'role_delete');
@@ -248,6 +285,7 @@ export function setupProtection(client) {
     try {
       const guild = ban.guild;
       if (!guild) return;
+      if (!isProtectionEnabled(guild.id)) return;
       const executor = await getAuditExecutor(guild, 22, ban.user.id);
       if (!executor || isTrusted(guild, executor)) return;
       await recordNukeAction(guild, executor, 'ban');
@@ -260,6 +298,7 @@ export function setupProtection(client) {
     try {
       const guild = member.guild;
       if (!guild) return;
+      if (!isProtectionEnabled(guild.id)) return;
       const executor = await getAuditExecutor(guild, 20, member.id);
       if (!executor || isTrusted(guild, executor)) return;
       await recordNukeAction(guild, executor, 'kick');
@@ -270,6 +309,7 @@ export function setupProtection(client) {
 
   client.on(Events.GuildMemberAdd, async (member) => {
     try {
+      if (!isProtectionEnabled(member.guild.id)) return;
       await handleJoin(member);
     } catch (error) {
       log.warn(`join handling failed: ${error?.message || error}`);
@@ -280,6 +320,7 @@ export function setupProtection(client) {
     try {
       const guild = webhook.guild;
       if (!guild) return;
+      if (!isProtectionEnabled(guild.id)) return;
       const executor = await getAuditExecutor(guild, 52, webhook.id);
       if (!executor || isTrusted(guild, executor)) return;
       await recordNukeAction(guild, executor, 'webhook_delete');
