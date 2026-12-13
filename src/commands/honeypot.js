@@ -5,6 +5,7 @@ import { getStaffSettings } from '../lib/staff.js';
 import {
   HONEYPOT_ACTIONS,
   HONEYPOT_ACTION_LABELS,
+  HONEYPOT_COLOR,
   HONEYPOT_IMAGE,
   ensureHoneypotChannel,
   getHoneypotSettings,
@@ -129,27 +130,24 @@ export async function execute(interaction) {
 
     const stats = honeypotStats(guildId);
 
-    // Post a warning message in the trap channel, like the Honeypot bot does.
+    // Post the warning card in the trap channel: violet, big heading, pot on the right.
     const warnImage = honeypotImage();
+    const actionLabel = (HONEYPOT_ACTION_LABELS[saved.action] || saved.action).toLowerCase();
     const warnEmbed = embed({
-      title: '🍯 Honeypot',
       description: [
         '## DO NOT SEND MESSAGES IN THIS CHANNEL',
         '',
-        'This channel is used to catch spam bots. Any messages sent here will result in **' + (HONEYPOT_ACTION_LABELS[saved.action] || saved.action) + '**.',
-        '',
-        "Don't send messages in this channel.",
-        `Kicks: ${stats.total}`,
+        `This channel is used to catch spam bots. Any messages sent here will result in a **${actionLabel}**.`,
       ].join('\n'),
-      color: config.colors.danger,
-      footer: 'Staff, the server owner and bot owners are never caught',
-      image: warnImage ? `attachment://${HONEYPOT_IMAGE}` : null,
+      color: HONEYPOT_COLOR,
+      thumbnail: warnImage ? `attachment://${HONEYPOT_IMAGE}` : null,
     });
+    // The button shows the catch count and triggers the trap when clicked.
     const trapRow = new ActionRowBuilder().addComponents(
       new ButtonBuilder()
         .setCustomId('honeypot:trap')
-        .setLabel('🍯 Show honeypot')
-        .setStyle(ButtonStyle.Primary),
+        .setLabel(`🍯 Kicks: ${stats.total}`)
+        .setStyle(ButtonStyle.Secondary),
     );
     if (channel?.send) {
       await channel
