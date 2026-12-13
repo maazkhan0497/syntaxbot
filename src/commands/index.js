@@ -14,6 +14,8 @@ const EXCLUDED = new Set([
   'vouch-add.js', 'vouches.js', 'vouchremove.js', 'vouchconfig.js',
   // Folded into /troll to keep the global command list at 100.
   'uwulock.js', 'lisplock.js', 'shakelock.js', 'mock.js', 'unlock.js',
+  // Folded to make room for /protection (anti-nuke and anti-raid toggle).
+  'demotivator.js',
   // Folded into /owner to keep the global command list at 100.
   'renamecommand.js', 'deploycommand.js', 'wipe.js',
   'requestdata.js', 'the-worst.js',
