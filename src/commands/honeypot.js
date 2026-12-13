@@ -49,8 +49,8 @@ function punishmentLabel(settings) {
   return settings.action === 'timeout' ? `${label} · ${settings.duration_minutes} min` : label;
 }
 
-function headerImage(embedBuilder) {
-  const image = honeypotImage();
+async function headerImage(embedBuilder) {
+  const image = await honeypotImage();
   if (!image) return { embed: embedBuilder, files: [] };
   return { embed: embedBuilder.setImage(`attachment://${HONEYPOT_IMAGE}`), files: [image] };
 }
@@ -131,7 +131,7 @@ export async function execute(interaction) {
     const stats = honeypotStats(guildId);
 
     // Post the warning card in the trap channel: violet, big heading, pot on the right.
-    const warnImage = honeypotImage();
+    const warnImage = await honeypotImage();
     const actionLabel = (HONEYPOT_ACTION_LABELS[saved.action] || saved.action).toLowerCase();
     const warnEmbed = embed({
       description: [
@@ -155,7 +155,7 @@ export async function execute(interaction) {
         .catch(() => {});
     }
 
-    const { embed: card, files } = headerImage(
+    const { embed: card, files } = await headerImage(
       embed({
         title: '🍯 Honeypot armed',
         description: [
