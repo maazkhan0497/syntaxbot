@@ -8,6 +8,7 @@
  * channel with the honey pot artwork.
  */
 import { AttachmentBuilder, ChannelType, EmbedBuilder, PermissionsBitField } from 'discord.js';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { getDb } from './db.js';
@@ -29,15 +30,86 @@ export const HONEYPOT_ACTION_LABELS = {
   jail: 'Jail',
   none: 'Log only',
 };
-export const HONEYPOT_IMAGE = 'honeypot.jpg';
+export const HONEYPOT_IMAGE = 'honeypot.png';
 /** Soft violet, like the classic honeypot warning card. */
 export const HONEYPOT_COLOR = 0x8b5cf6;
 const imagePath = fileURLToPath(new URL('../../assets/honeypot.jpg', import.meta.url));
 
+/**
+ * The artwork ships as a JPEG on a white background. Key the white out once and
+ * cache a PNG with a transparent background, so the pot sits on any embed color.
+ */
+async function cutoutPng() {
+  const image = await loadImage(readFileSync(imagePath));
+  const canvas = createCanvas(image.width, image.height);
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(image, 0, 0);
+  const frame = ctx.getImageData(0, 0, image.width, image.height);
+  const { data, width, height } = frame;
+
+  // White pixels that touch the border are background; white highlights inside the pot stay.
+  const white = new Uint8Array(width * height);
+  for (let i = 0, p = 0; i < data.length; i += 4, p += 1) {
+    const min = Math.min(data[i], data[i + 1], data[i + 2]);
+    const max = Math.max(data[i], data[i + 1], data[i + 2]);
+    if (min >= 236 && max - min <= 14) white[p] = 1;
+  }
+  const bg = new Uint8Array(width * height);
+  const stack = [];
+  const push = (p) => {
+    if (white[p] && !bg[p]) {
+      bg[p] = 1;
+      stack.push(p);
+    }
+  };
+  for (let x = 0; x < width; x += 1) {
+    push(x);
+    push((height - 1) * width + x);
+  }
+  for (let y = 0; y < height; y += 1) {
+    push(y * width);
+    push(y * width + width - 1);
+  }
+  while (stack.length) {
+    const p = stack.pop();
+    const x = p % width;
+    const y = (p - x) / width;
+    if (x > 0) push(p - 1);
+    if (x < width - 1) push(p + 1);
+    if (y > 0) push(p - width);
+    if (y < height - 1) push(p + width);
+  }
+
+  // One ring outside the pot is a light blend of white and orange; clear it too.
+  const edge = new Uint8Array(bg);
+  for (let p = 0; p < bg.length; p += 1) {
+    if (!bg[p]) continue;
+    const x = p % width;
+    const y = (p - x) / width;
+    if (x > 0) edge[p - 1] = 1;
+    if (x < width - 1) edge[p + 1] = 1;
+    if (y > 0) edge[p - width] = 1;
+    if (y < height - 1) edge[p + width] = 1;
+  }
+  for (let p = 0; p < bg.length; p += 1) {
+    if (!bg[p] && !edge[p]) continue;
+    const i = p * 4;
+    const min = Math.min(data[i], data[i + 1], data[i + 2]);
+    const max = Math.max(data[i], data[i + 1], data[i + 2]);
+    if (min >= 224 && max - min <= 26) data[i + 3] = 0;
+  }
+
+  ctx.putImageData(frame, 0, 0);
+  return canvas.encode('png');
+}
+
+let cutoutCache = null;
+
 /** A fresh attachment for every send: an AttachmentBuilder cannot be reused. */
-export function honeypotImage() {
+export async function honeypotImage() {
   try {
-    return new AttachmentBuilder(readFileSync(imagePath), { name: HONEYPOT_IMAGE, description: 'A pot of honey' });
+    if (!cutoutCache) cutoutCache = await cutoutPng();
+    return new AttachmentBuilder(cutoutCache, { name: HONEYPOT_IMAGE, description: 'A pot of honey' });
   } catch (error) {
     log.warn(`honeypot artwork is unavailable: ${error.message}`);
     return null;
@@ -186,7 +258,7 @@ async function postCatch(guild, settings, { member, message, action, outcome }) 
   const channel = guild.channels.cache.get(settings.log_channel_id);
   if (!channel?.send) return;
 
-  const image = honeypotImage();
+  const image = await honeypotImage();
   const author = message.author;
   const stats = honeypotStats(guild.id);
   const embed = new EmbedBuilder()
@@ -309,7 +381,7 @@ export async function handleHoneypotComponent(interaction) {
   };
   await postCatch(guild, settings, { member, message: fakeMessage, ...result });
 
-  const image = honeypotImage();
+  const image = await honeypotImage();
   const embed = new EmbedBuilder()
     .setColor(HONEYPOT_COLOR)
     .setTitle('🍯 Honeypot')
