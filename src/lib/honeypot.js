@@ -30,6 +30,8 @@ export const HONEYPOT_ACTION_LABELS = {
   none: 'Log only',
 };
 export const HONEYPOT_IMAGE = 'honeypot.jpg';
+/** Soft violet, like the classic honeypot warning card. */
+export const HONEYPOT_COLOR = 0x8b5cf6;
 const imagePath = fileURLToPath(new URL('../../assets/honeypot.jpg', import.meta.url));
 
 /** A fresh attachment for every send: an AttachmentBuilder cannot be reused. */
@@ -309,11 +311,11 @@ export async function handleHoneypotComponent(interaction) {
 
   const image = honeypotImage();
   const embed = new EmbedBuilder()
-    .setColor(config.colors.danger)
+    .setColor(HONEYPOT_COLOR)
     .setTitle('🍯 Honeypot')
     .setDescription(`You triggered the honeypot.\n**${HONEYPOT_ACTION_LABELS[result.action] || result.action}** — ${result.outcome}`)
     .setFooter({ text: "Don't click trap buttons" });
-  if (image) embed.setImage(`attachment://${HONEYPOT_IMAGE}`);
+  if (image) embed.setThumbnail(`attachment://${HONEYPOT_IMAGE}`);
   await interaction.editReply({ embeds: [embed], files: image ? [image] : [] }).catch(() => {});
   return true;
 }
