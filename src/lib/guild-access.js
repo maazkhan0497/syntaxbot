@@ -65,6 +65,16 @@ export function addAllowedGuild(guildId) {
   return { added: true, ids: allowedGuildIds() };
 }
 
+/** Persist a guild to the runtime list even when it is already in the fixed
+ *  env allowlist, so it survives a switch to "botjoin only" mode. */
+export function seedAllowedGuild(guildId) {
+  const id = String(guildId || '').trim();
+  if (!SNOWFLAKE.test(id)) return;
+  const stored = readStored();
+  if (stored.includes(id)) return;
+  writeStored([...stored, id]);
+}
+
 export function removeAllowedGuild(guildId) {
   const id = String(guildId || '').trim();
   const before = readStored();
