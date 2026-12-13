@@ -40,11 +40,20 @@ export const data = slash('character', 'Your Titan RPG character: stats, skills,
   .addSubcommand((sub) => sub.setName('codex').setDescription('Show discovered titans, bosses and pets'))
   .addSubcommand((sub) => sub
     .setName('duel')
-    .setDescription('Fight another member in PvP. Pet power, gear and skills decide the odds')
-    .addUserOption((option) => option.setName('opponent').setDescription('Member to duel').setRequired(true))
+    .setDescription('Fight a member, yourself, a bot or a practice dummy')
+    .addUserOption((option) => option.setName('opponent').setDescription('Member to duel. Leave empty or pick yourself or a bot for practice'))
+    .addStringOption((option) => option
+      .setName('dummy')
+      .setDescription('Practice dummy (or the bot target) to fight')
+      .addChoices(
+        { name: 'Straw dummy · power 60', value: 'straw' },
+        { name: 'Wooden dummy · power 250', value: 'wood' },
+        { name: 'Iron dummy · power 800', value: 'iron' },
+        { name: 'Titan dummy · power 2,000', value: 'titan' },
+      ))
     .addIntegerOption((option) => option
       .setName('wager')
-      .setDescription('Shards the loser pays the winner (max 5,000)')
+      .setDescription('Shards the loser pays the winner (max 5,000). Members only, no practice')
       .setMinValue(0)
       .setMaxValue(5000)))
   .addSubcommandGroup((group) => group
