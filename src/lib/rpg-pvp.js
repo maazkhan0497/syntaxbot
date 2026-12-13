@@ -2,9 +2,8 @@
  * PvP duels and pet power for the Titan RPG.
  *
  * A duel compares two battle powers: the equipped pet, equipped gear, character
- * skills, level, prestige and owned duel artifacts. The stronger side is more
- * likely to win, but luck always has a say. A wager moves Shards from the loser
- * to the winner.
+ * skills, level and prestige. The stronger side is more likely to win, but luck
+ * always has a say. A wager moves Shards from the loser to the winner.
  */
 import { EmbedBuilder } from 'discord.js';
 import { getDb } from './db.js';
@@ -25,6 +24,23 @@ export const PET_BASE_POWER = {
 
 export const DUEL_COOLDOWN_SECONDS = 60;
 export const DUEL_MAX_WAGER = 5000;
+
+/**
+ * Practice dummies. They are not real members, so a practice duel has no wager
+ * and no cooldown. Pick a harder dummy to test your build.
+ */
+export const DUMMIES = {
+  straw: { label: 'Straw dummy', power: 60, blurb: 'slow and soft' },
+  wood: { label: 'Wooden dummy', power: 250, blurb: 'a fair warm-up' },
+  iron: { label: 'Iron dummy', power: 800, blurb: 'hits hard' },
+  titan: { label: 'Titan dummy', power: 2000, blurb: 'near boss strength' },
+};
+
+/** The battle power of one practice dummy. */
+export function dummyPower(key = 'wood') {
+  const dummy = DUMMIES[key] || DUMMIES.wood;
+  return { total: dummy.power, dummy: true, label: dummy.label };
+}
 
 function equippedPet(guildId, userId) {
   return getDb()
@@ -94,7 +110,7 @@ function powerLine(info) {
 }
 
 /** Roll the winner from the two powers, with a little luck. */
-function rollWinner(challenger, opponent, random = Math.random) {
+export function rollWinner(challenger, opponent, random = Math.random) {
   const share = challenger.total / Math.max(1, challenger.total + opponent.total);
   const luck = (random() - 0.5) * 0.3;
   return random() < Math.min(0.9, Math.max(0.1, share + luck));
@@ -104,21 +120,24 @@ function rollWinner(challenger, opponent, random = Math.random) {
 export async function duelOpponent(interaction) {
   const guildId = String(interaction.guildId);
   const challengerId = String(interaction.user.id);
-  const opponent = interaction.options.getUser('opponent');
-  const wager = Math.max(0, Math.trunc(Number(interaction.options.getInteger('wager')) || 0));
-  if (!opponent) return warn(interaction, 'Pick a member to duel.');
-  if (opponent.bot) return warn(interaction, 'You cannot duel a bot.');
-  if (opponent.id === challengerId) return warn(interaction, 'You cannot duel yourself.');
+  const opponent = interaction.options.getUser('opponent') || null;
+  const dummyKey = interaction.options.getString('dummy') || null;
+  let wager = Math.max(0, Math.trunc(Number(interaction.options.getInteger('wager')) || 0));
   if (wager > DUEL_MAX_WAGER) return warn(interaction, `The highest wager is ${shards(DUEL_MAX_WAGER)}.`);
 
-  if (!isBotOwner(challengerId)) {
+  // Yourself, a bot or a dummy makes a practice duel: no wager, no cooldown.
+  const practice = !opponent || opponent.bot || opponent.id === challengerId || Boolean(dummyKey);
+  if (practice && wager > 0) return warn(interaction, 'Practice duels have no wager. Set the wager to 0.');
+  if (practice) wager = 0;
+
+  if (!practice && !isBotOwner(challengerId)) {
     const cooldown = getCooldown(guildId, challengerId, 'pvp:duel');
     if (cooldown && cooldown.ready_at > now()) {
       return warn(interaction, `Your next duel is ready <t:${cooldown.ready_at}:R>.`);
     }
   }
 
-  if (wager > 0) {
+  if (!practice && wager > 0) {
     if (getBalance(guildId, challengerId) < wager) return warn(interaction, `You need ${shards(wager)} to wager.`);
     if (getBalance(guildId, opponent.id) < wager) {
       return warn(interaction, `<@${opponent.id}> has less than ${shards(wager)} and cannot take that wager.`);
@@ -126,12 +145,18 @@ export async function duelOpponent(interaction) {
   }
 
   const challenger = duelPower(guildId, challengerId);
-  const defender = duelPower(guildId, opponent.id);
+  const mirror = !dummyKey && (!opponent || opponent.id === challengerId);
+  const defender = practice
+    ? (mirror ? challenger : dummyPower(dummyKey || 'wood'))
+    : duelPower(guildId, opponent.id);
+  const defenderLabel = practice
+    ? (mirror ? 'Your shadow' : `${defender.label}${opponent?.bot ? ` (${opponent.username})` : ''}`)
+    : opponent.username;
   const challengerWins = rollWinner(challenger, defender);
-  const winnerId = challengerWins ? challengerId : opponent.id;
-  const loserId = challengerWins ? opponent.id : challengerId;
+  const winnerId = challengerWins ? challengerId : (practice ? null : opponent.id);
+  const loserId = challengerWins ? (practice ? null : opponent.id) : challengerId;
 
-  if (wager > 0) {
+  if (!practice && wager > 0) {
     try {
       transferBalance({ guildId, fromUser: loserId, toUser: winnerId, amount: wager });
     } catch {
@@ -139,37 +164,55 @@ export async function duelOpponent(interaction) {
     }
   }
 
-  getDb()
-    .prepare('INSERT INTO rpg_duels (guild_id, challenger_id, opponent_id, wager, status, winner_id, created_at, resolved_at) VALUES (?,?,?,?,?,?,?,?)')
-    .run(guildId, challengerId, opponent.id, wager, 'resolved', winnerId, now(), now());
-  trackAction(guildId, winnerId);
-  if (!isBotOwner(challengerId)) setCooldown(guildId, challengerId, 'pvp:duel', DUEL_COOLDOWN_SECONDS);
+  if (!practice) {
+    getDb()
+      .prepare('INSERT INTO rpg_duels (guild_id, challenger_id, opponent_id, wager, status, winner_id, created_at, resolved_at) VALUES (?,?,?,?,?,?,?,?)')
+      .run(guildId, challengerId, opponent.id, wager, 'resolved', winnerId, now(), now());
+    trackAction(guildId, winnerId);
+    if (!isBotOwner(challengerId)) setCooldown(guildId, challengerId, 'pvp:duel', DUEL_COOLDOWN_SECONDS);
+  }
 
-  const winnerText = challengerWins ? 'You win' : `<@${opponent.id}> wins`;
+  const winnerText = challengerWins
+    ? 'You win'
+    : (practice ? `**${defenderLabel}** wins` : `<@${opponent.id}> wins`);
   const embed = new EmbedBuilder()
     .setColor(challengerWins ? COLOR.good : COLOR.bad)
-    .setAuthor({ name: '⚔️ Titan PvP duel' })
+    .setAuthor({ name: practice ? '⚔️ Practice duel' : '⚔️ Titan PvP duel' })
     .setDescription([
-      `<@${challengerId}> **vs** <@${opponent.id}>`,
+      practice ? `<@${challengerId}> **vs** ${mirror ? 'your shadow' : defenderLabel}` : `<@${challengerId}> **vs** <@${opponent.id}>`,
       '',
       `**${winnerText}** the duel!`,
-      wager > 0 ? `${challengerWins ? `<@${challengerId}>` : `<@${opponent.id}>`} takes ${shards(wager)} from the loser.` : 'No wager: this duel was for pride.',
+      practice
+        ? 'Practice: no Shards move, no cooldown is used and the duel is not recorded.'
+        : (wager > 0
+          ? `${challengerWins ? `<@${challengerId}>` : `<@${opponent.id}>`} takes ${shards(wager)} from the loser.`
+          : 'No wager: this duel was for pride.'),
     ].join('\n'))
     .addFields(
       { name: `${interaction.user.username}`, value: powerLine(challenger), inline: true },
-      { name: `${opponent.username}`, value: powerLine(defender), inline: true },
-      {
-        name: '🏺 Artifacts',
-        value: [challenger, defender]
-          .map((side) => side.artifacts.length
-            ? `${side === challenger ? interaction.user.username : opponent.username}: ${side.artifacts.map((entry) => `${entry.name} (+${entry.power})`).join(', ')}`
-            : `${side === challenger ? interaction.user.username : opponent.username}: none`)
-          .join('\n')
-          .slice(0, 1024),
-      },
+      practice
+        ? { name: defenderLabel, value: mirror ? powerLine(challenger) : `⚔️ **Power:** ${defender.total.toLocaleString('en-US')}\n🎯 **Kind:** practice dummy`, inline: true }
+        : { name: `${opponent.username}`, value: powerLine(defender), inline: true },
     )
-    .setFooter({ text: 'Train your pet, equip gear, raise skills and buy duel artifacts to win more duels.' })
+    .setFooter({
+      text: practice
+        ? 'Practice dummies: straw, wooden, iron and titan. Pick one with the dummy option.'
+        : 'Train your pet, equip gear, raise skills and buy duel artifacts to win more duels.',
+    })
     .setTimestamp();
+
+  // Real duels also list the artifacts of both sides.
+  if (!practice) {
+    embed.addFields({
+      name: '🏺 Artifacts',
+      value: [challenger, defender]
+        .map((side) => side.artifacts.length
+          ? `${side === challenger ? interaction.user.username : opponent.username}: ${side.artifacts.map((entry) => `${entry.name} (+${entry.power})`).join(', ')}`
+          : `${side === challenger ? interaction.user.username : opponent.username}: none`)
+        .join('\n')
+        .slice(0, 1024),
+    });
+  }
 
   await respond(interaction, { embeds: [embed], allowedMentions: { parse: [] } });
 }
