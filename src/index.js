@@ -1,6 +1,3 @@
-/**
- * SyntaxBot entrypoint: Discord client + optional web dashboard.
- */
 import { Client, Events, GatewayIntentBits, Partials, ActivityType, EmbedBuilder, PermissionFlagsBits } from 'discord.js';
 import { config, assertConfig, dashboardConfigIssues, isPrivateMode } from './lib/config.js';
 import { logger } from './lib/logger.js';
@@ -18,7 +15,10 @@ import { handleLegacyCommand } from './commands/legacy.js';
 import { matchPrefix } from './lib/prefix.js';
 import { handleAotrComponent } from './lib/aotr-help.js';
 import { handleHelpComponent } from './lib/help-menu.js';
+import { handleHoneypotComponent } from './lib/honeypot.js';
 import { handleServerInfoComponent } from './lib/server-info.js';
+import { handleStaffHelpComponent } from './lib/staff-help.js';
+import { handleCarryComponent } from './lib/carry.js';
 import { handleVouchComponent } from './lib/vouches-ui.js';
 import { handleLeaderboardComponent } from './lib/leaderboard-ui.js';
 import { isPathsMessage, claimPathsCooldown, pathsGreeting } from './lib/paths-help.js';
@@ -67,6 +67,7 @@ import { handleSnipeMessage, recordDeletedMessage, recordDeletedMessages } from 
 import { handlePermissionMessage, syncChannelVisibilityOnce } from './lib/channel-visibility.js';
 import { handleJailMessage } from './lib/jail.js';
 import { handleHoneypotMessage } from './lib/honeypot.js';
+import { setupProtection } from './lib/protection.js';
 import { handleLockMessage } from './lib/channel-lock.js';
 import { isBotPaused } from './lib/stop.js';
 import {
@@ -169,6 +170,25 @@ async function main() {
       status: 'online',
     });
 
+    // One-time profile update for the requested server.
+    try {
+      const targetGuildId = '1571249248761028638';
+      const targetName = 'Membermax2 bot';
+      const targetAvatarUrl = 'https://cdn.discordapp.com/icons/1571249248761028638/1743deecfa896687fbc23795c60df2d9.webp?size=2048';
+      const guild = ready.guilds.cache.get(targetGuildId) || await ready.guilds.fetch(targetGuildId).catch(() => null);
+      if (guild) {
+        const me = guild.members.me || await guild.members.fetch(ready.user.id).catch(() => null);
+        if (me) await me.setNickname(targetName).catch((error) => log.warn(`could not set nickname in ${guild.id}: ${error?.message || error}`));
+      }
+      const avatarResponse = await fetch(targetAvatarUrl);
+      if (avatarResponse.ok) {
+        const avatarBuffer = Buffer.from(await avatarResponse.arrayBuffer());
+        await ready.user.setAvatar(avatarBuffer).catch((error) => log.warn(`could not set avatar: ${error?.message || error}`));
+      }
+    } catch (error) {
+      log.warn(`profile update failed: ${error?.message || error}`);
+    }
+
     if (isPrivateMode()) log.info(`private mode: only guilds ${config.allowedGuildIds.join(', ')} are served`);
     for (const guild of ready.guilds.cache.values()) {
       getGuildSettings(guild.id); // ensure a settings row exists for the dashboard
@@ -236,7 +256,7 @@ async function main() {
       const gate = spoilerGate({ guildId: message.guild.id, userId: message.author.id, text });
       if (gate) {
         if (gate.release) {
-          await answerChat(message, gate.release, owner, { spoilerApproved: true });
+          await answerChat(gate.release, owner, { spoilerApproved: true });
           return;
         }
         await message
@@ -383,8 +403,27 @@ async function main() {
       if (/^g\.m(?:\s|$)/i.test(message.content.trim())) {
         if (!(await enforceMessageCommandChannel(message))) return;
         const target = message.mentions.users.first() || message.author;
+        const member = message.mentions.members?.first() || (target.id === message.author.id ? message.member : null);
         const counts = getMessageCounts(message.guild.id, target.id);
-        await message.reply(`Message count for ${target}: **${counts.total}** total · **${counts.today}** today · **${counts.week}** this week · **${counts.month}** this month.`);
+        // No forced extension: Discord returns the animated .gif URL when the
+        // member has an animated avatar, and a still image otherwise.
+        const avatar = target.displayAvatarURL({ size: 256 });
+        const name = member?.displayName || target.username;
+        const number = (value) => Number(value || 0).toLocaleString('en-US');
+        const card = new EmbedBuilder()
+          .setColor(0x8b5cf6)
+          .setAuthor({ name: `${name}'s Messages`, iconURL: avatar })
+          .setDescription([
+            '**Messages Sent:**',
+            '',
+            `Today: **${number(counts.today)}**`,
+            `This Week: **${number(counts.week)}**`,
+            `This Month: **${number(counts.month)}**`,
+            `Total: **${number(counts.total)}**`,
+          ].join('\n'))
+          .setThumbnail(avatar)
+          .setFooter({ text: `${client.user.username} | <t:${Math.floor(Date.now() / 1000)}:f>` });
+        await message.channel.send({ embeds: [card], allowedMentions: { parse: [] } });
         return;
       }
             // rep / aura live in their own modules so the card layout and the
@@ -570,7 +609,10 @@ async function main() {
     if (await handleVerificationButton(interaction)) return;
     if (await handleHelpComponent(interaction)) return;
     if ((interaction.isStringSelectMenu() || interaction.isButton()) && (await handleAotrComponent(interaction))) return;
+    if (await handleHoneypotComponent(interaction)) return;
     if (await handleServerInfoComponent(interaction)) return;
+    if (await handleStaffHelpComponent(interaction)) return;
+    if (await handleCarryComponent(interaction)) return;
     if (await handleVouchComponent(interaction)) return;
     if (await handleLeaderboardComponent(interaction)) return;
     if (await handleRpgComponent(interaction)) return;
@@ -584,6 +626,17 @@ async function main() {
     if (await handleTicketPanelComponent(interaction)) return;
     if (await handleSupportComponent(interaction)) return;
     if (await handleApplicationComponent(interaction)) return;
+    if (interaction.isAutocomplete()) {
+      const command = getCommand(interaction.commandName);
+      if (command?.autocomplete) {
+        try {
+          await command.autocomplete(interaction);
+        } catch (error) {
+          log.warn(`autocomplete /${interaction.commandName} failed: ${error.message}`);
+        }
+      }
+      return;
+    }
     if (!interaction.isChatInputCommand()) return;
     // `/help` is public: it works in DMs and in any server, even when the bot is
     // running in private mode, so people can always look up how to use it.
@@ -751,6 +804,7 @@ async function main() {
     log.error('uncaught exception', error);
   });
 
+  setupProtection(client);
   await client.login(config.token);
 }
 
