@@ -66,6 +66,9 @@ export const config = {
     .split(',')
     .map((id) => id.trim())
     .filter(Boolean),
+  // When true the bot is private even with an empty ALLOWED_GUILD_IDS: only
+  // servers approved with /botjoin are served. Use this for "botjoin only" mode.
+  privateBot: bool(process.env.PRIVATE_BOT, false),
   databasePath: path.resolve(root, process.env.DATABASE_PATH || './data/syntaxbot.db'),
   imageCachePath: path.resolve(root, process.env.IMAGE_CACHE_DIR || './data/images'),
   logLevel: process.env.LOG_LEVEL || 'info',
@@ -80,13 +83,13 @@ export const config = {
 
 /** True when the guild may use the bot. An empty allowlist means public mode. */
 export function isAllowedGuild(guildId) {
-  if (!config.allowedGuildIds.length) return true;
+  if (!config.allowedGuildIds.length && !config.privateBot) return true;
   return config.allowedGuildIds.includes(String(guildId || ''));
 }
 
-/** True when ALLOWED_GUILD_IDS restricts the bot to a fixed set of servers. */
+/** True when the bot runs in private mode (fixed allowlist or PRIVATE_BOT). */
 export function isPrivateMode() {
-  return config.allowedGuildIds.length > 0;
+  return config.allowedGuildIds.length > 0 || config.privateBot;
 }
 
 /**
