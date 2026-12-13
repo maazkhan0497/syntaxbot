@@ -2,14 +2,16 @@
  * PvP duels and pet power for the Titan RPG.
  *
  * A duel compares two battle powers: the equipped pet, equipped gear, character
- * skills, level and prestige. The stronger side is more likely to win, but luck
- * always has a say. A wager moves Shards from the loser to the winner.
+ * skills, level, prestige and owned duel artifacts. The stronger side is more
+ * likely to win, but luck always has a say. A wager moves Shards from the loser
+ * to the winner.
  */
 import { EmbedBuilder } from 'discord.js';
 import { getDb } from './db.js';
 import { getCooldown, setCooldown, transferBalance, getBalance } from './rpg-db.js';
 import { isBotOwner } from './owners.js';
 import { PETS } from './rpg-expansion-data.js';
+import { resolveItem } from './rpg-catalog.js';
 import { respond } from '../commands/util.js';
 import { now, warn, shards, getCharacter, parseJson, COLOR, trackAction, getShards } from './rpg-expansion-core.js';
 
@@ -58,7 +60,16 @@ export function duelPower(guildId, userId) {
   const level = Math.max(1, Number(user?.level) || 1);
   const gearPower = Number(gear?.total) || 0;
   const petBattlePower = petPower(pet);
-  const total = Math.round(10 + petBattlePower + gearPower * 6 + skillTotal * 8 + level * 3 + (Number(prestige?.level) || 0) * 40);
+  // Relics and duel artifacts add their buff while they stay in the inventory.
+  const inventory = getDb()
+    .prepare('SELECT item_key, quantity FROM rpg_inventory WHERE guild_id=? AND user_id=? AND quantity > 0')
+    .all(String(guildId), String(userId));
+  const artifacts = inventory
+    .map((row) => ({ item: resolveItem(row.item_key), quantity: Math.max(0, Number(row.quantity) || 0) }))
+    .filter(({ item }) => item?.duelPower > 0)
+    .map(({ item, quantity }) => ({ name: item.name, rarity: item.rarity, power: item.duelPower * quantity }));
+  const artifactPower = artifacts.reduce((sum, entry) => sum + entry.power, 0);
+  const total = Math.round(10 + petBattlePower + gearPower * 6 + skillTotal * 8 + level * 3 + (Number(prestige?.level) || 0) * 40 + artifactPower);
   return {
     total,
     level,
@@ -67,6 +78,8 @@ export function duelPower(guildId, userId) {
     gearPieces: Number(gear?.pieces) || 0,
     gearPower,
     skillTotal,
+    artifacts,
+    artifactPower,
   };
 }
 
@@ -75,6 +88,7 @@ function powerLine(info) {
     `⚔️ **Power:** ${info.total.toLocaleString('en-US')}`,
     info.pet ? `🐾 **Pet:** ${info.pet.label} · ${info.pet.power.toLocaleString('en-US')} power` : '🐾 **Pet:** none equipped',
     `🗡️ **Gear:** ${info.gearPieces} piece(s) · ${info.gearPower} class`,
+    `🏺 **Artifacts:** ${info.artifacts?.length ? `+${info.artifactPower.toLocaleString('en-US')} power` : 'none'}`,
     `💠 **Level:** ${info.level}${info.prestige ? ` · Prestige ${info.prestige}` : ''}`,
   ].join('\n');
 }
@@ -144,8 +158,17 @@ export async function duelOpponent(interaction) {
     .addFields(
       { name: `${interaction.user.username}`, value: powerLine(challenger), inline: true },
       { name: `${opponent.username}`, value: powerLine(defender), inline: true },
+      {
+        name: '🏺 Artifacts',
+        value: [challenger, defender]
+          .map((side) => side.artifacts.length
+            ? `${side === challenger ? interaction.user.username : opponent.username}: ${side.artifacts.map((entry) => `${entry.name} (+${entry.power})`).join(', ')}`
+            : `${side === challenger ? interaction.user.username : opponent.username}: none`)
+          .join('\n')
+          .slice(0, 1024),
+      },
     )
-    .setFooter({ text: 'Train your pet, equip gear and raise skills to win more duels.' })
+    .setFooter({ text: 'Train your pet, equip gear, raise skills and buy duel artifacts to win more duels.' })
     .setTimestamp();
 
   await respond(interaction, { embeds: [embed], allowedMentions: { parse: [] } });
