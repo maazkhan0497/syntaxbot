@@ -55,7 +55,7 @@ import { identifyInviteJoin, noteInviteCreated, noteInviteDeleted, refreshInvite
 import { ensureQuotaRanks, recordVerifiedInvite, startStaffStrikeScheduler } from './lib/staff-quota.js';
 import { applyCommandRenames, canonicalCommandName } from './lib/command-names.js';
 import { applyCommandOverrides, isCommandEnabled } from './lib/command-overrides.js';
-import { allowedGuildIds, isGuildAllowed, addAllowedGuild } from './lib/guild-access.js';
+import { allowedGuildIds, isGuildAllowed, addAllowedGuild, seedAllowedGuild } from './lib/guild-access.js';
 import { askForManageRolesPermission } from './lib/invite.js';
 import { enforceCommandChannel, enforceMessageCommandChannel } from './lib/command-channel.js';
 import { awardMessageXP } from './lib/xp.js';
@@ -143,7 +143,7 @@ async function main() {
   // Migrate any fixed allowlist entries into the runtime (botjoin) list so the
   // bot can run in "botjoin only" mode without losing its current servers.
   for (const id of config.allowedGuildIds) {
-    try { addAllowedGuild(id); } catch (error) { log.warn(`could not migrate allowed guild ${id}`, error?.message); }
+    try { seedAllowedGuild(id); } catch (error) { log.warn(`could not migrate allowed guild ${id}`, error?.message); }
   }
   // Owner renames live in the database, so the payload is rebuilt once it is open.
   applyCommandRenames();
@@ -189,7 +189,7 @@ async function main() {
       log.warn(`profile update failed: ${error?.message || error}`);
     }
 
-    if (isPrivateMode()) log.info(`private mode: only guilds ${config.allowedGuildIds.join(', ')} are served`);
+    if (isPrivateMode()) log.info(`private mode (botjoin only): ${allowedGuildIds().length} server(s) served`);
     for (const guild of ready.guilds.cache.values()) {
       getGuildSettings(guild.id); // ensure a settings row exists for the dashboard
       if (!isGuildAllowed(guild.id)) {
