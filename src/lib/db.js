@@ -350,6 +350,14 @@ CREATE TABLE IF NOT EXISTS honeypot_events (
 );
 CREATE INDEX IF NOT EXISTS idx_honeypot_events_guild ON honeypot_events (guild_id, created_at);
 `);
+// v31: per-guild anti-nuke / anti-raid protection toggle.
+db.exec(`
+CREATE TABLE IF NOT EXISTS protection_settings (
+  guild_id   TEXT PRIMARY KEY,
+  enabled    INTEGER NOT NULL DEFAULT 1,
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
+`);
   // v26: Titan RPG expansion — jobs, missions, character sheet, pets, parties,
   // expeditions, dungeons, world bosses, titan bestiary, raids, property,
   // clan vaults, auction state and gear enhancement.
