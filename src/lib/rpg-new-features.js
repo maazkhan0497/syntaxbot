@@ -2,6 +2,7 @@ import { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'disc
 import { getDb, inTransaction } from './db.js';
 import { getRpgUser, creditBalance } from './rpg-db.js';
 import { getFeatureConfig, logActivity, logTransaction } from './rpg-feature-config.js';
+import { duelPower, dummyPower, rollWinner } from './rpg-pvp.js';
 import { RPG } from './rpg-config.js';
 import { logger } from './logger.js';
 
@@ -229,12 +230,32 @@ async function handleClan(message, guildId, userId, rest, cfg) {
 
 async function handleDuel(message, guildId, userId, rest, cfg) {
   const db = getDb();
-  const target = message.mentions.users.first();
-  if (!target || target.id === userId) {
-    await reply(message, 'Usage: `duel @user [wager]`');
+  const target = message.mentions.users.first() || null;
+  const dummyKey = /titan/i.test(rest) ? 'titan'
+    : /iron/i.test(rest) ? 'iron'
+      : /straw/i.test(rest) ? 'straw'
+        : /wood/i.test(rest) ? 'wood'
+          : null;
+  // Yourself, a bot or a dummy makes a practice duel: no wager, no record.
+  const practice = !target || target.bot || target.id === userId || Boolean(dummyKey);
+  const wager = practice ? 0 : Math.max(0, Number((rest.match(/\\d+/) || [0])[0]) || 0);
+  const mine = duelPower(guildId, userId);
+
+  if (practice) {
+    const mirror = !dummyKey && (!target || target.id === userId);
+    const foe = mirror ? mine : dummyPower(dummyKey || 'wood');
+    const foeLabel = mirror ? 'your shadow' : `${foe.label}${target?.bot ? ` (${target.username})` : ''}`;
+    const challengerWins = rollWinner(mine, foe);
+    const embed = new EmbedBuilder()
+      .setColor(challengerWins ? GOOD_COLOR : NEUTRAL_COLOR)
+      .setDescription(`### ⚔️ Practice duel\n**${challengerWins ? message.author.username : foeLabel}** wins\n\nYour power: **${num(mine.total)}** · ${mirror ? 'mirror match' : foe.label}: **${num(foe.total)}**\nNo Shards move and no cooldown is used.`)
+      .setFooter({ text: 'SyntaxBot · Practice dummies: straw, wood, iron, titan' })
+      .setTimestamp()
+      .setImage(pick(GIFS));
+    await reply(message, null, embed);
     return;
   }
-  const wager = Math.max(0, Number((rest.match(/\d+/) || [0])[0]) || 0);
+
   const maxWager = cfg.settings?.wagerMax || 5000;
   if (wager > maxWager) { await reply(message, `Max wager is ${shards(maxWager)}.`); return; }
   if (wager > 0 && !debit(guildId, userId, wager)) {
@@ -243,7 +264,7 @@ async function handleDuel(message, guildId, userId, rest, cfg) {
   }
   const info = db.prepare('INSERT INTO rpg_duels (guild_id, challenger_id, opponent_id, wager, status, created_at) VALUES (?,?,?,?,?,?)')
     .run(guildId, userId, target.id, wager, 'pending', Math.floor(Date.now()/1000));
-  const challengerWins = Math.random() < 0.5;
+  const challengerWins = rollWinner(mine, duelPower(guildId, target.id));
   const winnerId = challengerWins ? userId : target.id;
   db.prepare('UPDATE rpg_duels SET status=?, winner_id=?, resolved_at=? WHERE id=?')
     .run('resolved', winnerId, Math.floor(Date.now()/1000), info.lastInsertRowid);
