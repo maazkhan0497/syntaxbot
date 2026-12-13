@@ -15,6 +15,7 @@ import {
 } from 'discord.js';
 import {
   RARITIES,
+  RARITY_ORDER,
   SHOP_CATEGORIES,
   itemName,
   resolveItem,
@@ -87,7 +88,7 @@ function categoryMeta(key) {
 }
 
 function pageCount(category) {
-  return Math.max(1, Math.ceil(shopItems(category).length / SHOP_PAGE_SIZE));
+  return Math.max(1, Math.ceil(sortedShopItems(category).length / SHOP_PAGE_SIZE));
 }
 
 function clampPage(category, page) {
@@ -99,12 +100,24 @@ function rarityLine(key) {
   return `${rarity.emoji} ${rarity.label}`;
 }
 
+/**
+ * Shop items with the rarest first. Items of the same rarity are grouped
+ * together and go from cheapest to most expensive.
+ */
+function sortedShopItems(category) {
+  const rank = (item) => {
+    const index = RARITY_ORDER.indexOf(item.rarity);
+    return index < 0 ? -1 : index;
+  };
+  return [...shopItems(category)].sort((a, b) => rank(b) - rank(a) || a.price - b.price);
+}
+
 /* ------------------------------------------------------------------- shop */
 
 export function shopEmbed(category, page = 0) {
   const meta = categoryMeta(category);
   if (!meta) return null;
-  const items = shopItems(category);
+  const items = sortedShopItems(category);
   const safePage = clampPage(category, page);
   const slice = items.slice(safePage * SHOP_PAGE_SIZE, (safePage + 1) * SHOP_PAGE_SIZE);
   return new EmbedBuilder()
@@ -122,14 +135,14 @@ export function shopEmbed(category, page = 0) {
           );
         }),
         '',
-        `-# Page ${safePage + 1}/${pageCount(category)} · choose an item below to inspect it.`,
+        `-# Page ${safePage + 1}/${pageCount(category)} · sorted by rarity · choose an item below to inspect it.`,
       ].join('\n'),
     )
-    .setFooter({ text: `${items.length} items · prices in ${RPG.currency.emoji} Titan Shards · purchases are confirmed` });
+    .setFooter({ text: `${items.length} items · sorted by rarity · prices in ${RPG.currency.emoji} Titan Shards · purchases are confirmed` });
 }
 
 function shopComponents(userId, issuedAt, category, page) {
-  const items = shopItems(category);
+  const items = sortedShopItems(category);
   const safePage = clampPage(category, page);
   const slice = items.slice(safePage * SHOP_PAGE_SIZE, (safePage + 1) * SHOP_PAGE_SIZE);
   const select = new StringSelectMenuBuilder()
@@ -415,7 +428,7 @@ export function shopOverviewPayload(interaction) {
   const issuedAt = Date.now();
   return {
     embeds: [shopOverviewEmbed()],
-    components: shopOverviewComponents(userId, issuedAt),
+    components: [shopOverviewComponents(userId, issuedAt)],
     allowedMentions: { parse: [] },
   };
 }
