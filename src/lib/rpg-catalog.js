@@ -54,6 +54,7 @@ export const SHOP_CATEGORIES = [
   { key: 'infrastructure', label: 'Infrastructure', emoji: '🏗️', blurb: 'Airports, oil platforms and utilities' },
   { key: 'troll', label: 'Troll commands', emoji: '🎭', blurb: 'Buy 10-minute troll commands (UwU, lisp, shake locks)' },
   { key: 'boosts', label: 'Boosts', emoji: '⚡', blurb: 'XP and Titan Shard boosts for a limited time' },
+  { key: 'artifacts', label: 'Duel artifacts', emoji: '🏺', blurb: 'Legendary and mythic relics that add power in duels' },
 ];
 
 const CATEGORY_EMOJI = {
@@ -70,6 +71,7 @@ const CATEGORY_EMOJI = {
   boosts: '⚡',
   cards: '🃏',
   relics: '💎',
+  artifacts: '🏺',
 };
 
 const ITEM_EMOJI_OVERRIDES = {
@@ -100,9 +102,6 @@ const ITEM_EMOJI_OVERRIDES = {
   'cards:silver': '🥈',
   'cards:gold': '🥇',
   'cards:platinum': '💎',
-  'cards:bronze': '🥉',
-  'cards:silver': '🥈',
-  'cards:gold': '🥇',
   'troll:uwu': '🐱',
   'troll:lisp': '🐍',
   'troll:shake': '🫨',
@@ -247,13 +246,38 @@ export const TROLL_ITEMS = [
  * from SHOP_CATEGORIES, so /shop never lists them.
  */
 const RELIC_ITEMS = [
-  ['female', 'Female Titan Shard'],
-  ['armored', 'Armored Titan Plate'],
-  ['colossal', 'Colossal Ember'],
-  ['beast', 'Beast Titan Claw'],
-  ['warhammer', 'War Hammer Fragment'],
-].map(([key, name]) => item(`relic_${key}`, 'relics', name, 0, 'legendary', 'A relic recovered from a titan encounter.'))
-  .map((entry, index) => ({ ...entry, key: `relics:${['female', 'armored', 'colossal', 'beast', 'warhammer'][index]}` }));
+  ['female', 'Female Titan Shard', 120],
+  ['armored', 'Armored Titan Plate', 150],
+  ['colossal', 'Colossal Ember', 200],
+  ['beast', 'Beast Titan Claw', 180],
+  ['warhammer', 'War Hammer Fragment', 220],
+].map(([key, name, duelPower]) => ({
+  ...item(`relic_${key}`, 'relics', name, 0, 'legendary', 'A relic recovered from a titan encounter.', {
+    duelPower,
+    effect: `+${duelPower} duel power`,
+  }),
+  key: `relics:${key}`,
+}));
+
+/**
+ * Duel artifacts are legendary and mythic collectibles sold in the shop. Each
+ * one adds a fixed amount of power to its owner in `/character duel`.
+ */
+export const ARTIFACT_ITEMS = [
+  ['odm_rig', 'ODM Prototype Rig', 60000, 'legendary', 160, 'An early ODM frame that still answers faster than most modern rigs.'],
+  ['thunder_spear', 'Thunder Spear Cache', 75000, 'legendary', 200, 'A full rack of thunder spears, kept dry and ready.'],
+  ['hardening_vial', 'Hardening Vial', 90000, 'legendary', 240, 'A single dose of Titan hardening, sealed in crystal.'],
+  ['wings_banner', 'Wings of Freedom Banner', 105000, 'legendary', 280, 'The old banner, carried through every lost wall.'],
+  ['crystal_blade', 'Crystal Blade', 130000, 'legendary', 320, 'A blade that never needs sharpening.'],
+  ['founding_crown', 'Founding Crown', 180000, 'mythic', 500, 'A crown that remembers every path it has crossed.'],
+  ['colossal_heart', 'Colossal Heart', 220000, 'mythic', 600, 'A core of heat and steam that never cools.'],
+  ['paths_key', 'Key to the Paths', 280000, 'mythic', 750, 'The key that opens the roads between all Eldians.'],
+  ['rumbling_horn', 'Horn of the Rumbling', 350000, 'mythic', 900, 'Blow it and the ground answers.'],
+].map(([key, name, price, rarity, duelPower, description]) => item(key, 'artifacts', name, price, rarity, description, {
+  duelPower,
+  effect: `+${duelPower} duel power`,
+  unique: true,
+}));
 
 const BOOST_PERCENTS = [10, 40, 100, 400];
 const BOOST_DURATIONS = [
@@ -283,7 +307,7 @@ for (const type of ['xp', 'gold']) {
 }
 
 export const CATALOG = Object.fromEntries(
-  [...RANK_CARD_ITEMS, ...ROLE_ITEMS, ...OTHER_ITEMS, ...CARD_ITEMS, ...TROLL_ITEMS, WARD_ITEM, ...RELIC_ITEMS, ...BOOST_ITEMS].map((entry) => [entry.key, entry]),
+  [...RANK_CARD_ITEMS, ...ROLE_ITEMS, ...OTHER_ITEMS, ...CARD_ITEMS, ...TROLL_ITEMS, WARD_ITEM, ...RELIC_ITEMS, ...ARTIFACT_ITEMS, ...BOOST_ITEMS].map((entry) => [entry.key, entry]),
 );
 
 export const GEAR_KINDS = {
