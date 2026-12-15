@@ -9,6 +9,9 @@ import { openDatabase, closeDatabase } from '../src/lib/db.js';
 import {
   getMeta, setMeta, getWelcomeSettings, saveWelcomeSettings,
 } from '../src/lib/store.js';
+import { logger } from '../src/lib/logger.js';
+
+const log = logger.child('seed-welcome');
 
 const guildId = '1571249248761028638';
 const channelId = '1581646078913290303';
@@ -52,7 +55,7 @@ try {
   if (!getMeta(seedKey)) {
     saveWelcomeSettings({ guildId, channelId, title, description, bannerUrl: banner });
     setMeta(seedKey, '1');
-    console.log('[seed-welcome] welcome settings saved for Membermax 2');
+    log.info('welcome settings saved for Membermax 2');
   } else if (banner) {
     const existing = getWelcomeSettings(guildId);
     if (existing && existing.banner_url !== banner) {
@@ -63,9 +66,13 @@ try {
         description: existing.description,
         bannerUrl: banner,
       });
-      console.log('[seed-welcome] welcome banner updated for Membermax 2');
+      log.info('welcome banner updated for Membermax 2');
     }
   }
+  const current = getWelcomeSettings(guildId);
+  log.info(current
+    ? `welcome present for Membermax 2: channel=${current.channel_id} banner=${current.banner_url || 'none'}`
+    : 'welcome missing for Membermax 2');
 } finally {
   closeDatabase();
 }
