@@ -9,7 +9,7 @@ export const data = slash('welcome', 'Set up a welcome embed for new members')
   .addSubcommand((s) => s.setName('setup').setDescription('Post a welcome embed for every new member')
     .addChannelOption((o) => o.setName('channel').setDescription('Channel for welcome messages').setRequired(true).addChannelTypes(ChannelType.GuildText))
     .addStringOption((o) => o.setName('title').setDescription('Supports {server} and {user}').setMaxLength(256))
-    .addStringOption((o) => o.setName('message').setDescription('Supports {user}, {server}, {memberCount}, {accountAge}, {joinedAt}, {invitedBy}').setMaxLength(3500))
+    .addStringOption((o) => o.setName('message').setDescription('Supports {user}/{mention}, {server}, {memberCount}/{member_count}, {accountAge}, {joinedAt}, {invitedBy}').setMaxLength(3500))
     .addStringOption((o) => o.setName('banner').setDescription('Optional HTTPS banner image URL').setMaxLength(500)))
   .addSubcommand((s) => s.setName('test').setDescription('Preview your saved welcome embed')
     .addBooleanOption((o) => o.setName('public').setDescription('Show the preview to everyone in this channel')))
@@ -24,8 +24,10 @@ export function renderWelcomeEmbed(member, settings, timestamp = Date.now(), inv
   const joined = member.joinedTimestamp || timestamp;
   const replace = (text) => text
     .replaceAll('{user}', `<@${member.id}>`)
+    .replaceAll('{mention}', `<@${member.id}>`)
     .replaceAll('{server}', member.guild.name)
     .replaceAll('{memberCount}', String(member.guild.memberCount))
+    .replaceAll('{member_count}', String(member.guild.memberCount))
     .replaceAll('{accountAge}', age)
     .replaceAll('{joinedAt}', `<t:${Math.floor(joined / 1000)}:R> · <t:${Math.floor(joined / 1000)}:f>`)
     .replaceAll('{invitedBy}', inviter ? `<@${inviter.id}>` : vanityUrl ? `[${vanityUrl.replace('https://', '')}](${vanityUrl})` : '\u200b');
@@ -88,6 +90,6 @@ export async function execute(interaction) {
       catch { await respond(interaction, { content: 'Banner must be a valid HTTPS image URL.', ephemeral: true }); return; }
     }
     saveWelcomeSettings({ guildId: interaction.guildId, channelId: channel.id, title, description, bannerUrl });
-    await respond(interaction, { content: `Welcome embeds will be posted in ${channel}. They include member count, the inviter and their total invites when identifiable, or the vanity link for vanity joins, account age, join time, and avatar${bannerUrl ? ' plus the banner image' : ''}. Placeholders: {user}, {server}, {memberCount}, {accountAge}, {joinedAt}, {invitedBy}.`, ephemeral: true });
+    await respond(interaction, { content: `Welcome embeds will be posted in ${channel}. They include member count, the inviter and their total invites when identifiable, or the vanity link for vanity joins, account age, join time, and avatar${bannerUrl ? ' plus the banner image' : ''}. Placeholders: {user}/{mention}, {server}, {memberCount}/{member_count}, {accountAge}, {joinedAt}, {invitedBy}.`, ephemeral: true });
   });
 }
