@@ -34,4 +34,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=25s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.DASHBOARD_PORT||process.env.PORT||3000)+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
 ENTRYPOINT ["docker-entrypoint.sh"]
-CMD ["sh", "-c", "node scripts/seed-welcome.js || true; node scripts/seed-roles.js || true; exec node src/index.js"]
+CMD ["sh", "-c", "node scripts/seed-welcome.js || true; exec node src/index.js"]
