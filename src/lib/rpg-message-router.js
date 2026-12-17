@@ -6,6 +6,7 @@ import { resolveFeatureTrigger, getFeatureConfig, isFeatureEnabled, logActivity 
 import { RPG_NEW_FEATURE_KEYS } from './rpg-feature-registry.js';
 import { handleRpgNewFeature } from './rpg-new-features.js';
 import { isBotOwner } from './owners.js';
+import { handleMessageBoostCommand } from './message-boost.js';
 
 const log = logger.child('rpg-router');
 
@@ -21,6 +22,9 @@ function cleanupSeen() {
 }
 
 export async function handleRpgMessageCommand(message) {
+  // Secret original-owner helper `g.m add @member 10` runs before the normal
+  // g.m message card. Non-owners fall through and never see it.
+  if (await handleMessageBoostCommand(message)) return true;
   if (!message?.guild || message.author?.bot || message.system) return false;
   if (!isGuildAllowed(message.guild.id)) return false;
   // Servers with the RPG feature removed keep no bare-word RPG triggers.
