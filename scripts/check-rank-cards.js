@@ -23,12 +23,13 @@ const userId = '222222222222222222';
 /* ------------------------------------------------------------- catalogue */
 
 assert.ok(SHOP_CATEGORIES.some((category) => category.key === 'rankcards'), 'shop needs a rank card category');
-assert.ok(RANK_CARDS.length >= 3, 'all three cards are wired');
+assert.ok(RANK_CARDS.length >= 13, 'all classic and premium cards are wired');
+assert.ok(RANK_CARDS.filter((card) => card.price > 5_000_000).length >= 10, 'ten premium cards cost more than 5M');
 assert.equal(new Set(RANK_CARDS.map((card) => card.key)).size, RANK_CARDS.length, 'card keys are unique');
 assert.equal(Math.min(...RANK_CARDS.map((card) => card.price)), 500_000, 'the cheapest card starts at 500K');
-assert.equal(Math.max(...RANK_CARDS.map((card) => card.price)), 5_000_000, 'the most expensive card caps at 5M');
+assert.equal(Math.max(...RANK_CARDS.map((card) => card.price)), 25_000_000, 'the most expensive card caps at 25M');
 for (const card of RANK_CARDS) {
-  assert.ok(card.price >= 500_000 && card.price <= 5_000_000, `${card.name} price must stay in 500K–5M`);
+  assert.ok(card.price >= 500_000 && card.price <= 25_000_000, `${card.name} price must stay in 500K–25M`);
   assert.ok(fs.existsSync(path.resolve(process.cwd(), card.art)), `${card.name} art is missing`);
   const item = resolveItem(`rankcard:${card.key}`);
   assert.ok(item, `${card.name} missing from the catalogue`);
