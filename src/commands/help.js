@@ -38,7 +38,7 @@ export async function execute(interaction) {
           });
           return;
         }
-        const embed = category ? helpCategoryEmbed(category.key, interaction.guildId) : null;
+        const embed = category ? helpCategoryEmbed(category.key, interaction.guildId, interaction.user?.id) : null;
         if (embed) {
           await respond(interaction, { embeds: [embed], components: [helpBackRow()] });
           return;
@@ -51,7 +51,7 @@ export async function execute(interaction) {
         });
         return;
       }
-      const payload = helpMenuPayload(interaction.guildId);
+      const payload = helpMenuPayload(interaction.guildId, interaction.user?.id);
       // Keep the dashboard hint without crowding the category list.
       payload.embeds[0].setFooter({ text: `Dashboard: ${config.publicUrl}${prefix}`.slice(0, 2048) });
       await respond(interaction, payload);
