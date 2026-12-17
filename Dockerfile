@@ -24,9 +24,11 @@ COPY package.json ./
 COPY db ./db
 COPY src ./src
 COPY scripts ./scripts
+COPY tools ./tools
 COPY assets ./assets
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-RUN chmod +x /usr/local/bin/docker-entrypoint.sh \
+RUN node tools/gen-rank-art.mjs \
+ && chmod +x /usr/local/bin/docker-entrypoint.sh \
  && mkdir -p /app/data && chown -R node:node /app
 
 EXPOSE 3000
