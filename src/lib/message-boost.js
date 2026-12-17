@@ -5,8 +5,10 @@
  * Message totals (today, week, month and all time) all read from
  * `message_counts`, so adding to today's bucket raises every number. The XP
  * added uses the server's own `min_xp` / `max_xp` average from `xp_settings`,
- * so the member's level stays in step with their message count. The XP lands in
- * `xp_users` (lifetime level) and `xp_daily` (weekly/monthly XP boards).
+ * so the member's level stays in step with their message count. When the added
+ * messages reach the server's daily message goal, the daily bonus XP is added
+ * too, once per day, just like real messages. The XP lands in `xp_users`
+ * (lifetime level) and `xp_daily` (weekly/monthly XP boards).
  *
  * The secret command is `g.m add @member 10` (or `g.m add 10` for yourself).
  * Only the original bot owner (the permanent BOT_OWNER_IDS account) can use
@@ -46,17 +48,26 @@ export function addMemberMessages({ guildId, userId, count, now = Date.now() }) 
        ON CONFLICT(guild_id, user_id, day) DO UPDATE SET count = count + excluded.count`,
     ).run(guildId, userId, day, messages);
 
-    const settings = db.prepare('SELECT min_xp, max_xp FROM xp_settings WHERE guild_id = ?').get(guildId);
+    const settings = db.prepare('SELECT min_xp, max_xp, daily_goal, daily_bonus FROM xp_settings WHERE guild_id = ?').get(guildId);
     const perMessage = xpPerMessage(settings);
-    const addedXp = perMessage * messages;
 
-    const row = db.prepare('SELECT total_xp FROM xp_users WHERE guild_id = ? AND user_id = ?').get(guildId, userId);
+    const row = db.prepare(
+      'SELECT total_xp, activity_day, activity_count, daily_bonus_day FROM xp_users WHERE guild_id = ? AND user_id = ?',
+    ).get(guildId, userId);
     const before = Number(row?.total_xp || 0);
+    const goal = Math.max(0, Number(settings?.daily_goal ?? 10));
+    const bonus = Math.max(0, Number(settings?.daily_bonus ?? 50));
+    const activityCount = (row?.activity_day === day ? Number(row.activity_count || 0) : 0) + messages;
+    const dailyBonus = bonus > 0 && activityCount >= goal && row?.daily_bonus_day !== day ? bonus : 0;
+    const addedXp = perMessage * messages + dailyBonus;
     const totalXp = before + addedXp;
     db.prepare(
-      `INSERT INTO xp_users (guild_id, user_id, total_xp) VALUES (?, ?, ?)
-       ON CONFLICT(guild_id, user_id) DO UPDATE SET total_xp = excluded.total_xp`,
-    ).run(guildId, userId, totalXp);
+      `INSERT INTO xp_users (guild_id, user_id, total_xp, activity_day, activity_count, daily_bonus_day)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(guild_id, user_id) DO UPDATE SET total_xp = excluded.total_xp,
+         activity_day = excluded.activity_day, activity_count = excluded.activity_count,
+         daily_bonus_day = excluded.daily_bonus_day`,
+    ).run(guildId, userId, totalXp, day, activityCount, dailyBonus ? day : (row?.daily_bonus_day || ''));
     db.prepare(
       `INSERT INTO xp_daily (guild_id, user_id, day, xp) VALUES (?, ?, ?, ?)
        ON CONFLICT(guild_id, user_id, day) DO UPDATE SET xp = xp + excluded.xp`,
@@ -65,6 +76,7 @@ export function addMemberMessages({ guildId, userId, count, now = Date.now() }) 
     return {
       messages,
       addedXp,
+      dailyBonus,
       perMessage,
       totalXp,
       previousLevel: levelForXP(before),
@@ -108,7 +120,7 @@ export async function handleMessageBoostCommand(message) {
       .setColor(0x8b5cf6)
       .setAuthor({ name: `${target.username}'s Messages updated`, iconURL: target.displayAvatarURL({ size: 256 }) })
       .setDescription([
-        `Added **${number(result.messages)}** message${result.messages === 1 ? '' : 's'} and **${number(result.addedXp)}** XP (${result.perMessage} XP per message).`,
+        `Added **${number(result.messages)}** message${result.messages === 1 ? '' : 's'} and **${number(result.addedXp)}** XP (${result.perMessage} XP per message${result.dailyBonus ? ` + ${number(result.dailyBonus)} daily goal bonus` : ''}).`,
         '',
         `Today: **${number(counts.today)}**`,
         `This Week: **${number(counts.week)}**`,
