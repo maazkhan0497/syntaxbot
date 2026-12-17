@@ -7,7 +7,24 @@ import { getGuildSettings } from '../lib/store.js';
 import { HELP_CATEGORIES, helpCategoryEmbed, helpCategoryByKey, helpMenuPayload, helpBackRow } from '../lib/help-menu.js';
 import { config } from '../lib/config.js';
 import { blockedHelpCategories } from '../lib/guild-features.js';
+import { isPrimaryOwner } from '../lib/owners.js';
 import { langOf, respond, safeExecute, slash } from './util.js';
+
+/** Secret commands only the original bot owner can see in /help. */
+export const OWNER_SECRET_HELP = [
+  ['g.m add @member 10', 'Original bot owner only: add messages to a member. Today, this week, this month and the total all go up, and the matching level XP is added so the level matches the message count.'],
+];
+
+/** Append the owner-only secret line to a help embed for the original owner. */
+export function addOwnerSecretHint(embed, userId) {
+  if (!embed || !isPrimaryOwner(userId)) return embed;
+  const lines = OWNER_SECRET_HELP.map(([usage, description]) => `\`${usage}\` — ${description}`);
+  const current = String(embed.data?.description || '');
+  const hint = `\n\n**Owner only · original bot owner**\n${lines.join('\n')}`;
+  const room = 4096 - current.length;
+  if (room > 20) embed.setDescription(current + hint.slice(0, room));
+  return embed;
+}
 
 export const data = slash('help', 'List every command the bot offers')
   .addStringOption((option) => option
@@ -38,8 +55,9 @@ export async function execute(interaction) {
           });
           return;
         }
-        const embed = category ? helpCategoryEmbed(category.key, interaction.guildId, interaction.user?.id) : null;
+        const embed = category ? helpCategoryEmbed(category.key, interaction.guildId) : null;
         if (embed) {
+          if (category.key === 'secret') addOwnerSecretHint(embed, interaction.user?.id);
           await respond(interaction, { embeds: [embed], components: [helpBackRow()] });
           return;
         }
@@ -51,7 +69,8 @@ export async function execute(interaction) {
         });
         return;
       }
-      const payload = helpMenuPayload(interaction.guildId, interaction.user?.id);
+      const payload = helpMenuPayload(interaction.guildId);
+      if (payload.embeds[1]) addOwnerSecretHint(payload.embeds[1], interaction.user?.id);
       // Keep the dashboard hint without crowding the category list.
       payload.embeds[0].setFooter({ text: `Dashboard: ${config.publicUrl}${prefix}`.slice(0, 2048) });
       await respond(interaction, payload);
