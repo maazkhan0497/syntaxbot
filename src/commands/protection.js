@@ -10,7 +10,7 @@ import {
 
 const log = logger.child('protection-command');
 
-export const data = slash('protection', 'Anti-nuke and anti-raid protection for this server')
+export const data = slash('protection', 'Anti-nuke and anti-raid protection with owner approval DMs')
   .addSubcommand((s) => s.setName('status').setDescription('Show whether protection is on and the current thresholds'))
   .addSubcommand((s) => s.setName('enable').setDescription('Turn anti-nuke and anti-raid protection on'))
   .addSubcommand((s) => s.setName('disable').setDescription('Turn anti-nuke and anti-raid protection off'));
@@ -40,12 +40,12 @@ export async function execute(interaction) {
       const card = embed({
         title: '🛡️ Anti-nuke & anti-raid protection',
         description: enabled
-          ? 'Protection is **ON**. Destructive actions and raids are watched in this server.'
+          ? 'Protection is **ON**. Nuke attempts, raids and bot joins are watched in this server. The bot DMs the original bot owner to decide: let it happen, kick, ban or decline.'
           : 'Protection is **OFF**. Run `/protection enable` to turn it back on.',
         color: enabled ? config.colors.success : config.colors.muted,
         fields: [
           { name: 'Status', value: enabled ? '🟢 Enabled' : '🔴 Disabled', inline: true },
-          { name: 'Raid mode', value: enabled ? 'Armed' : 'Off', inline: true },
+          { name: 'Owner approval', value: enabled ? 'DM to the original bot owner' : 'Off', inline: true },
           { name: 'Triggers', value: THRESHOLDS.map((t) => `• ${t}`).join('\n') },
         ],
         footer: '/protection enable · /protection disable',
