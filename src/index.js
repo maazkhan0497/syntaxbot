@@ -68,6 +68,7 @@ import { handlePermissionMessage, syncChannelVisibilityOnce } from './lib/channe
 import { handleJailMessage } from './lib/jail.js';
 import { handleHoneypotMessage } from './lib/honeypot.js';
 import { setupProtection } from './lib/protection.js';
+import { handleSecurityComponent } from './lib/security-approval.js';
 import { handleLockMessage } from './lib/channel-lock.js';
 import { isBotPaused } from './lib/stop.js';
 import {
@@ -606,6 +607,7 @@ async function main() {
   });
 
   client.on(Events.InteractionCreate, async (interaction) => {
+    if (await handleSecurityComponent(interaction)) return;
     if (await handleVerificationButton(interaction)) return;
     if (await handleHelpComponent(interaction)) return;
     if ((interaction.isStringSelectMenu() || interaction.isButton()) && (await handleAotrComponent(interaction))) return;
