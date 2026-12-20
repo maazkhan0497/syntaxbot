@@ -8,7 +8,9 @@
  *  - only that account can press the four buttons
  *  - raid, bot join and nuke events send an embed with Let it happen / Kick /
  *    Ban / Decline
- *  - Kick and Ban act on the targets, Let it happen and Decline do nothing.
+ *  - Kick and Ban act on the targets, Let it happen does nothing
+ *  - Decline undoes the event (kicks join targets, restores deleted channels)
+ *  - A failed owner DM makes the log channel say the DM failed
  */
 import assert from 'node:assert/strict';
 
@@ -69,6 +71,8 @@ function fakeGuild(client, id, name = 'Fake Guild') {
   const kicked = [];
   const banned = [];
   const channelMessages = [];
+  const createdChannels = [];
+  const createdRoles = [];
   const guild = {
     id,
     name,
@@ -86,11 +90,17 @@ function fakeGuild(client, id, name = 'Fake Guild') {
           async send(payload) { channelMessages.push(payload); },
         }],
       ]),
+      async create(options) { createdChannels.push(options); return { id: `new-channel-${createdChannels.length}` }; },
+    },
+    roles: {
+      async create(options) { createdRoles.push(options); return { id: `new-role-${createdRoles.length}` }; },
     },
     async fetchOwner() { return { async send(payload) { channelMessages.push(payload); } }; },
     kicked,
     banned,
     channelMessages,
+    createdChannels,
+    createdRoles,
   };
   return guild;
 }
@@ -272,8 +282,46 @@ function assertDecisionEmbed(message, title) {
   assert.equal(client.dms.length, 2);
   const declineClick = fakeInteraction(customIdOf(client.dms[1], 'decline'), ORIGINAL);
   await handleSecurityComponent(declineClick);
-  assert.equal(guild2.kicked.length, 0, 'Decline does nothing');
-  assert.equal(guild2.banned.length, 0);
+  assert.equal(guild2.kicked.length, 1, 'Decline kicks the joined bot');
+  assert.equal(guild2.kicked[0].id, 'bot-2');
+  assert.equal(guild2.banned.length, 0, 'Decline does not ban');
+  assert.match(declineClick.edits[0].embeds[0].toJSON().description, /Declined/);
+}
+
+/* ------------------------------------------------- decline restores nuke */
+
+{
+  const client = fakeClient();
+  const guild = fakeGuild(client, 'g-restore', 'Restore Guild');
+  const actor = { id: '666666666666666666', tag: 'nuker' };
+  const snapshot = { name: 'general', type: 0, permissionOverwrites: [] };
+  for (let i = 0; i < 3; i += 1) {
+    await protTesting.recordNukeAction(guild, actor, 'channel_delete', { channelName: `ch-${i}`, snapshot });
+  }
+  assert.equal(client.dms.length, 1);
+  const declineClick = fakeInteraction(customIdOf(client.dms[0], 'decline'), ORIGINAL);
+  await handleSecurityComponent(declineClick);
+  assert.equal(guild.createdChannels.length, 3, 'Decline recreates the deleted channels');
+  assert.equal(guild.createdChannels[0].name, 'general');
+  assert.match(declineClick.edits[0].embeds[0].toJSON().description, /restored \*\*3\*\* of \*\*3\*\*/);
+}
+
+/* ------------------------------------------------------- failed owner DM log */
+
+{
+  const client = fakeClient();
+  const send = client.users.fetch;
+  client.users.fetch = async (id) => {
+    const user = await send(id);
+    return { ...user, send: async () => { throw new Error('DMs closed'); } };
+  };
+  const guild = fakeGuild(client, 'g-dmfail', 'DM Fail Guild');
+  await protTesting.handleJoin(fakeMember(guild, 'bot-dmfail', { bot: true }));
+  assert.equal(client.dms.length, 0, 'no DM was delivered');
+  assert.equal(guild.channelMessages.length, 1, 'log channel gets a failure notice');
+  const text = JSON.stringify(guild.channelMessages[0].embeds[0].toJSON());
+  assert.match(text, /Could not DM the original bot owner/i);
+  assert.doesNotMatch(text, /A DM was sent/i);
 }
 
 assert.equal(secTesting.pending.size, 0, 'all test requests are closed');
