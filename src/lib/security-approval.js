@@ -8,7 +8,9 @@
  *   Let it happen  — allow the event, no action
  *   Kick           — kick the target member(s)
  *   Ban            — ban the target member(s)
- *   Decline        — close the alert, no action
+ *   Decline        — deny the event and undo it as far as possible
+ *                    (kick joined bot/raid targets, restore deleted
+ *                    channels and roles)
  *
  * Only that original owner can press the buttons. Runtime owners added with
  * `/botowner` do not get these DMs and cannot answer them. If the owner does
@@ -237,7 +239,7 @@ export async function handleSecurityComponent(interaction) {
     allow: 'Allowed — let it happen',
     kick: 'Kicked',
     ban: 'Banned',
-    decline: 'Declined',
+    decline: 'Declined — event undone',
   };
   const embed = buildEmbed({
     guild: { id: request.guildId, name: request.guildName },
