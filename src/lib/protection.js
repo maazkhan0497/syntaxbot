@@ -6,6 +6,9 @@
  * When a nuke, a raid or a bot join is detected, the bot does not punish
  * anyone on its own. It sends a DM embed to the original bot owner with
  * buttons: Let it happen, Kick, Ban, Decline. Only that owner can answer.
+ *
+ * Let it happen = allow with no action. Decline = deny and undo what can be
+ * undone: kick joined bot/raid targets and restore deleted channels/roles.
  */
 import { Events, EmbedBuilder } from 'discord.js';
 import { getDb } from './db.js';
@@ -32,6 +35,65 @@ const raidTargets = new Map();
 const alerted = new Set();
 
 function now() { return Date.now(); }
+
+function snapshotChannel(channel) {
+  const overwrites = [...(channel.permissionOverwrites?.cache?.values?.() || [])].map((entry) => ({
+    id: String(entry.id),
+    type: typeof entry.type === 'number' ? entry.type : (entry.type === 'member' ? 1 : 0),
+    allow: entry.allow?.bitfield ?? entry.allow,
+    deny: entry.deny?.bitfield ?? entry.deny,
+  }));
+  return {
+    name: channel.name,
+    type: channel.type,
+    parent: channel.parentId ?? null,
+    topic: channel.topic ?? undefined,
+    nsfw: channel.nsfw ?? undefined,
+    bitrate: channel.bitrate ?? undefined,
+    userLimit: channel.userLimit ?? undefined,
+    permissionOverwrites: overwrites,
+  };
+}
+
+function snapshotRole(role) {
+  return {
+    name: role.name,
+    color: role.color,
+    hoist: role.hoist,
+    mentionable: role.mentionable,
+    permissions: role.permissions,
+    position: role.rawPosition ?? role.position,
+    unicodeEmoji: role.unicodeEmoji ?? undefined,
+  };
+}
+
+async function restoreSnapshots(guild, actions) {
+  let total = 0;
+  let restored = 0;
+  for (const action of actions) {
+    if (!action.snapshot) continue;
+    try {
+      if (action.type === 'channel_delete' && guild.channels?.create) {
+        total += 1;
+        await guild.channels.create(action.snapshot);
+        restored += 1;
+      } else if (action.type === 'role_delete' && guild.roles?.create) {
+        total += 1;
+        await guild.roles.create(action.snapshot);
+        restored += 1;
+      }
+    } catch (error) {
+      log.warn(`could not restore ${action.type} in ${guild.id}: ${error?.message || error}`);
+    }
+  }
+  return { total, restored, failed: total - restored };
+}
+
+function dmAlertText(requestId) {
+  return requestId
+    ? 'A DM was sent to the original bot owner for a decision.'
+    : 'Could not DM the original bot owner. No decision DM was sent.';
+}
 
 function isTrusted(guild, actor) {
   if (!actor) return true;
@@ -142,7 +204,7 @@ export async function recordNukeAction(guild, actor, type, context = {}) {
   const state = getState(guild.id);
   if (!state.has(actor.id)) state.set(actor.id, []);
   const list = pruneActions(state, actor.id);
-  list.push({ type, ts: now() });
+  list.push({ type, ts: now(), snapshot: context.snapshot || null });
   state.set(actor.id, list);
 
   const channelDeletes = list.filter((a) => a.type === 'channel_delete').length;
@@ -167,15 +229,9 @@ export async function recordNukeAction(guild, actor, type, context = {}) {
     `${channelDeletes} channel deletes · ${roleDeletes} role deletes · ${webhookDeletes} webhook deletes`,
     `${bans} bans · ${kicks} kicks · ${list.length} actions in ${NUKE_WINDOW_MS / 1000}s`,
   ].join('\n');
+  const actions = [...list];
 
-  await alert(
-    guild,
-    'Anti-nuke detected',
-    `**${tag}** did **${trigger}**.\n${detail}\nA DM was sent to the bot owner for a decision.`,
-    `nuke:${actor.id}`,
-  );
-
-  await requestOwnerDecision(guild.client, {
+  const requestId = await requestOwnerDecision(guild.client, {
     guild,
     kind: 'nuke',
     key: actor.id,
@@ -196,7 +252,10 @@ export async function recordNukeAction(guild, actor, type, context = {}) {
         const ok = await banTarget(guild, actor.id, `Anti-nuke: ${trigger}`);
         summary = ok ? `Banned **${tag}**.` : `Could not ban **${tag}** (check my permissions and role position).`;
       } else if (action === 'decline') {
-        summary = 'Declined — no action taken.';
+        const { total, restored, failed } = await restoreSnapshots(guild, actions);
+        summary = total
+          ? `Declined — restored **${restored}** of **${total}** deleted channel/role${total === 1 ? '' : 's'}${failed ? ` · **${failed}** failed` : ''}.`
+          : 'Declined — nothing could be restored (no deleted channel or role to undo).';
       } else if (action === 'timeout') {
         summary = 'No answer in time — no action taken.';
       }
@@ -204,6 +263,13 @@ export async function recordNukeAction(guild, actor, type, context = {}) {
       return summary;
     },
   });
+
+  await alert(
+    guild,
+    'Anti-nuke detected',
+    `**${tag}** did **${trigger}**.\n${detail}\n${dmAlertText(requestId)}`,
+    `nuke:${actor.id}`,
+  );
 }
 
 async function handleJoin(member) {
@@ -214,13 +280,7 @@ async function handleJoin(member) {
   // Any bot that joins gets its own owner request.
   if (member.user?.bot) {
     if (member.id === client?.user?.id) return;
-    await alert(
-      guild,
-      'Bot joined',
-      `**${tag}** joined the server.\nA DM was sent to the bot owner for a decision.`,
-      `bot-join:${member.id}`,
-    );
-    await requestOwnerDecision(client, {
+    const requestId = await requestOwnerDecision(client, {
       guild,
       kind: 'bot_join',
       key: member.id,
@@ -238,13 +298,16 @@ async function handleJoin(member) {
       onDecision: async (action) => {
         let summary = 'Allowed — the bot can stay.';
         if (action === 'kick') {
-          const ok = await kickTarget(guild, member.id, 'Bot join declined by the bot owner');
+          const ok = await kickTarget(guild, member.id, 'Bot join kicked by the bot owner');
           summary = ok ? `Kicked **${tag}**.` : `Could not kick **${tag}** (check my permissions and role position).`;
         } else if (action === 'ban') {
           const ok = await banTarget(guild, member.id, 'Bot join banned by the bot owner');
           summary = ok ? `Banned **${tag}**.` : `Could not ban **${tag}** (check my permissions and role position).`;
         } else if (action === 'decline') {
-          summary = 'Declined — no action taken.';
+          const ok = await kickTarget(guild, member.id, 'Bot join declined by the bot owner');
+          summary = ok
+            ? `Declined — kicked **${tag}** and removed the bot from the server.`
+            : `Declined — could not kick **${tag}** (check my permissions and role position).`;
         } else if (action === 'timeout') {
           summary = 'No answer in time — no action taken.';
         }
@@ -252,6 +315,12 @@ async function handleJoin(member) {
         return summary;
       },
     });
+    await alert(
+      guild,
+      'Bot joined',
+      `**${tag}** joined the server.\n${dmAlertText(requestId)}`,
+      `bot-join:${member.id}`,
+    );
     return;
   }
 
@@ -277,13 +346,7 @@ async function handleJoin(member) {
       .slice(-15)
       .map((entry) => `• ${entry.tag} (\`${entry.id}\`)`)
       .join('\n');
-    await alert(
-      guild,
-      'Anti-raid detected',
-      `**${fresh.length}** members joined in ${RAID_WINDOW_MS / 1000}s.\nA DM was sent to the bot owner for a decision.`,
-      'raid',
-    );
-    await requestOwnerDecision(client, {
+    const requestId = await requestOwnerDecision(client, {
       guild,
       kind: 'raid',
       key: '',
@@ -299,7 +362,8 @@ async function handleJoin(member) {
         if (action === 'kick' || action === 'ban') {
           summary = await applyDecisionToTargets(guild, action, targets, `Anti-raid: ${action} by the bot owner`);
         } else if (action === 'decline') {
-          summary = 'Declined — no action taken.';
+          const kickResult = await applyDecisionToTargets(guild, 'kick', targets, 'Anti-raid: declined by the bot owner');
+          summary = `Declined — ${kickResult}`;
         } else if (action === 'timeout') {
           summary = 'No answer in time — no action taken.';
         }
@@ -307,6 +371,12 @@ async function handleJoin(member) {
         return summary;
       },
     });
+    await alert(
+      guild,
+      'Anti-raid detected',
+      `**${fresh.length}** members joined in ${RAID_WINDOW_MS / 1000}s.\n${dmAlertText(requestId)}`,
+      'raid',
+    );
   }
 }
 
@@ -352,7 +422,10 @@ export function setupProtection(client) {
       if (!isProtectionEnabled(guild.id)) return;
       const executor = await getAuditExecutor(guild, 12, channel.id);
       if (!executor || isTrusted(guild, executor)) return;
-      await recordNukeAction(guild, executor, 'channel_delete', { channelName: channel.name });
+      await recordNukeAction(guild, executor, 'channel_delete', {
+        channelName: channel.name,
+        snapshot: snapshotChannel(channel),
+      });
     } catch (error) {
       log.warn(`channel delete handling failed: ${error?.message || error}`);
     }
@@ -365,7 +438,10 @@ export function setupProtection(client) {
       if (!isProtectionEnabled(guild.id)) return;
       const executor = await getAuditExecutor(guild, 32, role.id);
       if (!executor || isTrusted(guild, executor)) return;
-      await recordNukeAction(guild, executor, 'role_delete', { roleName: role.name });
+      await recordNukeAction(guild, executor, 'role_delete', {
+        roleName: role.name,
+        snapshot: snapshotRole(role),
+      });
     } catch (error) {
       log.warn(`role delete handling failed: ${error?.message || error}`);
     }
