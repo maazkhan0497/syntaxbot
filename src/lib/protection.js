@@ -2,14 +2,20 @@
  * Automatic anti-nuke and anti-raid protection.
  *
  * Runs in every guild by default. No command needed to turn it on.
+ *
+ * When a nuke, a raid or a bot join is detected, the bot does not punish
+ * anyone on its own. It sends a DM embed to the original bot owner with
+ * buttons: Let it happen, Kick, Ban, Decline. Only that owner can answer.
  */
-import { Events, PermissionsBitField, EmbedBuilder } from 'discord.js';
+import { Events, EmbedBuilder } from 'discord.js';
 import { getDb } from './db.js';
 import { logger } from './logger.js';
 import { isBotOwner } from './owners.js';
+import {
+  addPendingTargets, isRequestPending, requestOwnerDecision,
+} from './security-approval.js';
 
 const log = logger.child('protection');
-const FLAGS = PermissionsBitField.Flags;
 
 const NUKE_WINDOW_MS = 15_000;
 const NUKE_THRESHOLD = 5;
@@ -19,19 +25,17 @@ const BAN_THRESHOLD = 5;
 const KICK_THRESHOLD = 5;
 const RAID_WINDOW_MS = 30_000;
 const RAID_JOIN_THRESHOLD = 10;
-const RAID_LOCK_MS = 5 * 60 * 1000;
-const NEW_ACCOUNT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 const nukeActions = new Map();
 const raidJoins = new Map();
-const raidMode = new Map();
+const raidTargets = new Map();
 const alerted = new Set();
 
 function now() { return Date.now(); }
 
 function isTrusted(guild, actor) {
   if (!actor) return true;
-  if (actor.id === guild.client.user.id) return true;
+  if (actor.id === guild.client?.user?.id) return true;
   if (actor.id === guild.ownerId) return true;
   if (isBotOwner(actor.id)) return true;
   return false;
@@ -73,11 +77,11 @@ async function findLogChannel(guild) {
   return preferred || candidates[0] || null;
 }
 
-async function alert(guild, title, description) {
-  const key = `${guild.id}:${title}`;
+async function alert(guild, title, description, dedupe = title) {
+  const key = `${guild.id}:${dedupe}`;
   if (alerted.has(key)) return;
   alerted.add(key);
-  setTimeout(() => alerted.delete(key), 60_000);
+  setTimeout(() => alerted.delete(key), 60_000).unref?.();
   try {
     const channel = await findLogChannel(guild);
     const embed = new EmbedBuilder()
@@ -88,7 +92,7 @@ async function alert(guild, title, description) {
     if (channel) {
       await channel.send({ embeds: [embed] }).catch(() => {});
     } else {
-      const owner = await guild.fetchOwner().catch(() => null);
+      const owner = await guild.fetchOwner?.().catch(() => null);
       if (owner) await owner.send({ embeds: [embed] }).catch(() => {});
     }
   } catch (error) {
@@ -96,25 +100,43 @@ async function alert(guild, title, description) {
   }
 }
 
-async function banActor(guild, actor, reason) {
-  if (!actor) return false;
-  if (isTrusted(guild, actor)) return false;
-  const me = guild.members.me;
-  if (!me?.permissions?.has?.(FLAGS.BanMembers)) {
-    await alert(guild, 'Anti-nuke: missing permission', 'I need **Ban Members** to stop the attack. Grant it and I will act.');
-    return false;
-  }
+async function kickTarget(guild, targetId, reason) {
   try {
-    await guild.members.ban(actor.id, { reason });
-    log.warn(`banned ${actor.tag || actor.id} in ${guild.id}: ${reason}`);
+    await guild.members.kick(targetId, { reason });
+    log.warn(`kicked ${targetId} in ${guild.id}: ${reason}`);
     return true;
   } catch (error) {
-    log.warn(`could not ban ${actor.id} in ${guild.id}: ${error?.message || error}`);
+    log.warn(`could not kick ${targetId} in ${guild.id}: ${error?.message || error}`);
     return false;
   }
 }
 
-async function recordNukeAction(guild, actor, type) {
+async function banTarget(guild, targetId, reason) {
+  try {
+    await guild.members.ban(targetId, { reason });
+    log.warn(`banned ${targetId} in ${guild.id}: ${reason}`);
+    return true;
+  } catch (error) {
+    log.warn(`could not ban ${targetId} in ${guild.id}: ${error?.message || error}`);
+    return false;
+  }
+}
+
+async function applyDecisionToTargets(guild, action, targets, reason) {
+  let done = 0;
+  for (const target of targets) {
+    const ok = action === 'ban'
+      ? await banTarget(guild, target.id, reason)
+      : await kickTarget(guild, target.id, reason);
+    if (ok) done += 1;
+  }
+  const verb = action === 'ban' ? 'Banned' : 'Kicked';
+  const failed = targets.length - done;
+  return `${verb} **${done}** of **${targets.length}** target${targets.length === 1 ? '' : 's'}${failed ? ` · **${failed}** failed (check my permissions and role position)` : ''}.`;
+}
+
+/** Record one destructive action; ask the original owner when it looks like a nuke. */
+export async function recordNukeAction(guild, actor, type, context = {}) {
   if (!guild || !actor) return;
   if (isTrusted(guild, actor)) return;
   const state = getState(guild.id);
@@ -127,6 +149,7 @@ async function recordNukeAction(guild, actor, type) {
   const roleDeletes = list.filter((a) => a.type === 'role_delete').length;
   const bans = list.filter((a) => a.type === 'ban').length;
   const kicks = list.filter((a) => a.type === 'kick').length;
+  const webhookDeletes = list.filter((a) => a.type === 'webhook_delete').length;
 
   let trigger = null;
   if (list.length >= NUKE_THRESHOLD) trigger = 'mass destructive actions';
@@ -136,87 +159,154 @@ async function recordNukeAction(guild, actor, type) {
   if (kicks >= KICK_THRESHOLD) trigger = 'mass kicks';
 
   if (!trigger) return;
-
-  const banned = await banActor(guild, actor, `Anti-nuke: ${trigger}`);
-  await alert(
-    guild,
-    'Anti-nuke triggered',
-    `**${actor.tag || actor.id}** was ${banned ? 'banned' : 'NOT banned (check permissions)'} for ${trigger}.\nActions in last 15s: ${list.length} (${channelDeletes} channel deletes, ${roleDeletes} role deletes, ${bans} bans, ${kicks} kicks).`,
-  );
+  if (isRequestPending(guild.id, 'nuke', actor.id)) return;
   state.delete(actor.id);
-}
 
-async function triggerRaidMode(guild) {
-  if (raidMode.has(guild.id)) return;
-  raidMode.set(guild.id, { until: now() + RAID_LOCK_MS, lockedChannels: [] });
-  log.warn(`raid mode activated in ${guild.id}`);
-
-  try {
-    await guild.setVerificationLevel(4);
-  } catch (error) {
-    log.warn(`could not raise verification level in ${guild.id}: ${error?.message || error}`);
-  }
-
-  const locked = [];
-  for (const channel of guild.channels.cache.values()) {
-    if (!channel.isTextBased?.()) continue;
-    if (channel.isThread?.()) continue;
-    try {
-      await channel.permissionOverwrites.edit(guild.roles.everyone, { SendMessages: false }, { reason: 'Anti-raid lockdown' });
-      locked.push(channel.id);
-    } catch {
-      /* ignore */
-    }
-  }
-  raidMode.get(guild.id).lockedChannels = locked;
+  const tag = actor.tag || actor.username || actor.id;
+  const detail = [
+    `${channelDeletes} channel deletes · ${roleDeletes} role deletes · ${webhookDeletes} webhook deletes`,
+    `${bans} bans · ${kicks} kicks · ${list.length} actions in ${NUKE_WINDOW_MS / 1000}s`,
+  ].join('\n');
 
   await alert(
     guild,
-    'Anti-raid triggered',
-    `Raid detected: ${RAID_JOIN_THRESHOLD}+ joins in ${RAID_WINDOW_MS / 1000}s. Verification set to Highest and ${locked.length} channels locked for 5 minutes.`,
+    'Anti-nuke detected',
+    `**${tag}** did **${trigger}**.\n${detail}\nA DM was sent to the bot owner for a decision.`,
+    `nuke:${actor.id}`,
   );
 
-  setTimeout(async () => {
-    const state = raidMode.get(guild.id);
-    if (!state) return;
-    for (const id of state.lockedChannels) {
-      const ch = guild.channels.cache.get(id);
-      if (!ch?.permissionOverwrites?.edit) continue;
-      try {
-        await ch.permissionOverwrites.edit(guild.roles.everyone, { SendMessages: null }, { reason: 'Anti-raid unlock' });
-      } catch {
-        /* ignore */
+  await requestOwnerDecision(guild.client, {
+    guild,
+    kind: 'nuke',
+    key: actor.id,
+    title: 'Anti-nuke detected',
+    description: `**${tag}** did **${trigger}** in this server.\n\nWhat should I do?`,
+    fields: [
+      { name: 'Activity', value: detail },
+      ...(context.channelName ? [{ name: 'Channel', value: `#${context.channelName}` }] : []),
+      ...(context.roleName ? [{ name: 'Role', value: `@${context.roleName}` }] : []),
+    ],
+    targets: [{ id: actor.id, tag }],
+    onDecision: async (action) => {
+      let summary = 'Allowed — no action taken.';
+      if (action === 'kick') {
+        const ok = await kickTarget(guild, actor.id, `Anti-nuke: ${trigger}`);
+        summary = ok ? `Kicked **${tag}**.` : `Could not kick **${tag}** (check my permissions and role position).`;
+      } else if (action === 'ban') {
+        const ok = await banTarget(guild, actor.id, `Anti-nuke: ${trigger}`);
+        summary = ok ? `Banned **${tag}**.` : `Could not ban **${tag}** (check my permissions and role position).`;
+      } else if (action === 'decline') {
+        summary = 'Declined — no action taken.';
+      } else if (action === 'timeout') {
+        summary = 'No answer in time — no action taken.';
       }
-    }
-    raidMode.delete(guild.id);
-    await alert(guild, 'Anti-raid ended', 'Channels unlocked and raid mode cleared.');
-  }, RAID_LOCK_MS);
+      await alert(guild, 'Anti-nuke decision', `**${tag}** — ${summary}`, `nuke-decision:${actor.id}:${now()}`);
+      return summary;
+    },
+  });
 }
 
 async function handleJoin(member) {
   const guild = member.guild;
+  const client = guild.client;
+  const tag = member.user?.tag || member.user?.username || member.id;
+
+  // Any bot that joins gets its own owner request.
+  if (member.user?.bot) {
+    if (member.id === client?.user?.id) return;
+    await alert(
+      guild,
+      'Bot joined',
+      `**${tag}** joined the server.\nA DM was sent to the bot owner for a decision.`,
+      `bot-join:${member.id}`,
+    );
+    await requestOwnerDecision(client, {
+      guild,
+      kind: 'bot_join',
+      key: member.id,
+      title: 'Bot joined',
+      description: `**${tag}** joined this server.\n\nShould I let it stay?`,
+      fields: [
+        {
+          name: 'Account created',
+          value: member.user?.createdTimestamp
+            ? `<t:${Math.floor(member.user.createdTimestamp / 1000)}:R>`
+            : 'Unknown',
+        },
+      ],
+      targets: [{ id: member.id, tag }],
+      onDecision: async (action) => {
+        let summary = 'Allowed — the bot can stay.';
+        if (action === 'kick') {
+          const ok = await kickTarget(guild, member.id, 'Bot join declined by the bot owner');
+          summary = ok ? `Kicked **${tag}**.` : `Could not kick **${tag}** (check my permissions and role position).`;
+        } else if (action === 'ban') {
+          const ok = await banTarget(guild, member.id, 'Bot join banned by the bot owner');
+          summary = ok ? `Banned **${tag}**.` : `Could not ban **${tag}** (check my permissions and role position).`;
+        } else if (action === 'decline') {
+          summary = 'Declined — no action taken.';
+        } else if (action === 'timeout') {
+          summary = 'No answer in time — no action taken.';
+        }
+        await alert(guild, 'Bot join decision', `**${tag}** — ${summary}`, `bot-join-decision:${member.id}:${now()}`);
+        return summary;
+      },
+    });
+    return;
+  }
+
   if (!raidJoins.has(guild.id)) raidJoins.set(guild.id, []);
   const list = raidJoins.get(guild.id);
   const cutoff = now() - RAID_WINDOW_MS;
-  const fresh = list.filter((t) => t >= cutoff);
-  fresh.push(now());
+  const fresh = list.filter((entry) => entry.ts >= cutoff);
+  const joinEntry = { id: member.id, tag, ts: now() };
+  fresh.push(joinEntry);
   raidJoins.set(guild.id, fresh);
 
-  if (raidMode.has(guild.id)) {
-    const accountAge = now() - (member.user.createdTimestamp || 0);
-    if (accountAge < NEW_ACCOUNT_AGE_MS) {
-      try {
-        await guild.members.ban(member.id, { reason: 'Anti-raid: new account during raid' });
-        await alert(guild, 'Anti-raid ban', `Banned ${member.user.tag} (new account) during raid mode.`);
-      } catch {
-        /* ignore */
-      }
-    }
+  // A raid request is still waiting: keep collecting the new joiners.
+  if (isRequestPending(guild.id, 'raid')) {
+    if (!raidTargets.has(guild.id)) raidTargets.set(guild.id, []);
+    raidTargets.get(guild.id).push({ id: member.id, tag });
+    addPendingTargets(guild.id, 'raid', '', [{ id: member.id, tag }]);
     return;
   }
 
   if (fresh.length >= RAID_JOIN_THRESHOLD) {
-    await triggerRaidMode(guild);
+    raidTargets.set(guild.id, fresh.map((entry) => ({ id: entry.id, tag: entry.tag })));
+    const joinedList = fresh
+      .slice(-15)
+      .map((entry) => `• ${entry.tag} (\`${entry.id}\`)`)
+      .join('\n');
+    await alert(
+      guild,
+      'Anti-raid detected',
+      `**${fresh.length}** members joined in ${RAID_WINDOW_MS / 1000}s.\nA DM was sent to the bot owner for a decision.`,
+      'raid',
+    );
+    await requestOwnerDecision(client, {
+      guild,
+      kind: 'raid',
+      key: '',
+      title: 'Raid detected',
+      description: `**${fresh.length}** members joined in the last ${RAID_WINDOW_MS / 1000} seconds.\n\nWhat should I do with them?`,
+      fields: [{ name: `Recent joins (${fresh.length})`, value: joinedList || '—' }],
+      targets: fresh.map((entry) => ({ id: entry.id, tag: entry.tag })),
+      onDecision: async (action) => {
+        const targets = raidTargets.get(guild.id) || [];
+        raidTargets.delete(guild.id);
+        raidJoins.delete(guild.id);
+        let summary = 'Allowed — no action taken.';
+        if (action === 'kick' || action === 'ban') {
+          summary = await applyDecisionToTargets(guild, action, targets, `Anti-raid: ${action} by the bot owner`);
+        } else if (action === 'decline') {
+          summary = 'Declined — no action taken.';
+        } else if (action === 'timeout') {
+          summary = 'No answer in time — no action taken.';
+        }
+        await alert(guild, 'Anti-raid decision', summary, `raid-decision:${now()}`);
+        return summary;
+      },
+    });
   }
 }
 
@@ -262,7 +352,7 @@ export function setupProtection(client) {
       if (!isProtectionEnabled(guild.id)) return;
       const executor = await getAuditExecutor(guild, 12, channel.id);
       if (!executor || isTrusted(guild, executor)) return;
-      await recordNukeAction(guild, executor, 'channel_delete');
+      await recordNukeAction(guild, executor, 'channel_delete', { channelName: channel.name });
     } catch (error) {
       log.warn(`channel delete handling failed: ${error?.message || error}`);
     }
@@ -275,7 +365,7 @@ export function setupProtection(client) {
       if (!isProtectionEnabled(guild.id)) return;
       const executor = await getAuditExecutor(guild, 32, role.id);
       if (!executor || isTrusted(guild, executor)) return;
-      await recordNukeAction(guild, executor, 'role_delete');
+      await recordNukeAction(guild, executor, 'role_delete', { roleName: role.name });
     } catch (error) {
       log.warn(`role delete handling failed: ${error?.message || error}`);
     }
@@ -331,3 +421,10 @@ export function setupProtection(client) {
 
   log.info('protection enabled for all guilds');
 }
+
+export const __testing = {
+  handleJoin, recordNukeAction, isTrusted, getAuditExecutor, alert,
+  nukeActions, raidJoins, raidTargets,
+  NUKE_THRESHOLD, CHANNEL_DELETE_THRESHOLD, ROLE_DELETE_THRESHOLD, BAN_THRESHOLD, KICK_THRESHOLD,
+  RAID_WINDOW_MS, RAID_JOIN_THRESHOLD,
+};
