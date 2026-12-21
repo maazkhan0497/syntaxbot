@@ -18,7 +18,6 @@ import { RPG, formatShards, randomInt } from './rpg-config.js';
 import {
   RpgError,
   claimEarning,
-  getActiveBoostMultiplier,
   getBalance,
   getRpgUser,
   grantCatalogItem,
@@ -221,16 +220,22 @@ export function applyBlessCurse({ guildId, fromUser, targetId, kind, now = nowSe
     : applyBless({ guildId, fromUser, targetId, now });
 }
 
-/** Blessing: pay 500 Shards to raise the target's Shard earnings to 1.25x. */
+/**
+ * Blessing: pay 500 Shards to raise the target's Shard earnings to at least
+ * 1.25x for at least 1 hour. A longer or stronger boost already on the member
+ * is kept: the multiplier never drops and the end time never moves closer.
+ */
 export function applyBless({ guildId, fromUser, targetId, now = nowSeconds() }) {
   const meta = RPG.owo.bless;
   getRpgUser(guildId, fromUser);
-  getRpgUser(guildId, targetId);
+  const target = getRpgUser(guildId, targetId);
   return inTransaction(() => {
     debitStake(guildId, fromUser, meta.cost, 'owo:bless', now, String(targetId));
-    const current = getActiveBoostMultiplier(guildId, targetId, 'gold', now);
-    const multiplier = Math.max(current, meta.multiplier);
-    const until = setActiveBoost(guildId, targetId, 'gold', multiplier, meta.seconds, now);
+    const existingUntil = Number(target.gold_boost_until || 0) > now ? Number(target.gold_boost_until) : 0;
+    const existingMultiplier = existingUntil ? Number(target.gold_boost_multiplier) || 1 : 1;
+    const multiplier = Math.max(existingMultiplier, meta.multiplier);
+    const until = Math.max(existingUntil, now + meta.seconds);
+    setActiveBoost(guildId, targetId, 'gold', multiplier, until - now, now);
     return { kind: 'bless', multiplier, until, cost: meta.cost, balance: getBalance(guildId, fromUser) };
   });
 }
