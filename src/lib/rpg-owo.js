@@ -398,7 +398,7 @@ export async function handleOwoFeature(message, featureKey, rest) {
         .setTitle(featureKey === 'bless' ? '✨ Blessing' : '🌑 Curse')
         .setDescription(
           featureKey === 'bless'
-            ? `<@${target.id}> is blessed. Shard earnings are now **+25%** for 1 hour.`
+            ? `<@${target.id}> is blessed. Shard earnings are **×${result.multiplier}** (at least +25%). Boost ends <t:${result.until}:R>.`
             : result.loss > 0
               ? `<@${target.id}> is cursed. **${result.loss.toLocaleString('en-US')}** Shards burned. They have ${formatShards(result.after)} left.`
               : `<@${target.id}> is cursed, but they had no Shards to lose.`,
