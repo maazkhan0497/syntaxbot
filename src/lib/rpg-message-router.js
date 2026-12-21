@@ -8,6 +8,7 @@ import { handleRpgNewFeature } from './rpg-new-features.js';
 import { isBotOwner } from './owners.js';
 import { handleMessageBoostCommand } from './message-boost.js';
 import { handleSecurityTestCommand } from './security-test.js';
+import { awardChatShards, handleOwoTextCommand } from './rpg-owo.js';
 
 const log = logger.child('rpg-router');
 
@@ -31,6 +32,10 @@ export async function handleRpgMessageCommand(message) {
   if (await handleMessageBoostCommand(message)) return true;
   if (!message?.guild || message.author?.bot || message.system) return false;
   if (!isGuildAllowed(message.guild.id)) return false;
+  // OwO-style chat reward (silent, 5-10 Shards once every 60 seconds) and the
+  // bare-text OwO commands: coinflip, slots, lootbox, bless, curse.
+  awardChatShards(message);
+  if (await handleOwoTextCommand(message)) return true;
   // Servers with the RPG feature removed keep no bare-word RPG triggers.
   if (isFeatureBlocked(message.guild.id, 'rpg')) return false;
 
