@@ -36,6 +36,7 @@
     "generate:xp-icons": "node scripts/generate-xp-icons.js",
     "validate:xp-icons": "node scripts/validate-xp-icons.js",
     "check:protection": "node scripts/check-protection.js",
+    "check:owo": "node scripts/check-owo.js",
     "check:verification": "node scripts/check-verification.js",
     "check:verify": "node scripts/check-verify.js",
     "check:prefix": "node scripts/check-prefix.js",
