@@ -19,6 +19,7 @@ export const DEFAULT_GUILD = {
   event_types: '[]',
   mentions_enabled: 1,
   links_enabled: 1,
+  simple_mode: 0,
 };
 
 const guildCache = new Map();

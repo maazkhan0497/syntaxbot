@@ -173,7 +173,7 @@ async function syncCommandRegistration(bot) {
   for (const guild of bot.guilds.cache.values()) {
     if (!isGuildAllowed(guild.id)) continue;
     try {
-      await guild.commands.set(commandRegistry.commandPayload);
+      await guild.commands.set(commandRegistry.commandsForGuild(guild.id));
       updated += 1;
     } catch (error) {
       log.warn(`could not register commands in ${guild.name} (${guild.id}): ${error.message}`);
@@ -747,7 +747,7 @@ export function createApp(client) {
     );
   });
 
-  app.post('/dashboard/:guildId/settings', requireAuth, requireGuild, (req, res) => {
+  app.post('/dashboard/:guildId/settings', requireAuth, requireGuild, async (req, res) => {
     const guildId = req.guildMeta.id;
     const premium = isPremiumGuild(guildId);
     const limits = limitsFor(premium);
@@ -780,10 +780,14 @@ export function createApp(client) {
       interval_max: intervalMax,
       mentions_enabled: bool(req.body.mentions_enabled),
       links_enabled: bool(req.body.links_enabled),
+      simple_mode: bool(req.body.simple_mode),
       autogen_types: JSON.stringify(allowedTypes),
     });
     for (const channel of activeChannels(guildId)) resetChannelTimer(guildId, channel.channel_id);
+    // Simple mode changes the Discord slash list, so sync it right away.
+    const sync = await syncCommandRegistration(client);
     flash(req, 'ok', 'Settings saved.');
+    if (!sync.ok && sync.reason) flash(req, 'error', sync.reason);
     res.redirect(`/dashboard/${guildId}/settings`);
   });
 

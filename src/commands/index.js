@@ -5,6 +5,7 @@ import { logger } from '../lib/logger.js';
 import { canonicalCommandName, getCommandRenames } from '../lib/command-names.js';
 import { applyOverrideToPayload } from '../lib/command-overrides.js';
 import { blockedFeatureFor, blockedFeatureReply } from '../lib/guild-features.js';
+import { isSimpleMode, isSimpleCommand } from '../lib/simple-mode.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const EXCLUDED = new Set([
@@ -108,6 +109,15 @@ export function canonicalPayloads() {
 /** Look up a command by its registered or canonical name. */
 export function getCommand(name) {
   return commands.get(canonicalCommandName(name)) || commands.get(String(name));
+}
+
+/**
+ * The slash command payload for one guild. Simple mode returns only the small
+ * core list; every other guild gets the full list.
+ */
+export function commandsForGuild(guildId) {
+  if (!isSimpleMode(guildId)) return commandPayload;
+  return commandPayload.filter((json) => isSimpleCommand(canonicalCommandName(json.name)));
 }
 
 log.info(`loaded ${commands.size} commands`);

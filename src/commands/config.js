@@ -68,6 +68,13 @@ const links = new SlashCommandSubcommandBuilder()
   .setDescription('Allow or neutralise links in generated content')
   .addBooleanOption((option) => option.setName('enabled').setDescription('Leave empty to flip the current value'));
 
+const simple = new SlashCommandSubcommandBuilder()
+  .setName('simple')
+  .setDescription('Simple mode: show only a small clean list of slash commands')
+  .addBooleanOption((option) =>
+    option.setName('enabled').setDescription('On = only the simple command list. Off = full bot').setRequired(true),
+  );
+
 const ai = new SlashCommandSubcommandBuilder()
   .setName('ai')
   .setDescription('Pause or resume the bot\'s AI/chat replies in this server')
@@ -140,7 +147,8 @@ export const data = slash('config', 'View and change bot configuration')
   .addSubcommand(ai)
   .addSubcommand(tickets)
   .addSubcommand(mentions)
-  .addSubcommand(links);
+  .addSubcommand(links)
+  .addSubcommand(simple);
 
 export async function execute(interaction) {
   const lang = langOf(interaction);
@@ -196,6 +204,7 @@ export async function execute(interaction) {
           },
           { name: 'Mentions', value: settings.mentions_enabled ? c(lang, 'on') : c(lang, 'off'), inline: true },
           { name: 'Links', value: settings.links_enabled ? c(lang, 'on') : c(lang, 'off'), inline: true },
+          { name: 'Simple mode', value: settings.simple_mode || config.simpleMode ? c(lang, 'on') : c(lang, 'off'), inline: true },
           { name: 'AI replies', value: isBotPaused(interaction.guildId) ? 'Paused' : 'Running', inline: true },
           { name: 'Ticket log channel', value: ticketLogChannel, inline: true },
           { name: 'Ticket category', value: ticketCategory, inline: true },
@@ -221,6 +230,48 @@ export async function execute(interaction) {
         return;
       }
       if (!(await cooldownGate(interaction, 'config', lang))) return;
+
+      if (sub === 'simple') {
+        const enabled = Boolean(interaction.options.getBoolean('enabled', true));
+        updateGuildSettings(interaction.guildId, { simple_mode: enabled ? 1 : 0 });
+        let registered = null;
+        try {
+          const { commandsForGuild } = await import('./index.js');
+          const payload = commandsForGuild(interaction.guildId);
+          if (interaction.guild) {
+            await interaction.guild.commands.set(payload);
+            registered = payload.length;
+          }
+        } catch {
+          // The setting is saved. Discord will get the new list on the next start.
+        }
+        const forced = config.simpleMode;
+        const fields = [];
+        if (enabled) {
+          fields.push({
+            name: 'Kept commands',
+            value: '`/help` · `/balance` `/daily` `/work` `/give` `/shop` `/inventory` · `/ban` `/kick` `/warn` `/timeout` · `/welcome` `/role` · `/ticket` `/tickethelp` · `/protection` · `/rank` `/xp` `/xpleaderboard` · `/config`',
+          });
+          fields.push({ name: 'Typed commands', value: 'Off. Members use slash commands only.' });
+        }
+        if (forced) {
+          fields.push({ name: 'Note', value: 'SIMPLE_MODE=true in the bot settings keeps simple mode on for every server.' });
+        }
+        await respond(interaction, {
+          embeds: [
+            embed({
+              title: enabled ? 'Simple mode is on' : 'Simple mode is off',
+              color: config.colors.brand,
+              description: enabled
+                ? `This server now shows **${registered ?? 'only the core'}** slash commands. Use \`/help\` to see the clean list.`
+                : 'The full command list is back. Typed commands work again.',
+              fields,
+            }),
+          ],
+          ephemeral: true,
+        });
+        return;
+      }
 
       if (sub === 'ai') {
         const enabled = interaction.options.getBoolean('enabled', true);

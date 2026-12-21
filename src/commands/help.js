@@ -4,7 +4,8 @@
  * commands. The categories live in lib/help-menu.js.
  */
 import { getGuildSettings } from '../lib/store.js';
-import { HELP_CATEGORIES, helpCategoryEmbed, helpCategoryByKey, helpMenuPayload, helpBackRow } from '../lib/help-menu.js';
+import { HELP_CATEGORIES, helpCategoryEmbed, helpCategoryByKey, helpMenuPayload, helpBackRow, simpleHelpEmbed } from '../lib/help-menu.js';
+import { isSimpleMode } from '../lib/simple-mode.js';
 import { config } from '../lib/config.js';
 import { blockedHelpCategories } from '../lib/guild-features.js';
 import { isPrimaryOwner } from '../lib/owners.js';
@@ -43,6 +44,14 @@ export async function execute(interaction) {
       // `/help` is public: it works in DMs (no guild) and outside the private
       // bot's own server, and the menu is posted visibly so anyone in the
       // channel can read it and browse the categories.
+      // Simple mode shows one clean embed with only the simple commands.
+      if (interaction.guildId && isSimpleMode(interaction.guildId)) {
+        await respond(interaction, {
+          embeds: [simpleHelpEmbed(interaction.guildId)],
+          allowedMentions: { parse: [] },
+        });
+        return;
+      }
       const settings = interaction.guildId ? getGuildSettings(interaction.guildId) : { prefix: null };
       const prefix = settings.prefix ? ` · legacy prefix \`${settings.prefix}\`` : '';
       const requested = interaction.options.getString('category');

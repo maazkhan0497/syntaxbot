@@ -10,7 +10,8 @@ import { findAutoResponder, findAutoReactions } from './lib/auto.js';
 import { learnMessage } from './lib/learning.js';
 import { noteMessage, startScheduler, stopScheduler, triggerEvent } from './lib/autogen.js';
 import { startLeaderboardScheduler, stopLeaderboardScheduler } from './lib/leaderboards.js';
-import { getCommand, commandPayload, refreshCommandPayload } from './commands/index.js';
+import { getCommand, commandPayload, refreshCommandPayload, commandsForGuild } from './commands/index.js';
+import { isSimpleMode, isSimpleCommand } from './lib/simple-mode.js';
 import { handleLegacyCommand } from './commands/legacy.js';
 import { matchPrefix } from './lib/prefix.js';
 import { handleAotrComponent } from './lib/aotr-help.js';
@@ -117,8 +118,9 @@ async function registerCommands(client) {
           log.warn(`cannot register commands: the bot is not a member of guild ${guildId}`);
           continue;
         }
-        await guild.commands.set(commandPayload);
-        log.info(`registered ${commandPayload.length} commands in ${guild.name} (${guild.id})`);
+        const guildPayload = commandsForGuild(guildId);
+        await guild.commands.set(guildPayload);
+        log.info(`registered ${guildPayload.length} commands in ${guild.name} (${guild.id})${isSimpleMode(guildId) ? ' · simple mode' : ''}`);
       }
     } else if (config.devGuildId) {
       const guild = await client.guilds.fetch(config.devGuildId);
@@ -335,6 +337,12 @@ async function main() {
       // else sees it, so bot replies never answer the pre-UwU text.
       if (await applyUwuRewrite(message)) return;
       recordMessageCount(message.guild.id, message.author.id, message.createdTimestamp);
+      // Touch ticket activity for autoclose tracking (both modes).
+      try { touchTicket(message.channel.id); } catch {}
+      // Simple mode: slash commands only. Typed commands, bare-text triggers
+      // and chat replies are skipped here. Message counts and XP still run.
+      const simple = isSimpleMode(message.guild.id);
+      if (!simple) {
       if (await handlePermissionMessage(message)) return;
       if (await handleSnipeMessage(message)) return;
       if (await handleJailMessage(message)) return;
@@ -344,8 +352,6 @@ async function main() {
       if (await handleTicketPanelMessage(message)) return;
       if (await handleSupportMessage(message)) return;
       if (await handleApplicationMessage(message)) return;
-      // Touch ticket activity for autoclose tracking.
-      try { touchTicket(message.channel.id); } catch {}
       // Bare-text ticket commands (claim, add, rename, close, ...).
       if (await handleTicketTextCommand(message)) return;
       if (await handleRpgMessageCommand(message)) return;
@@ -579,6 +585,8 @@ async function main() {
         }
       }
 
+      }
+
       const xpAward = awardMessageXP({ guildId: message.guild.id, userId: message.author.id, content: message.content, now: message.createdTimestamp });
       if (xpAward.awarded && xpAward.leveledUp) {
         const member = message.member || await message.guild.members.fetch(message.author.id).catch(() => null);
@@ -657,6 +665,15 @@ async function main() {
     }
     // Owner renames change the registered name, so resolve it back to the command.
     const commandName = canonicalCommandName(interaction.commandName);
+    // Simple mode: only the simple command list answers, even if an old
+    // command is still visible in Discord until the next sync.
+    if (interaction.guildId && isSimpleMode(interaction.guildId) && !isSimpleCommand(commandName)) {
+      await respond(interaction, {
+        content: 'Simple mode is on in this server. Use /help to see the commands.',
+        ephemeral: true,
+      }).catch(() => {});
+      return;
+    }
     const command = getCommand(interaction.commandName);
     if (!command) return;
     if (!isCommandEnabled(commandName)) {
@@ -714,9 +731,10 @@ async function main() {
       log.warn(`level reward setup failed in ${guild.name}`, error.message);
     }
     if (AUTO_DEPLOY_ENABLED) {
+      const payload = commandsForGuild(guild.id);
       await guild.commands
-        .set(commandPayload)
-        .then(() => log.info(`registered ${commandPayload.length} commands in new guild ${guild.name}`))
+        .set(payload)
+        .then(() => log.info(`registered ${payload.length} commands in new guild ${guild.name}${isSimpleMode(guild.id) ? ' · simple mode' : ''}`))
         .catch((error) => log.warn(`could not register commands in ${guild.name}`, error.message));
     }
   });

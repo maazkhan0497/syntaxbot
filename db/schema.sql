@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS guilds (
   event_types       TEXT    NOT NULL DEFAULT '[]',-- ["member_join","boost","daily"]
   mentions_enabled  INTEGER NOT NULL DEFAULT 1,
   links_enabled     INTEGER NOT NULL DEFAULT 1,
+  simple_mode       INTEGER NOT NULL DEFAULT 0,   -- 1 = small clean slash command list only
   created_at        INTEGER NOT NULL,
   updated_at        INTEGER NOT NULL
 );

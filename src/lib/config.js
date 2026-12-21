@@ -59,6 +59,9 @@ export const config = {
     .split(',')
     .map((id) => id.trim())
     .filter(Boolean),
+  // Simple mode switch for every server: a small clean slash command list.
+  // A server can also switch it on alone with /config simple or the dashboard.
+  simpleMode: bool(process.env.SIMPLE_MODE, false),
   // Private-bot allowlist. When non-empty the bot only serves these guilds:
   // it leaves every other guild, ignores their messages and interactions, and
   // their dashboard pages are unreachable.

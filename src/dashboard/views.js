@@ -779,6 +779,7 @@ export function settingsPage({ user, loginUrl, guild, settings, premium, limits,
       <label class="check"><input type="checkbox" name="autogen_enabled" value="1" ${settings.autogen_enabled ? 'checked' : ''}><span>Automatic generation</span></label>
       <label class="check"><input type="checkbox" name="mentions_enabled" value="1" ${settings.mentions_enabled ? 'checked' : ''}><span>Allow mentions in generated output</span></label>
       <label class="check"><input type="checkbox" name="links_enabled" value="1" ${settings.links_enabled ? 'checked' : ''}><span>Allow links in generated output</span></label>
+      <label class="check"><input type="checkbox" name="simple_mode" value="1" ${settings.simple_mode ? 'checked' : ''}><span>Simple mode — only the core slash commands (economy, moderation, welcome, roles, tickets, protection, levels). Typed commands and chat replies are off.</span></label>
       <h3 style="margin-top:20px">Generation types</h3>
       ${typeOptions
         .map(

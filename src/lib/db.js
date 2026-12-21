@@ -539,6 +539,7 @@ CREATE INDEX IF NOT EXISTS idx_rpg_employees_company ON rpg_employees (guild_id,
     const columns = db.prepare(`PRAGMA table_info(${table})`).all().map((row) => row.name);
     if (!columns.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${sql}`);
   };
+  addColumn('guilds', 'simple_mode', 'simple_mode INTEGER NOT NULL DEFAULT 0');
   addColumn('rpg_gear', 'enhance', 'enhance INTEGER NOT NULL DEFAULT 0');
   addColumn('rpg_achievements', 'claimed', 'claimed INTEGER NOT NULL DEFAULT 0');
   addColumn('rpg_clans', 'level', 'level INTEGER NOT NULL DEFAULT 1');

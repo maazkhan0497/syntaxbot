@@ -11,6 +11,7 @@ import { registeredCommandName } from './command-names.js';
 import { config } from './config.js';
 import { GIVEAWAY_COMMAND_HELP } from './giveaway.js';
 import { blockedHelpCategories } from './guild-features.js';
+import { isSimpleCommand, isSimpleMode } from './simple-mode.js';
 
 export const HELP_SELECT_ID = 'help:category';
 export const HELP_BACK_ID = 'help:back';
@@ -341,6 +342,7 @@ function secretLines(entries) {
 }
 
 export function helpCategoryEmbed(key, guildId = null) {
+  if (isSimpleMode(guildId)) return simpleHelpEmbed(guildId);
   const category = helpCategoryByKey(key);
   if (!category) return null;
   // A category blocked in this guild is not shown, even from an old menu.
@@ -487,7 +489,33 @@ export function helpSecretButtonRow() {
  * The first screen: the category overview, the secret commands section, the
  * category menu, the secret-commands button and the dashboard link.
  */
+/**
+ * The simple-mode help screen: one clean embed with only the simple commands.
+ * No category menu and no secret commands, because simple mode is slash-only.
+ */
+export function simpleHelpEmbed(guildId = null) {
+  const blocked = blockedHelpCategories(guildId);
+  const lines = HELP_CATEGORIES
+    .filter((category) => !category.bare && !blocked.has(category.key))
+    .flatMap((category) => category.entries.map(([command, description]) => ({ command, description })))
+    .filter(({ command }) => isSimpleCommand(command.split(/\s+/)[0]))
+    .map(({ command, description }) => `\`${shown(command)}\` — ${description}`);
+  return new EmbedBuilder()
+    .setColor(config.colors.brand)
+    .setAuthor({ name: 'PATHS Help Menu · Simple mode' })
+    .setDescription([
+      '**✨ Simple mode**',
+      'This server uses only the commands below. Type `/` in Discord to see them.',
+      '',
+      ...lines,
+    ].join('\n').slice(0, 4096))
+    .setFooter({ text: 'Turn simple mode off with /config simple enabled:false' });
+}
+
 export function helpMenuPayload(guildId = null) {
+  if (isSimpleMode(guildId)) {
+    return { embeds: [simpleHelpEmbed(guildId)], components: [], allowedMentions: { parse: [] } };
+  }
   return {
     embeds: [helpOverviewEmbed(guildId), helpSecretSectionEmbed(guildId)].filter(Boolean),
     components: [helpSelectRow(guildId), helpSecretButtonRow(), helpDashboardRow()],
