@@ -58,6 +58,55 @@ export const RPG = {
     min: 40,
     max: 220,
   },
+  // OwO-style extras. Text commands: coinflip, slots, lootbox, bless, curse.
+  owo: {
+    chat: { min: 5, max: 10, cooldown: 60 },
+    coinflip: { min: 10, max: 25_000 },
+    slots: { min: 10, max: 25_000 },
+    bless: { cost: 500, multiplier: 1.25, seconds: 60 * 60 },
+    curse: { cost: 500, percent: 0.1, min: 50, max: 2000 },
+    crates: {
+      wooden: {
+        key: 'wooden',
+        name: 'Wooden Crate',
+        emoji: '📦',
+        cost: 500,
+        shards: { min: 400, max: 800, weight: 70 },
+        items: [
+          { key: 'boosts:xp_10_30m', weight: 12 },
+          { key: 'boosts:gold_10_30m', weight: 12 },
+          { key: 'cigarettes:marlboro', weight: 6 },
+        ],
+      },
+      iron: {
+        key: 'iron',
+        name: 'Iron Crate',
+        emoji: '🧰',
+        cost: 2000,
+        shards: { min: 1600, max: 3000, weight: 65 },
+        items: [
+          { key: 'boosts:xp_40_1h', weight: 12 },
+          { key: 'boosts:gold_40_1h', weight: 12 },
+          { key: 'cigarettes:camel', weight: 6 },
+          { key: 'cigarettes:zippo', weight: 5 },
+        ],
+      },
+      golden: {
+        key: 'golden',
+        name: 'Golden Crate',
+        emoji: '🏆',
+        cost: 10000,
+        shards: { min: 8000, max: 18000, weight: 55 },
+        items: [
+          { key: 'boosts:gold_40_1d', weight: 10 },
+          { key: 'boosts:xp_40_1d', weight: 10 },
+          { key: 'boosts:gold_100_1h', weight: 10 },
+          { key: 'boosts:gold_400_30m', weight: 4 },
+          { key: 'cigarettes:brass', weight: 5 },
+        ],
+      },
+    },
+  },
 };
 
 /** Earning commands: cooldown in seconds, inclusive reward range. */
@@ -158,6 +207,18 @@ export const EARNINGS = {
     verb: 'scavenged the supply route',
     flavour: 'You pick through an abandoned supply cart.',
     dropChance: 0.06,
+  },
+  // Passive reward for chatting. Not in EARNING_ORDER, so it is not listed
+  // as a slash command; the bot pays it quietly on normal messages.
+  chat: {
+    label: 'Chatting',
+    emoji: '💬',
+    cooldown: 60,
+    min: 5,
+    max: 10,
+    xp: 0,
+    verb: 'chatted',
+    flavour: '',
   },
 };
 
