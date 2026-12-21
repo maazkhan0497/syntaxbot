@@ -8,7 +8,8 @@
  *  - coinflip doubles a winning bet and loses a wrong guess
  *  - slots pays 10x for three sevens, 1.5x for a pair and nothing for no match
  *  - lootbox charges the crate cost, grants Shards or an item, and rejects bad names
- *  - bless raises Shard earnings to 1.25x; curse burns part of the target wallet
+ *  - bless raises Shard earnings to 1.25x and keeps longer/stronger boosts
+ *  - curse burns part of the target wallet and respects protection
  */
 import assert from 'node:assert/strict';
 
@@ -16,7 +17,7 @@ process.env.BOT_OWNER_IDS = '999999999999999999';
 
 const { openDatabase, getDb } = await import('../src/lib/db.js');
 const {
-  claimEarning, creditBalance, getActiveBoostMultiplier, getBalance, getInventoryQuantity,
+  claimEarning, creditBalance, getActiveBoostMultiplier, getBalance, getInventoryQuantity, setActiveBoost,
 } = await import('../src/lib/rpg-db.js');
 const {
   awardChatShards, playCoinflip, playSlots, openLootbox, applyBlessCurse,
@@ -182,6 +183,31 @@ const V = '222222222222222222';
     'a protected member cannot be cursed',
   );
   assert.equal(getBalance(G, target), 75, 'protected target loses nothing');
+}
+
+/* ---------------------------------------- bless keeps a longer Shard boost */
+
+{
+  const caster = '888888888888888888';
+  const target = '999999999999999999';
+  creditBalance(G, caster, 2000, { kind: 'test' });
+
+  setActiveBoost(G, target, 'gold', 2, 86_400, 5000);
+  const keep = applyBlessCurse({ guildId: G, fromUser: caster, targetId: target, kind: 'bless', now: 5001 });
+  assert.equal(keep.multiplier, 2, 'a stronger boost multiplier is kept');
+  assert.equal(keep.until, 5000 + 86_400, 'a longer boost end time is kept');
+  assert.equal(getActiveBoostMultiplier(G, target, 'gold', 5002), 2);
+  assert.equal(keep.balance, 1500, 'bless still costs 500 Shards');
+
+  setActiveBoost(G, target, 'gold', 2, 100, 6000);
+  const extend = applyBlessCurse({ guildId: G, fromUser: caster, targetId: target, kind: 'bless', now: 6001 });
+  assert.equal(extend.multiplier, 2, 'the stronger multiplier is kept when the boost is short');
+  assert.equal(extend.until, 6001 + 3600, 'a shorter boost is extended to 1 hour');
+
+  const fresh = '121212121212121212';
+  const plain = applyBlessCurse({ guildId: G, fromUser: caster, targetId: fresh, kind: 'bless', now: 7000 });
+  assert.equal(plain.multiplier, 1.25, 'a member with no boost gets 1.25x');
+  assert.equal(plain.until, 7000 + 3600, 'a member with no boost gets 1 hour');
 }
 
 console.log('owo check passed');
