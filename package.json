@@ -38,6 +38,7 @@
     "check:protection": "node scripts/check-protection.js",
     "check:owo": "node scripts/check-owo.js",
     "check:simplemode": "node scripts/check-simple-mode.js",
+    "check:dm": "node scripts/check-dm.js",
     "check:verification": "node scripts/check-verification.js",
     "check:verify": "node scripts/check-verify.js",
     "check:prefix": "node scripts/check-prefix.js",

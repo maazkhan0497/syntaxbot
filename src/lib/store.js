@@ -34,6 +34,10 @@ export function getGuildSettings(guildId) {
   let value;
   if (row) {
     value = row;
+  } else if (!/^\d{5,32}$/.test(String(guildId || ''))) {
+    // The DM scope is not a server: return defaults and do not create a guild
+    // row that the dashboard would list.
+    value = { guild_id: guildId, ...DEFAULT_GUILD, created_at: 0, updated_at: 0 };
   } else {
     const ts = Math.floor(now / 1000);
     getDb()

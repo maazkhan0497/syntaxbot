@@ -33,6 +33,7 @@ import {
   richest,
 } from './rpg-db.js';
 import { isBotOwner } from './owners.js';
+import { isDmScope } from './dm.js';
 import { trackAction } from './rpg-expansion-core.js';
 
 export function humanDuration(seconds) {
@@ -314,6 +315,8 @@ export function nextEarning(guildId, userId, usedKey, now = Math.floor(Date.now(
 /** The command as members actually type it (legacy prefix when this server has one). */
 export function nextEarningLabel(guildId, key) {
   const prefix = (() => {
+    // DMs have no server prefix: the label is always the slash command.
+    if (isDmScope(guildId)) return null;
     try {
       return getGuildSettings(guildId)?.prefix || null;
     } catch {

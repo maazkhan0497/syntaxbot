@@ -5,15 +5,15 @@
  *   DISCORD_DEV_GUILD_ID=123 npm run deploy -> instant, per-guild
  *
  * With ALLOWED_GUILD_IDS set (private mode) commands are registered as guild
- * commands inside those servers only, and any previously deployed global
- * commands are cleared so they never appear in other servers.
+ * commands inside those servers only. Global commands hold only the DM-safe
+ * commands, because Discord shows global commands in a DM with the bot.
  */
 import { REST, Routes } from 'discord.js';
 import { config, assertConfig, isPrivateMode } from '../lib/config.js';
 import { openDatabase } from '../lib/db.js';
 import { applyCommandRenames } from '../lib/command-names.js';
 import { allowedGuildIds } from '../lib/guild-access.js';
-import { commandPayload, refreshCommandPayload } from './index.js';
+import { commandPayload, refreshCommandPayload, commandsForDm } from './index.js';
 
 async function main() {
   assertConfig({ requireToken: true });
@@ -32,8 +32,9 @@ async function main() {
   }
 
   if (isPrivateMode()) {
-    await rest.put(Routes.applicationCommands(config.clientId), { body: [] });
-    console.log('Cleared global commands (private mode).');
+    const dmPayload = commandsForDm();
+    await rest.put(Routes.applicationCommands(config.clientId), { body: dmPayload });
+    console.log(`Registered ${dmPayload.length} DM commands globally (private mode).`);
   }
 
   for (const guildId of targets) {
@@ -42,6 +43,14 @@ async function main() {
       body: commandPayload,
     });
     console.log(`Done. Guild ${guildId} now knows ${result.length} commands.`);
+  }
+
+  if (!isPrivateMode()) {
+    // Dev guild mode: the dev guild has guild commands, and DMs need the
+    // global DM command list.
+    const dmPayload = commandsForDm();
+    await rest.put(Routes.applicationCommands(config.clientId), { body: dmPayload });
+    console.log(`Registered ${dmPayload.length} DM commands globally.`);
   }
 }
 

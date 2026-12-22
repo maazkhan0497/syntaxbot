@@ -10,8 +10,9 @@ import { findAutoResponder, findAutoReactions } from './lib/auto.js';
 import { learnMessage } from './lib/learning.js';
 import { noteMessage, startScheduler, stopScheduler, triggerEvent } from './lib/autogen.js';
 import { startLeaderboardScheduler, stopLeaderboardScheduler } from './lib/leaderboards.js';
-import { getCommand, commandPayload, refreshCommandPayload, commandsForGuild } from './commands/index.js';
+import { getCommand, commandPayload, refreshCommandPayload, commandsForGuild, commandsForDm } from './commands/index.js';
 import { isSimpleMode, isSimpleCommand } from './lib/simple-mode.js';
+import { isDmCommand, scopeInteraction } from './lib/dm.js';
 import { handleLegacyCommand } from './commands/legacy.js';
 import { matchPrefix } from './lib/prefix.js';
 import { handleAotrComponent } from './lib/aotr-help.js';
@@ -109,9 +110,10 @@ async function registerCommands(client) {
       // Private mode wins over DISCORD_DEV_GUILD_ID. The dev guild is often not
       // on the allowlist, and registering only there would leave the real
       // servers with no commands at all (deploy.js already behaves this way).
-      // Clear any global commands left over from a public run so they never
-      // show up in other servers.
-      await client.application.commands.set([]).catch((error) => log.warn('could not clear global commands', error.message));
+      // Global commands are what Discord shows in a DM with the bot. Register
+      // only the DM-safe commands there, so economy also works in DMs.
+      const dmPayload = commandsForDm();
+      await client.application.commands.set(dmPayload).catch((error) => log.warn('could not register DM commands', error.message));
       for (const guildId of allowedGuildIds()) {
         const guild = await client.guilds.fetch(guildId).catch(() => null);
         if (!guild) {
@@ -126,6 +128,11 @@ async function registerCommands(client) {
       const guild = await client.guilds.fetch(config.devGuildId);
       await guild.commands.set(commandPayload);
       log.info(`registered ${commandPayload.length} commands in dev guild ${guild.name}`);
+      // Global commands cover DMs; guild commands do not show there.
+      const dmPayload = commandsForDm();
+      await client.application.commands.set(dmPayload)
+        .then(() => log.info(`registered ${dmPayload.length} DM commands globally`))
+        .catch((error) => log.warn('could not register DM commands', error.message));
     } else {
       await client.application.commands.set(commandPayload);
       log.info(`registered ${commandPayload.length} global commands`);
@@ -615,6 +622,10 @@ async function main() {
   });
 
   client.on(Events.InteractionCreate, async (interaction) => {
+    // A DM has no server. DM interactions use one shared scope id so economy
+    // commands and their buttons read and write the same wallet.
+    const inDm = !interaction.guildId;
+    if (inDm) scopeInteraction(interaction);
     if (await handleSecurityComponent(interaction)) return;
     if (await handleVerificationButton(interaction)) return;
     if (await handleHelpComponent(interaction)) return;
@@ -648,10 +659,20 @@ async function main() {
       return;
     }
     if (!interaction.isChatInputCommand()) return;
+    // Owner renames change the registered name, so resolve it back to the command.
+    const commandName = canonicalCommandName(interaction.commandName);
+    // In a DM only the DM command list answers: economy and personal commands.
+    if (inDm && !isDmCommand(commandName)) {
+      await respond(interaction, {
+        content: 'This command only works inside a server. Use /help in a server to see it.',
+        ephemeral: true,
+      }).catch(() => {});
+      return;
+    }
     // `/help` is public: it works in DMs and in any server, even when the bot is
     // running in private mode, so people can always look up how to use it.
-    const publicCommand = canonicalCommandName(interaction.commandName) === 'help';
-    if (!publicCommand && !isGuildAllowed(interaction.guildId)) {
+    const publicCommand = commandName === 'help';
+    if (!inDm && !publicCommand && !isGuildAllowed(interaction.guildId)) {
       await respond(interaction, {
         content: 'This bot is private and only works inside its own server.',
         ephemeral: true,
@@ -663,11 +684,9 @@ async function main() {
     if (interaction.guild && isGuildAllowed(interaction.guildId)) {
       if (!(await enforceCommandChannel(interaction))) return;
     }
-    // Owner renames change the registered name, so resolve it back to the command.
-    const commandName = canonicalCommandName(interaction.commandName);
     // Simple mode: only the simple command list answers, even if an old
     // command is still visible in Discord until the next sync.
-    if (interaction.guildId && isSimpleMode(interaction.guildId) && !isSimpleCommand(commandName)) {
+    if (!inDm && interaction.guildId && isSimpleMode(interaction.guildId) && !isSimpleCommand(commandName)) {
       await respond(interaction, {
         content: 'Simple mode is on in this server. Use /help to see the commands.',
         ephemeral: true,
@@ -695,11 +714,11 @@ async function main() {
     }
     try {
       await command.execute(interaction);
-      if (interaction.guildId) bumpStat(interaction.guildId, 'commands');
+      if (!inDm && interaction.guildId) bumpStat(interaction.guildId, 'commands');
     } catch (error) {
       log.error(`/${interaction.commandName} failed`, error);
       try {
-        const lang = interaction.guildId ? langOf(interaction) : 'en';
+        const lang = !inDm && interaction.guildId ? langOf(interaction) : 'en';
         await respond(interaction, {
           content: lang === 'ru' ? 'Команда не удалась. Ошибка записана в журнал.' : 'That command failed. The error has been logged.',
           ephemeral: true,

@@ -5,14 +5,18 @@ import { c, resolveLanguage } from '../lib/i18n.js';
 import { logger } from '../lib/logger.js';
 import { isBotOwner } from '../lib/owners.js';
 import { getDb } from '../lib/db.js';
+import { isDmCommand } from '../lib/dm.js';
 
 const log = logger.child('commands');
 
 export function slash(name, description) {
-  return new SlashCommandBuilder()
+  const builder = new SlashCommandBuilder()
     .setName(name)
-    .setDescription(description)
-    .setContexts(InteractionContextType.Guild);
+    .setDescription(description);
+  // Economy and personal commands also work in a DM with the bot.
+  if (isDmCommand(name)) builder.setContexts(InteractionContextType.Guild, InteractionContextType.BotDM);
+  else builder.setContexts(InteractionContextType.Guild);
+  return builder;
 }
 
 export function langOf(interaction) {

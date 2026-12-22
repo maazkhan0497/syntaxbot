@@ -6,6 +6,7 @@ import { canonicalCommandName, getCommandRenames } from '../lib/command-names.js
 import { applyOverrideToPayload } from '../lib/command-overrides.js';
 import { blockedFeatureFor, blockedFeatureReply } from '../lib/guild-features.js';
 import { isSimpleMode, isSimpleCommand } from '../lib/simple-mode.js';
+import { isDmCommand } from '../lib/dm.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const EXCLUDED = new Set([
@@ -118,6 +119,14 @@ export function getCommand(name) {
 export function commandsForGuild(guildId) {
   if (!isSimpleMode(guildId)) return commandPayload;
   return commandPayload.filter((json) => isSimpleCommand(canonicalCommandName(json.name)));
+}
+
+/**
+ * The global payload for DMs: only the commands that work without a server.
+ * Discord shows only global commands in a DM with the bot.
+ */
+export function commandsForDm() {
+  return commandPayload.filter((json) => isDmCommand(canonicalCommandName(json.name)));
 }
 
 log.info(`loaded ${commands.size} commands`);
