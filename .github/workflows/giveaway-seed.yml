@@ -19,9 +19,22 @@ jobs:
           ref: main
       - name: Build the transparent Mammoth Fruit image
         run: |
+          python3 -m pip install --quiet --break-system-packages pillow || python3 -m pip install --quiet pillow
           mkdir -p assets/giveaways
-          curl -sSL -o /tmp/mammoth.png "https://static.wikia.nocookie.net/roblox-blox-piece/images/9/95/Mammoth_Fruit.png/revision/latest?cb=20260806235956"
-          ffmpeg -y -loglevel error -i /tmp/mammoth.png -vf "crop=2116:2131:61:68,scale=-1:760,pad=800:800:(ow-iw)/2:(oh-ih)/2:color=0x00000000,format=rgba" assets/giveaways/mammoth-fruit.png
+          curl -sSL -o /tmp/mammoth.bin "https://static.wikia.nocookie.net/roblox-blox-piece/images/9/95/Mammoth_Fruit.png/revision/latest?cb=20260806235956"
+          python3 - <<'PY'
+          from PIL import Image
+          im = Image.open('/tmp/mammoth.bin').convert('RGBA')
+          bbox = im.getchannel('A').getbbox()
+          art = im.crop(bbox)
+          side = max(art.size)
+          pad = int(side * 0.05)
+          canvas = Image.new('RGBA', (side + pad * 2, side + pad * 2), (0, 0, 0, 0))
+          canvas.paste(art, ((canvas.width - art.width) // 2, (canvas.height - art.height) // 2), art)
+          out = canvas.resize((800, 800), Image.LANCZOS)
+          out.save('assets/giveaways/mammoth-fruit.png', optimize=True)
+          print('image', out.size)
+          PY
           file assets/giveaways/mammoth-fruit.png
       - name: Patch the bot to post the giveaway once
         run: |
