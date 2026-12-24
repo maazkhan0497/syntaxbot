@@ -1,0 +1,109 @@
+name: Seed Mammoth Fruit giveaway
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/giveaway-seed.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  seed:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Build the transparent Mammoth Fruit image
+        run: |
+          mkdir -p assets/giveaways
+          curl -sSL -o /tmp/mammoth.png "https://static.wikia.nocookie.net/roblox-blox-piece/images/9/95/Mammoth_Fruit.png/revision/latest?cb=20260806235956"
+          ffmpeg -y -loglevel error -i /tmp/mammoth.png -vf "crop=2116:2131:61:68,scale=-1:760,pad=800:800:(ow-iw)/2:(oh-ih)/2:color=0x00000000,format=rgba" assets/giveaways/mammoth-fruit.png
+          file assets/giveaways/mammoth-fruit.png
+      - name: Patch the bot to post the giveaway once
+        run: |
+          python3 - <<'PY'
+          p = 'src/index.js'
+          s = open(p, encoding='utf-8').read()
+
+          old_imp = """import {
+            getGuildSettings, listGuilds, bumpStat, recordMessageCount, getMessageCounts, getWelcomeSettings,
+            listAutoResponders, listAutoReactions,
+          } from './lib/store.js';"""
+          new_imp = """import {
+            getGuildSettings, listGuilds, bumpStat, recordMessageCount, getMessageCounts, getWelcomeSettings,
+            listAutoResponders, listAutoReactions, getMeta, setMeta,
+          } from './lib/store.js';"""
+          assert s.count(old_imp) == 1
+          s = s.replace(old_imp, new_imp)
+
+          old_gv = """import {
+            handleGiveawayMessage, handleGiveawayReaction, handleGiveawayReactionRemove, startGiveawayScheduler,
+          } from './lib/giveaway.js';"""
+          new_gv = """import {
+            handleGiveawayMessage, handleGiveawayReaction, handleGiveawayReactionRemove, startGiveawayScheduler,
+            createGiveaway,
+          } from './lib/giveaway.js';"""
+          assert s.count(old_gv) == 1
+          s = s.replace(old_gv, new_gv)
+
+          marker = """    } catch (error) {
+                log.warn(`profile update failed: ${error?.message || error}`);
+              }
+          """
+          seed = marker + """
+              // One-time Mammoth Fruit giveaway for Membermax 2.
+              try {
+                const giveawaySeedKey = 'giveaway_seed:mammoth-fruit';
+                if (getMeta(giveawaySeedKey) !== '1') {
+                  const seedGuild = ready.guilds.cache.get('1571249248761028638')
+                    || await ready.guilds.fetch('1571249248761028638').catch(() => null);
+                  if (seedGuild) {
+                    if (!seedGuild.members.me) await seedGuild.members.fetch(ready.user.id).catch(() => null);
+                    const seedChannel = await seedGuild.channels.fetch('1581646081622679603').catch(() => null);
+                    if (seedChannel?.isTextBased?.()) {
+                      const seeded = await createGiveaway({
+                        guild: seedGuild,
+                        hostId: seedGuild.ownerId || ready.user.id,
+                        parsed: {
+                          channel: seedChannel,
+                          duration: 10 * 24 * 60 * 60,
+                          winners: 1,
+                          prize: 'Mammoth Fruit',
+                          requiredRoleId: null,
+                          requiredLevel: 0,
+                          prizeCode: null,
+                          imageUrl: 'https://raw.githubusercontent.com/maazkhan0497/syntaxbot/main/assets/giveaways/mammoth-fruit.png',
+                        },
+                      });
+                      if (seeded.ok) {
+                        setMeta(giveawaySeedKey, '1');
+                        log.info(`seeded Mammoth Fruit giveaway ${seeded.messageId} in ${seedGuild.name}`);
+                      } else {
+                        log.warn(`could not seed the Mammoth Fruit giveaway: ${seeded.reason}`);
+                      }
+                    }
+                  }
+                }
+              } catch (error) {
+                log.warn(`giveaway seed failed: ${error?.message || error}`);
+              }
+
+          """
+          assert s.count(marker) == 1
+          s = s.replace(marker, seed)
+          open(p, 'w', encoding='utf-8').write(s)
+          print('patched index.js')
+          PY
+          node --check src/index.js
+      - name: Commit and push
+        run: |
+          git rm .github/workflows/giveaway-seed.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/index.js assets/giveaways/mammoth-fruit.png
+          git commit -m "Seed Mammoth Fruit giveaway for Membermax 2"
+          git push
