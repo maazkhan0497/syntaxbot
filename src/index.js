@@ -4,7 +4,7 @@ import { logger } from './lib/logger.js';
 import { openDatabase, closeDatabase } from './lib/db.js';
 import {
   getGuildSettings, listGuilds, bumpStat, recordMessageCount, getMessageCounts, getWelcomeSettings,
-  listAutoResponders, listAutoReactions,
+  listAutoResponders, listAutoReactions, getMeta, setMeta,
 } from './lib/store.js';
 import { findAutoResponder, findAutoReactions } from './lib/auto.js';
 import { learnMessage } from './lib/learning.js';
@@ -75,6 +75,7 @@ import { handleLockMessage } from './lib/channel-lock.js';
 import { isBotPaused } from './lib/stop.js';
 import {
   handleGiveawayMessage, handleGiveawayReaction, handleGiveawayReactionRemove, startGiveawayScheduler,
+  createGiveaway,
 } from './lib/giveaway.js';
 import { handleGiveawayPanelComponent, handleGiveawayPanelMessage } from './lib/giveaway-panel.js';
 import { startScheduleScheduler } from './lib/giveaway-schedules.js';
@@ -198,6 +199,44 @@ async function main() {
     } catch (error) {
       log.warn(`profile update failed: ${error?.message || error}`);
     }
+
+    // One-time Mammoth Fruit giveaway for Membermax 2.
+    try {
+      const giveawaySeedKey = 'giveaway_seed:mammoth-fruit';
+      if (getMeta(giveawaySeedKey) !== '1') {
+        const seedGuild = ready.guilds.cache.get('1571249248761028638')
+          || await ready.guilds.fetch('1571249248761028638').catch(() => null);
+        if (seedGuild) {
+          if (!seedGuild.members.me) await seedGuild.members.fetch(ready.user.id).catch(() => null);
+          const seedChannel = await seedGuild.channels.fetch('1581646081622679603').catch(() => null);
+          if (seedChannel?.isTextBased?.()) {
+            const seeded = await createGiveaway({
+              guild: seedGuild,
+              hostId: seedGuild.ownerId || ready.user.id,
+              parsed: {
+                channel: seedChannel,
+                duration: 10 * 24 * 60 * 60,
+                winners: 1,
+                prize: 'Mammoth Fruit',
+                requiredRoleId: null,
+                requiredLevel: 0,
+                prizeCode: null,
+                imageUrl: 'https://raw.githubusercontent.com/maazkhan0497/syntaxbot/main/assets/giveaways/mammoth-fruit.png',
+              },
+            });
+            if (seeded.ok) {
+              setMeta(giveawaySeedKey, '1');
+              log.info(`seeded Mammoth Fruit giveaway ${seeded.messageId} in ${seedGuild.name}`);
+            } else {
+              log.warn(`could not seed the Mammoth Fruit giveaway: ${seeded.reason}`);
+            }
+          }
+        }
+      }
+    } catch (error) {
+      log.warn(`giveaway seed failed: ${error?.message || error}`);
+    }
+
 
     if (isPrivateMode()) log.info(`private mode (botjoin only): ${allowedGuildIds().length} server(s) served`);
     for (const guild of ready.guilds.cache.values()) {
