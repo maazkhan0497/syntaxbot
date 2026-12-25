@@ -11,7 +11,7 @@ import { learnMessage } from './lib/learning.js';
 import { noteMessage, startScheduler, stopScheduler, triggerEvent } from './lib/autogen.js';
 import { startLeaderboardScheduler, stopLeaderboardScheduler } from './lib/leaderboards.js';
 import { getCommand, commandPayload, refreshCommandPayload, commandsForGuild, commandsForDm } from './commands/index.js';
-import { isSimpleMode, isSimpleCommand } from './lib/simple-mode.js';
+import { isSimpleMode, isSimpleCommand, setSimpleModeExempt } from './lib/simple-mode.js';
 import { isDmCommand, scopeInteraction } from './lib/dm.js';
 import { handleLegacyCommand } from './commands/legacy.js';
 import { matchPrefix } from './lib/prefix.js';
@@ -240,17 +240,18 @@ async function main() {
     // One-time approval + full command registration for The Radcat Pirates.
     try {
       const joinSeedKey = 'guild_join_seed:1543588285841022976';
-      if (getMeta(joinSeedKey) !== '1') {
+      if (getMeta(joinSeedKey) !== '2') {
         const joinGuildId = '1543588285841022976';
         const joinGuild = ready.guilds.cache.get(joinGuildId)
           || await ready.guilds.fetch(joinGuildId).catch(() => null);
         if (joinGuild) {
           addAllowedGuild(joinGuildId);
           getGuildSettings(joinGuildId);
+          setSimpleModeExempt(joinGuildId, true);
           await refreshInviteSnapshot(joinGuild).catch(() => {});
           const joinPayload = commandsForGuild(joinGuildId);
           await joinGuild.commands.set(joinPayload);
-          setMeta(joinSeedKey, '1');
+          setMeta(joinSeedKey, '2');
           log.info(`approved and registered ${joinPayload.length} commands in ${joinGuild.name} (${joinGuildId})`);
         }
       }

@@ -15,7 +15,7 @@
  *   - `/help` shows only the simple command list.
  */
 import { config } from './config.js';
-import { getGuildSettings } from './store.js';
+import { getGuildSettings, getMeta, setMeta } from './store.js';
 
 /** The small command list kept in simple mode (all core sets). */
 export const SIMPLE_COMMANDS = [
@@ -47,8 +47,38 @@ export function simpleModeForced() {
   return Boolean(config.simpleMode);
 }
 
+/** Servers that keep the full command list even when SIMPLE_MODE is on. */
+const EXEMPT_KEY = 'simple_mode_exempt_guilds';
+
+export function isSimpleModeExempt(guildId) {
+  const id = String(guildId || '');
+  if (!id) return false;
+  try {
+    const parsed = JSON.parse(getMeta(EXEMPT_KEY) || '[]');
+    return Array.isArray(parsed) && parsed.map(String).includes(id);
+  } catch {
+    return false;
+  }
+}
+
+export function setSimpleModeExempt(guildId, on = true) {
+  const id = String(guildId || '').trim();
+  if (!/^\d{5,32}$/.test(id)) return false;
+  let list = [];
+  try {
+    const parsed = JSON.parse(getMeta(EXEMPT_KEY) || '[]');
+    if (Array.isArray(parsed)) list = parsed.map(String);
+  } catch {
+    list = [];
+  }
+  const next = on ? [...new Set([...list, id])] : list.filter((entry) => entry !== id);
+  setMeta(EXEMPT_KEY, JSON.stringify(next));
+  return true;
+}
+
 /** True when this server uses simple mode. */
 export function isSimpleMode(guildId) {
+  if (guildId && isSimpleModeExempt(guildId)) return false;
   if (config.simpleMode) return true;
   if (!guildId) return false;
   try {
