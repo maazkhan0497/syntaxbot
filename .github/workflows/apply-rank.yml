@@ -1,0 +1,32 @@
+name: Apply rank patch
+
+on:
+  push:
+    paths:
+      - '.github/rank-patch.py'
+      - '.github/workflows/apply-rank.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Apply rank patch
+        run: |
+          if [ ! -f .github/rank-patch.py ]; then
+            echo "patch already applied"
+            exit 0
+          fi
+          python3 .github/rank-patch.py
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Restrict member commands to bot-commands and post level-ups in Rank"
+          git push origin HEAD:main
