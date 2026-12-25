@@ -33,6 +33,9 @@ const EXCLUDED = new Set([
   'sword.js', 'armor.js', 'helmet.js', 'foot.js', 'rings.js', 'show.js', 'merge.js',
   // Folded into /balance view as assets, earning and cooldowns.
   'assets.js', 'earning.js', 'cd.js',
+  // Folded into /autogen as the randominterval subcommand so /purge fits the
+  // global command list at 100.
+  'randominterval.js',
 ]);
 
 const log = logger.child('commands');

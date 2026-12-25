@@ -24,7 +24,7 @@ export const SIMPLE_COMMANDS = [
   // Economy
   'balance', 'daily', 'work', 'give', 'shop', 'inventory',
   // Moderation
-  'ban', 'kick', 'warn', 'timeout',
+  'ban', 'kick', 'warn', 'timeout', 'purge',
   // Welcome and roles
   'welcome', 'role',
   // Tickets

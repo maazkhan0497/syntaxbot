@@ -169,8 +169,7 @@ export const HELP_CATEGORIES = [
     label: 'Automation & learning',
     description: 'Automatic posts, replies, reactions and what I learn',
     entries: [
-      ['autogen', 'set up automatic message generation'],
-      ['randominterval', 'randomise that timer'],
+      ['autogen', 'set up automatic message generation, including a random timer'],
       ['event', 'post when something happens on the server'],
       ['autoresponder', 'automatic replies when a phrase appears'],
       ['autoreacter', 'automatic reactions when a phrase appears'],
@@ -222,6 +221,7 @@ export const HELP_CATEGORIES = [
     label: 'Moderation & channels',
     description: 'Snipes, jail, channel locks and permission sync',
     entries: [
+      ['purge', 'delete recent messages, or every message in this channel'],
       ['snipe', 'recently deleted messages in this channel'],
       ['jail', 'jail a member or give their roles back'],
       ['channel', 'lock or unlock a channel, or sync channel visibility'],

@@ -14,6 +14,7 @@ import { GENERATION_TYPES, TYPE_LABELS } from '../lib/generator.js';
 import { canManageGuild } from './util.js';
 import { c, t as translate } from '../lib/i18n.js';
 import { config } from '../lib/config.js';
+import { execute as randomInterval } from './randominterval.js';
 
 const messages = {
   en: {
@@ -108,11 +109,23 @@ const test = new SlashCommandSubcommandBuilder()
       .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement),
   );
 
+const randominterval = new SlashCommandSubcommandBuilder()
+  .setName('randominterval')
+  .setDescription('Randomize the time between automatic posts')
+  .addBooleanOption((option) => option.setName('enabled').setDescription('Turn randomized intervals on or off').setRequired(true))
+  .addChannelOption((option) =>
+    option
+      .setName('channel')
+      .setDescription('Apply to this channel only')
+      .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement),
+  );
+
 export const data = slash('autogen', 'Set up automatic message generation')
   .addSubcommand(enable)
   .addSubcommand(disable)
   .addSubcommand(types)
   .addSubcommand(test)
+  .addSubcommand(randominterval)
   .addSubcommand(new SlashCommandSubcommandBuilder().setName('status').setDescription('Show current automatic generation settings'));
 
 export async function execute(interaction) {
@@ -127,6 +140,10 @@ export async function execute(interaction) {
       }
       if (!(await cooldownGate(interaction, 'autogen', lang))) return;
       const sub = interaction.options.getSubcommand();
+      if (sub === 'randominterval') {
+        await randomInterval(interaction);
+        return;
+      }
       const premium = isPremiumGuild(interaction.guildId);
       const limits = limitsFor(premium);
 
