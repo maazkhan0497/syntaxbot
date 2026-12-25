@@ -1,0 +1,29 @@
+name: Apply join seed
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/apply-join-seed.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Patch index.js
+        run: python3 .github/join-seed-patch.py
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/index.js
+          git rm -q .github/workflows/apply-join-seed.yml .github/join-seed-patch.py
+          git commit -m "Approve The Radcat Pirates and register all commands once"
+          git push
