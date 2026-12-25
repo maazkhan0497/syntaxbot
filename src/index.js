@@ -60,7 +60,7 @@ import { applyCommandOverrides, isCommandEnabled } from './lib/command-overrides
 import { allowedGuildIds, isGuildAllowed, addAllowedGuild, seedAllowedGuild } from './lib/guild-access.js';
 import { askForManageRolesPermission } from './lib/invite.js';
 import { enforceCommandChannel, enforceMessageCommandChannel } from './lib/command-channel.js';
-import { awardMessageXP } from './lib/xp.js';
+import { awardMessageXP, updateXPSettings } from './lib/xp.js';
 import { ensureInitialLevelRewards } from './lib/level-roles.js';
 import { announceLevelUp } from './lib/level-up.js';
 import { langOf, respond } from './commands/util.js';
@@ -235,6 +235,26 @@ async function main() {
       }
     } catch (error) {
       log.warn(`giveaway seed failed: ${error?.message || error}`);
+    }
+
+    // One-time level-up channel for The Radcat Pirates: post level-ups in Rank.
+    try {
+      const rankSeedKey = 'level_channel_seed:1543588285841022976';
+      if (getMeta(rankSeedKey) !== '1') {
+        const rankGuildId = '1543588285841022976';
+        const rankGuild = ready.guilds.cache.get(rankGuildId)
+          || await ready.guilds.fetch(rankGuildId).catch(() => null);
+        const rankChannel = rankGuild
+          ? await rankGuild.channels.fetch('1586042547443073095').catch(() => null)
+          : null;
+        if (rankChannel?.isTextBased?.()) {
+          updateXPSettings(rankGuildId, { level_channel_id: rankChannel.id });
+          setMeta(rankSeedKey, '1');
+          log.info(`level-up messages in ${rankGuild.name} now go to #${rankChannel.name} (${rankChannel.id})`);
+        }
+      }
+    } catch (error) {
+      log.warn(`level channel seed failed: ${error?.message || error}`);
     }
 
     // One-time approval + full command registration for The Radcat Pirates.

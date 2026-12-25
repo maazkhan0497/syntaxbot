@@ -8,14 +8,6 @@
 import { ChannelType, PermissionsBitField } from 'discord.js';
 import { getStaffSettings, listStaffRanks } from './staff.js';
 import { isBotOwner } from './owners.js';
-import { canonicalCommandName } from './command-names.js';
-
-/** Commands that every member may use in any channel. */
-const ANY_CHANNEL_COMMANDS = new Set(['help', 'serverinfo']);
-
-function isAnyChannelCommand(name) {
-  return ANY_CHANNEL_COMMANDS.has(canonicalCommandName(String(name || '').trim().toLowerCase()));
-}
 
 function normalizedName(name) {
   return String(name || '').normalize('NFKC').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -71,9 +63,8 @@ export function findBotCommandsChannel(guild) {
 }
 
 /** Why this command should be rejected, or null when it may run here. */
-export function commandChannelIssue(guild, member, channelId, commandName = null) {
+export function commandChannelIssue(guild, member, channelId) {
   if (!guild) return null;
-  if (commandName && isAnyChannelCommand(commandName)) return null;
   if (isStaffMember(guild, member)) return null;
 
   const channel = findBotCommandsChannel(guild);
@@ -81,7 +72,8 @@ export function commandChannelIssue(guild, member, channelId, commandName = null
     return 'Commands for members without a staff role are limited to the bot-commands channel, but I could not find one. Ask staff to create #bot-commands.';
   }
   if (String(channelId) === String(channel.id)) return null;
-  return `Commands for members without a staff role only work in ${channel}. Staff can use commands anywhere.`;
+  // Just the channel mention: it shows the member where to use commands.
+  return `<#${channel.id}>`;
 }
 
 /** Gate a slash command. Returns false when a rejection was sent. */
