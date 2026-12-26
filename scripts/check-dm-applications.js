@@ -337,7 +337,7 @@ assert.equal(deniedCrew.status, 'denied', 'crew application is denied');
 assert.equal(deniedCrew.reason, 'Bounty is below 3M.', 'deny reason is saved');
 assert.ok(!applicantRoleIds.has(CREW_ROLE), 'denied crew application gives no role');
 const denyDm = dmInbox.at(-1).content;
-assert.match(denyDm, /Crew Application.*was not accepted/s, 'deny DM tells the applicant');
+assert.match(denyDm, /Crew Application.*was declined/s, 'deny DM tells the applicant');
 assert.match(denyDm, /Bounty is below 3M\./, 'deny DM includes the reason');
 assert.equal(crewReview1.message.components[0].components[0].data.disabled, true, 'deny disables the review buttons');
 assert.match(crewReview1.message.embeds[0].data.description, /Denied by <@400>/, 'review post records the denial');
