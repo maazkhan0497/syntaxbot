@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Temporary patch runner for /staff perms wiring.
 """Temporary patch script: wire /staff perms into command-channel, staff and help menu."""
 import pathlib
 import subprocess
