@@ -33,6 +33,7 @@ import { answerKnowledge, spoilerGate } from './lib/aotr-knowledge.js';
 import { handleRpgComponent } from './lib/rpg-ui.js';
 import { handleGiveComponent } from './commands/give.js';
 import { handleTradeComponent } from './commands/trade.js';
+import { handleBoostGiftComponent } from './lib/xp-boost-gift.js';
 import { handleSetupStaffRolesComponent } from './commands/setupstaffroles.js';
 import { handleSetupChannelsComponent } from './commands/setupchannels.js';
 import { handleSetupPermissionsComponent } from './commands/setuppermissions.js';
@@ -727,6 +728,7 @@ async function main() {
     if (await handleChannelDesignComponent(interaction)) return;
     if (await handleGiveComponent(interaction)) return;
     if (await handleTradeComponent(interaction)) return;
+    if (await handleBoostGiftComponent(interaction)) return;
     if (await handleSetupStaffRolesComponent(interaction)) return;
     if (await handleSetupChannelsComponent(interaction)) return;
     if (await handleSetupPermissionsComponent(interaction)) return;

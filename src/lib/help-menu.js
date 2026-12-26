@@ -136,6 +136,7 @@ export const HELP_CATEGORIES = [
       ['xpleaderboard', 'the top 10 XP earners'],
       ['levelrewards', 'role rewards for reaching levels'],
       ['xpboost', 'view or start a temporary XP multiplier'],
+      ['boostgift', 'give an XP boost from your inventory to every member at once'],
       ['leaderboard', 'weekly and monthly level and activity boards'],
     ],
   },
@@ -184,9 +185,8 @@ export const HELP_CATEGORIES = [
     label: 'Server & setup',
     description: 'Verification, welcome, info panels and settings',
     entries: [
-      ['config', 'view and change bot configuration'],
+      ['config', 'view and change bot configuration, including the bot language'],
       ['wizard', 'guided setup: channels, automation and content types'],
-      ['language', 'change the language of bot responses'],
       ['embed', 'post a custom embed'],
       ['verify', 'OAuth gate, onboarding questions, channel locks and backups'],
       ['welcome', 'welcome embed for new members'],

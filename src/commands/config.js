@@ -13,7 +13,7 @@ import {
   upsertChannelSettings,
 } from '../lib/store.js';
 import { limitsFor } from '../lib/premium.js';
-import { c, languageLabel, t as translate } from '../lib/i18n.js';
+import { c, LANGUAGES, languageLabel, t as translate } from '../lib/i18n.js';
 import { timeLeft } from './util.js';
 import { isBotPaused, setBotPaused } from '../lib/stop.js';
 
@@ -57,6 +57,15 @@ const set = new SlashCommandSubcommandBuilder()
   .addStringOption((option) => option.setName('value').setDescription('New value').setRequired(true).setMaxLength(60));
 
 const reset = new SlashCommandSubcommandBuilder().setName('reset').setDescription('Reset all server settings to defaults');
+
+const language = new SlashCommandSubcommandBuilder()
+  .setName('language')
+  .setDescription('Change the language of bot responses')
+  .addStringOption((option) => option
+    .setName('language')
+    .setDescription('Language to use')
+    .setRequired(true)
+    .addChoices(...LANGUAGES.map((entry) => ({ name: entry.label, value: entry.code }))));
 
 const mentions = new SlashCommandSubcommandBuilder()
   .setName('mentions')
@@ -148,6 +157,7 @@ export const data = slash('config', 'View and change bot configuration')
   .addSubcommand(tickets)
   .addSubcommand(mentions)
   .addSubcommand(links)
+  .addSubcommand(language)
   .addSubcommand(simple);
 
 export async function execute(interaction) {
@@ -157,6 +167,12 @@ export async function execute(interaction) {
     interaction,
     async () => {
       const sub = interaction.options.getSubcommand();
+
+      if (sub === 'language') {
+        const module = await import('./language.js');
+        await module.execute(interaction);
+        return;
+      }
 
       if (sub === 'mentions' || sub === 'links') {
         const module = await import(sub === 'mentions' ? './togglementions.js' : './togglelinks.js');

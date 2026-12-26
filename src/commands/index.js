@@ -36,6 +36,9 @@ const EXCLUDED = new Set([
   // Folded into /autogen as the randominterval subcommand so /purge fits the
   // global command list at 100.
   'randominterval.js',
+  // Folded into /config as the language subcommand so /boostgift fits the
+  // global command list at 100.
+  'language.js',
 ]);
 
 const log = logger.child('commands');

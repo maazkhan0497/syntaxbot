@@ -19,7 +19,7 @@ export const PERMISSION_ACTIONS = [
   {
     flag: 'ManageGuild',
     label: 'Manage Server',
-    actions: '`/config`, `/welcome`, `/language`, `/embed`, `/protection`, `/autogen`, `/event`, `/autoresponder`, `/autoreacter`, `/filters`, `/prefix`, `/xpboost` server boost, `/giveaway`, `/serverinfo`, `/leaderboard`, `/levelrewards`, `/verify`, `/booster`, `/boostmessage`, `/premium`, `/staff config`, `/staff quota check`, `/setupstaffroles`, `/setupchannels`, `/setuppermissions`',
+    actions: '`/config` (settings and language), `/welcome`, `/embed`, `/protection`, `/autogen`, `/event`, `/autoresponder`, `/autoreacter`, `/filters`, `/prefix`, `/xpboost` server boost, `/giveaway`, `/serverinfo`, `/leaderboard`, `/levelrewards`, `/verify`, `/booster`, `/boostmessage`, `/premium`, `/staff config`, `/staff quota check`, `/setupstaffroles`, `/setupchannels`, `/setuppermissions`',
   },
   {
     flag: 'ManageRoles',

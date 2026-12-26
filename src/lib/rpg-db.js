@@ -703,6 +703,46 @@ export function giveInventoryItem(guildId, fromUser, toUser, itemKey, quantity =
   });
 }
 
+/**
+ * Give one boost item to each member in `toUsers` from `fromUser`'s inventory
+ * in a single transaction. Fails when the sender does not own enough.
+ */
+export function giftBoostToMembers({ guildId, fromUser, toUsers, itemKey, now = nowSeconds() }) {
+  const item = resolveItem(itemKey);
+  if (!item || item.type !== 'boost') throw new RpgError('unknown_item', 'That is not a boost item.');
+  const targets = [...new Set((toUsers || []).map(String))].filter((id) => id !== String(fromUser));
+  if (!targets.length) throw new RpgError('no_targets', 'There are no members to give the boost to.');
+  return inTransaction(() => {
+    ensureUser(guildId, fromUser, now);
+    const owned = getDb()
+      .prepare('SELECT quantity FROM rpg_inventory WHERE guild_id = ? AND user_id = ? AND item_key = ?')
+      .get(String(guildId), String(fromUser), item.key);
+    const have = Number(owned?.quantity || 0);
+    if (have < targets.length) {
+      throw new RpgError('not_enough', `You need ${targets.length - have} more **${item.name}**.`);
+    }
+    const debit = getDb()
+      .prepare('UPDATE rpg_inventory SET quantity = quantity - ? WHERE guild_id = ? AND user_id = ? AND item_key = ? AND quantity >= ?')
+      .run(targets.length, String(guildId), String(fromUser), item.key, targets.length);
+    if (debit.changes !== 1) {
+      throw new RpgError('not_enough', `You need ${targets.length - have} more **${item.name}**.`);
+    }
+    getDb()
+      .prepare('DELETE FROM rpg_inventory WHERE guild_id = ? AND user_id = ? AND item_key = ? AND quantity <= 0')
+      .run(String(guildId), String(fromUser), item.key);
+    const give = getDb().prepare(
+      `INSERT INTO rpg_inventory (guild_id, user_id, item_key, quantity) VALUES (?, ?, ?, 1)
+       ON CONFLICT (guild_id, user_id, item_key) DO UPDATE SET quantity = quantity + 1`,
+    );
+    for (const target of targets) {
+      ensureUser(guildId, target, now);
+      give.run(String(guildId), target, item.key);
+    }
+    logTransaction({ guildId, fromUser, amount: 0, kind: 'boost_gift', memo: `${item.key} x${targets.length}`, at: now });
+    return { item, gave: targets.length, remaining: have - targets.length };
+  });
+}
+
 /* ------------------------------------------------------------------ trades */
 
 export const TRADE_TTL_SECONDS = 24 * 60 * 60;
