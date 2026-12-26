@@ -70,6 +70,7 @@ import { handlePermissionMessage, syncChannelVisibilityOnce } from './lib/channe
 import { handleJailMessage } from './lib/jail.js';
 import { handleHoneypotMessage } from './lib/honeypot.js';
 import { setupProtection } from './lib/protection.js';
+import { handleWordFilterMessage } from './lib/word-filter.js';
 import { handleSecurityComponent } from './lib/security-approval.js';
 import { handleLockMessage } from './lib/channel-lock.js';
 import { isBotPaused } from './lib/stop.js';
@@ -422,6 +423,9 @@ async function main() {
       // A honeypot channel catches spammers and compromised accounts before
       // anything else sees the message.
       if (await handleHoneypotMessage(message)) return;
+      // Bad-word protection deletes slurs and strong profanity before anything
+      // else sees the message.
+      if (await handleWordFilterMessage(message)) return;
       // A member under /uwulock has their message rewritten before anything
       // else sees it, so bot replies never answer the pre-UwU text.
       if (await applyUwuRewrite(message)) return;

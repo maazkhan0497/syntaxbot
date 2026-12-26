@@ -246,11 +246,10 @@ function itemDetailEmbed(item, quantity = 1) {
     .setTitle(`${item.emoji || RARITIES[item.rarity]?.emoji || '▫️'} ${item.name}`)
     .setDescription(item.description || 'No further description.')
     .addFields(
-      { name: 'Price', value: formatShards(item.price), inline: true },
+      { name: 'Price', value: `${formatShards(item.price)} each`, inline: true },
+      { name: 'Quantity', value: shopUnitOnly(item) ? '×1 (only one can be owned)' : `×${qty}`, inline: true },
+      { name: 'Total', value: formatShards(item.price * qty), inline: true },
       { name: 'Rarity', value: RARITIES[item.rarity]?.label || 'Common', inline: true },
-      ...(qty > 1
-        ? [{ name: 'Quantity', value: `×${qty} · ${formatShards(item.price)} each · total ${formatShards(item.price * qty)}`, inline: true }]
-        : []),
       ...(rank
         ? [{ name: 'Shop rank', value: `#${rank.position} of ${rank.total} · ${rank.tier}`, inline: true }]
         : []),
@@ -275,27 +274,50 @@ function itemDetailEmbed(item, quantity = 1) {
         ? `Only one **${item.name}** can be owned, so it is bought one at a time.`
         : item.type === 'rankcard'
           ? 'The preview below uses your current stats · buying equips it immediately'
-          : 'Select Buy to see the confirmation step.',
+          : shopUnitOnly(item)
+            ? 'Only one can be owned · Select Buy to see the confirmation step.'
+            : 'Pick how many below, then press Buy · the total shows before you pay.',
     });
 }
 
+/** Quantities offered on the item screen; /shop quantity can pick any number 1–100. */
+export const QUICK_QUANTITIES = [1, 5, 10, 25, 50, 100];
+
 function itemComponents(userId, issuedAt, category, page, itemKey, quantity = 1) {
-  return [
+  const item = resolveItem(itemKey);
+  const qty = purchaseQuantity(item, quantity);
+  const rows = [
     new ActionRowBuilder().addComponents(
       new ButtonBuilder()
-        .setCustomId(id(['buy', userId, issuedAt, category, page, encodeKey(itemKey), shopQuantity(quantity)]))
+        .setCustomId(id(['buy', userId, issuedAt, category, page, encodeKey(itemKey), qty]))
         .setLabel('🛒 Buy')
         .setStyle(ButtonStyle.Success),
       new ButtonBuilder()
-        .setCustomId(id(['back', userId, issuedAt, category, page]))
+        .setCustomId(id(['back', userId, issuedAt, category, page, qty]))
         .setLabel('◀ Back to shop')
         .setStyle(ButtonStyle.Secondary),
       new ButtonBuilder()
-        .setCustomId(id(['home', userId, issuedAt]))
+        .setCustomId(id(['home', userId, issuedAt, qty]))
         .setLabel('🏠 Categories')
         .setStyle(ButtonStyle.Secondary),
     ),
   ];
+  // One-only items (rank cards, role cards, unique property) have no picker.
+  if (item && !shopUnitOnly(item)) {
+    const quantities = [...new Set([...QUICK_QUANTITIES, qty])].sort((a, b) => a - b);
+    rows.push(new ActionRowBuilder().addComponents(
+      new StringSelectMenuBuilder()
+        .setCustomId(id(['qty', userId, issuedAt, category, page, encodeKey(itemKey)]))
+        .setPlaceholder(`Quantity · ×${qty} selected`)
+        .addOptions(quantities.map((value) => ({
+          label: `×${value}`,
+          description: `${formatShards(item.price * value)} total`.slice(0, 100),
+          value: String(value),
+          default: value === qty,
+        }))),
+    ));
+  }
+  return rows;
 }
 
 function confirmPurchaseEmbed(item, quantity = 1) {
@@ -523,6 +545,21 @@ export async function handleRpgComponent(interaction) {
   const category = parts[4] || null;
   const page = Number(parts[5] || 0);
   try {
+    if (action === 'qty' && interaction.isStringSelectMenu()) {
+      const item = resolveItem(decodeKey(parts[6]));
+      if (!item) {
+        await replyEphemeral(interaction, 'That item is no longer available.');
+        return true;
+      }
+      const nextQty = shopQuantity(interaction.values?.[0]);
+      await update(interaction, {
+        embeds: [itemDetailEmbed(item, nextQty)],
+        components: itemComponents(userId, issuedAt, category, page, item.key, nextQty),
+        attachments: [],
+      });
+      return true;
+    }
+
     if (action === 'pick' && interaction.isStringSelectMenu()) {
       const item = resolveItem(interaction.values?.[0]);
       if (!item) {

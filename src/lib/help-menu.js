@@ -226,7 +226,7 @@ export const HELP_CATEGORIES = [
       ['jail', 'jail a member or give their roles back'],
       ['channel', 'lock or unlock a channel, or sync channel visibility'],
       ['honeypot', 'arm a trap channel that punishes anyone who posts in it'],
-      ['protection', 'anti-nuke and anti-raid protection, on or off'],
+      ['protection', 'anti-nuke, anti-raid and bad-word protection, on or off'],
     ],
   },
   {

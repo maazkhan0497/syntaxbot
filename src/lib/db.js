@@ -357,6 +357,11 @@ CREATE TABLE IF NOT EXISTS protection_settings (
   enabled    INTEGER NOT NULL DEFAULT 1,
   updated_at INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS word_filter_settings (
+  guild_id   TEXT PRIMARY KEY,
+  enabled    INTEGER NOT NULL DEFAULT 1,
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
 `);
   // v26: Titan RPG expansion — jobs, missions, character sheet, pets, parties,
   // expeditions, dungeons, world bosses, titan bestiary, raids, property,

@@ -6,7 +6,7 @@ import {
   MessageFlags,
 } from 'discord.js';
 import { slash, respond, respondError, safeExecute } from './util.js';
-import { BOOST_ITEMS, findCatalogItem, gearOffer, itemName, resolveItem } from '../lib/rpg-catalog.js';
+import { findCatalogItem, gearOffer, itemName, resolveItem } from '../lib/rpg-catalog.js';
 import { RPG } from '../lib/rpg-config.js';
 import {
   TRADE_TTL_SECONDS,
@@ -16,15 +16,49 @@ import {
   declineTrade,
   getGearById,
   getTrade,
+  listInventory,
   listPendingTrades,
 } from '../lib/rpg-db.js';
 
 const EXPIRES = (trade) => Number(trade.created_at) + TRADE_TTL_SECONDS;
 
-/** XP boost items that can be offered in a trade. */
-const XP_BOOST_CHOICES = BOOST_ITEMS
-  .filter((entry) => entry.type === 'boost' && entry.boostType === 'xp')
-  .map((entry) => ({ name: entry.name.slice(0, 100), value: entry.key }));
+/** XP boost items the member owns, as autocomplete choices. */
+function ownedXpBoostChoices(guildId, userId) {
+  return listInventory(guildId, userId)
+    .map((row) => ({ row, item: resolveItem(row.item_key) }))
+    .filter(({ item }) => item?.type === 'boost' && item.boostType === 'xp')
+    .map(({ row, item }) => ({
+      name: `${item.name} ×${row.quantity}`.slice(0, 100),
+      value: row.item_key,
+    }));
+}
+
+/**
+ * Autocomplete for your_xp_boost and their_xp_boost: only boosts that the
+ * giving member owns (your inventory for your side, the other member's for
+ * their side).
+ */
+export async function autocomplete(interaction) {
+  const focused = interaction.options.getFocused(true);
+  if (!focused || !['your_xp_boost', 'their_xp_boost'].includes(focused.name) || !interaction.guildId) {
+    await interaction.respond([]).catch(() => {});
+    return;
+  }
+  let ownerId = interaction.user.id;
+  if (focused.name === 'their_xp_boost') {
+    const target = interaction.options.getUser('member');
+    if (!target) {
+      await interaction.respond([]).catch(() => {});
+      return;
+    }
+    ownerId = target.id;
+  }
+  const query = String(focused.value || '').toLowerCase();
+  const choices = ownedXpBoostChoices(interaction.guildId, ownerId)
+    .filter((choice) => !query || choice.name.toLowerCase().includes(query) || choice.value.toLowerCase().includes(query))
+    .slice(0, 25);
+  await interaction.respond(choices).catch(() => {});
+}
 
 function gearLabel(guildId, gearId) {
   const gear = getGearById(guildId, gearId);
@@ -119,7 +153,7 @@ export const data = slash('trade', 'Trade Titan Shards, collectibles, XP boosts 
         option.setName('your_item').setDescription('Exact shop item name you will give (e.g. Trost Studio)'),
       )
       .addStringOption((option) =>
-        option.setName('your_xp_boost').setDescription('XP boost item you will give').addChoices(...XP_BOOST_CHOICES),
+        option.setName('your_xp_boost').setDescription('XP boost from your inventory that you give').setAutocomplete(true),
       )
       .addIntegerOption((option) =>
         option.setName('your_gear_id').setDescription('Unequipped gear ID you will give (see /inventory)').setMinValue(1),
@@ -131,7 +165,7 @@ export const data = slash('trade', 'Trade Titan Shards, collectibles, XP boosts 
         option.setName('their_item').setDescription('Exact shop item name you want from them'),
       )
       .addStringOption((option) =>
-        option.setName('their_xp_boost').setDescription('XP boost item you want from them').addChoices(...XP_BOOST_CHOICES),
+        option.setName('their_xp_boost').setDescription('XP boost from their inventory that you want').setAutocomplete(true),
       )
       .addIntegerOption((option) =>
         option.setName('their_gear_id').setDescription('Gear ID you want from them').setMinValue(1),
