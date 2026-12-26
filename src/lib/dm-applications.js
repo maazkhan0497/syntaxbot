@@ -286,13 +286,13 @@ export const APPLICATION_SELECT_OPTIONS = [
   { label: 'Crew Application', value: 'crew', emoji: '⚓', description: 'Join our official 3M+ Bounty Blox Fruits crew' },
 ];
 
-function panelEmbed(kind) {
+function panelEmbed(kind, serverName = 'The Radcat Pirates') {
   if (kind === 'crew') {
     return new EmbedBuilder()
       .setColor(APPLICATIONS.crew.color)
       .setTitle('⚓ Crew Application — 3M+ Bounty')
       .setDescription([
-        'Want to join the official Blox Fruits crew of **The Radcat Pirates**?',
+        `Want to join the official Blox Fruits crew of **${serverName}**?`,
         '',
         'Click **Crew Application** below. The bot sends 5 questions to your **DMs**, one by one.',
         'You need **3M+ Bounty** and a screenshot as proof.',
@@ -311,7 +311,7 @@ function panelEmbed(kind) {
 }
 
 /** Message payload for an applications panel. `kind` is 'main' or 'crew'. */
-export function applicationPanelPayload(kind = 'main') {
+export function applicationPanelPayload(kind = 'main', serverName = 'The Radcat Pirates') {
   if (kind === 'crew') {
     const buttons = ['crew'].map((type) => {
       const def = APPLICATIONS[type];
@@ -322,7 +322,7 @@ export function applicationPanelPayload(kind = 'main') {
         .setStyle(def.style);
     });
     return {
-      embeds: [panelEmbed('crew')],
+      embeds: [panelEmbed('crew', serverName)],
       components: [new ActionRowBuilder().addComponents(buttons)],
       allowedMentions: { parse: [] },
     };
@@ -365,7 +365,7 @@ export async function ensureApplicationPanels(client) {
           const existing = await channel.messages.fetch(saved).catch(() => null);
           if (existing) continue;
         }
-        const sent = await channel.send(applicationPanelPayload(panel.kind));
+        const sent = await channel.send(applicationPanelPayload(panel.kind, guild.name));
         setMeta(metaKey, sent.id);
         log.info(`applications panel (${panel.kind}) posted in #${channel.name} (${channel.id})`);
       } catch (error) {
