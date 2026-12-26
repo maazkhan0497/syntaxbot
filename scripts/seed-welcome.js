@@ -1,5 +1,5 @@
 /**
- * Seed the welcome embed for Membermax 2 once, before the bot starts.
+ * Seed one-time welcome embeds (Membermax 2 and The Radcat Pirates) before the bot starts.
  *
  * Runs from the container command, so it only touches the database and exits.
  * A meta flag makes it idempotent: after the first boot it does nothing unless
@@ -50,6 +50,27 @@ const description = [
 const seedKey = `welcome_seeded:${guildId}`;
 const banner = String(process.env.WELCOME_BANNER_URL || '').trim() || null;
 
+// The Radcat Pirates: ocean-blue welcome card for #welcome. The meta key is
+// versioned so a fixed seed can be pushed once without touching admin edits.
+const radcatSeedKey = 'welcome_seeded:1543588285841022976:v1';
+const radcatGuildId = '1543588285841022976';
+const radcatChannelId = '1586371005608235188';
+const radcatBanner = 'https://raw.githubusercontent.com/maazkhan0497/syntaxbot/main/assets/welcome/welcome-banner.png';
+const radcatWelcome = `╔══════════════════════════════╗
+   🏴‍☠️ **WELCOME ABOARD, {user}!** ⚔️
+╚══════════════════════════════╝
+> 🌊 You're pirate **#{memberCount}** to set sail in **{server}**! 👑
+> *Your adventure starts right here—grind, trade, raid, and conquer the seas with us!* 🍎🔥
+
+╭┈・ **✦ QUICK START ✦** 🧭
+> 📜 **Read Rules** ╰┈➤ **<#1586033961367380049>** *(stay safe & scam-free)*
+> 🔔 **Pick Pings** ╰┈➤ **Channels & Roles** *(stock, raids, trials & events)*
+> 🔄 **Trade Fruits** ╰┈➤ **<#1586033975649116315>** *(safe W/F/L & fair deals)*
+> ⚓ **Join the Crew** ╰┈➤ **<#1586362638265487510>** *(3M+ Bounty required!)*
+> 💬 **Say Hi!** ╰┈➤ **<#1586033991876616223>**
+
+> ✨ *Enjoy your stay, trade safely, and happy grinding!* 🌊🏆👑`;
+
 openDatabase();
 try {
   if (!getMeta(seedKey)) {
@@ -73,6 +94,23 @@ try {
   log.info(current
     ? `welcome present for Membermax 2: channel=${current.channel_id} banner=${current.banner_url || 'none'}`
     : 'welcome missing for Membermax 2');
+  if (!getMeta(radcatSeedKey)) {
+    saveWelcomeSettings({
+      guildId: radcatGuildId,
+      channelId: radcatChannelId,
+      title: 'Welcome aboard, Pirate! 🏴‍☠️',
+      description: radcatWelcome,
+      bannerUrl: radcatBanner,
+      color: '#3498DB',
+      layout: 'message',
+    });
+    setMeta(radcatSeedKey, '1');
+    log.info('welcome settings saved for The Radcat Pirates');
+  }
+  const radcatCurrent = getWelcomeSettings(radcatGuildId);
+  log.info(radcatCurrent
+    ? `welcome present for The Radcat Pirates: channel=${radcatCurrent.channel_id} banner=${radcatCurrent.banner_url || 'none'} layout=${radcatCurrent.layout || 'card'} color=${radcatCurrent.color || 'default'}`
+    : 'welcome missing for The Radcat Pirates');
 } finally {
   closeDatabase();
 }

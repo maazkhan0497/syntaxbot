@@ -108,7 +108,9 @@ CREATE TABLE IF NOT EXISTS welcome_settings (
   channel_id TEXT NOT NULL,
   title TEXT NOT NULL DEFAULT 'Welcome to {server}!',
   description TEXT NOT NULL DEFAULT 'Hello {user}, welcome to **{server}**! We hope you enjoy your time here!',
-  banner_url TEXT
+  banner_url TEXT,
+  color TEXT,
+  layout TEXT NOT NULL DEFAULT 'card'
 );
 
 -- Persistent guild XP and leveling, isolated from any currency/economy data.

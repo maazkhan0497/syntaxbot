@@ -998,7 +998,13 @@ export function createApp(client) {
       flash(req, 'error', 'The banner must be an http(s) image URL, or left empty.');
       return res.redirect(`/dashboard/${guildId}/welcome`);
     }
-    saveWelcomeSettings({ guildId, channelId, title, description, bannerUrl: banner || null });
+    const rawColor = String(req.body.color || '').trim();
+    if (rawColor && !/^#[0-9a-f]{6}$/i.test(rawColor)) {
+      flash(req, 'error', 'The embed colour must be a hex value like #3498DB, or left empty.');
+      return res.redirect(`/dashboard/${guildId}/welcome`);
+    }
+    const layout = req.body.layout === 'message' ? 'message' : 'card';
+    saveWelcomeSettings({ guildId, channelId, title, description, bannerUrl: banner || null, color: rawColor || null, layout });
     flash(req, 'ok', 'Welcome embed saved.');
     res.redirect(`/dashboard/${guildId}/welcome`);
   });

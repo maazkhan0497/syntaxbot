@@ -75,6 +75,8 @@ export function welcomePage({ user, loginUrl, guild, settings, channels, premium
     title: 'Welcome to {server}!',
     description: 'Hello {user}, welcome to **{server}**! We hope you enjoy your time here!',
     banner_url: null,
+    color: null,
+    layout: 'card',
   };
   const placeholders = WELCOME_PLACEHOLDERS.map((token) => `<code>${e(token)}</code>`).join(' ');
   const body = `
@@ -86,6 +88,13 @@ export function welcomePage({ user, loginUrl, guild, settings, channels, premium
         <div class="field"><label>Title</label><input type="text" name="title" maxlength="256" value="${e(current.title)}" required></div>
         <div class="field"><label>Message</label><textarea name="description" rows="5" maxlength="2000" required>${e(current.description)}</textarea>
           <small class="muted">Placeholders: ${placeholders}</small></div>
+        <div class="row">
+          <div class="field"><label>Embed colour (optional)</label><input type="text" name="color" maxlength="7" value="${e(current.color || '')}" placeholder="#5865F2"></div>
+          <div class="field"><label>Embed style</label><select name="layout">
+            <option value="card"${current.layout === 'message' ? '' : ' selected'}>Rich card — title, member details and footer</option>
+            <option value="message"${current.layout === 'message' ? ' selected' : ''}>Message only — your text, avatar and banner</option>
+          </select></div>
+        </div>
         <div class="field"><label>Banner image URL (optional, https)</label><input type="text" name="banner_url" maxlength="400" value="${e(current.banner_url || '')}" placeholder="https://…"></div>
         <button type="submit">${settings ? 'Save welcome' : 'Enable welcome'}</button>
       </form>
@@ -101,14 +110,15 @@ export function welcomePage({ user, loginUrl, guild, settings, channels, premium
     <div class="card">
       <h2>Preview</h2>
       <div class="preview">
-        <b>${e(previewText(current.title, guild))}</b>
-        <p style="white-space:pre-wrap;margin:10px 0 0">${e(previewText(current.description, guild))}</p>
+        ${current.layout === 'message' ? '' : `<b>${e(previewText(current.title, guild))}</b>`}
+        <p style="white-space:pre-wrap;margin:${current.layout === 'message' ? '0' : '10px 0 0'}">${e(previewText(current.description, guild))}</p>
+        ${current.color ? `<p class="muted" style="margin:10px 0 0;font-size:12.5px">Colour: ${e(current.color)}</p>` : ''}
         ${current.banner_url ? `<p class="muted" style="margin:12px 0 0;font-size:12.5px">Banner: ${e(current.banner_url)}</p>` : ''}
       </div>
       <h3 style="margin-top:20px">How it behaves</h3>
       <ul class="muted" style="margin:0;padding-left:18px;line-height:1.8">
         <li>Posted when a member joins, in the channel above.</li>
-        <li>Includes member count, account age, join time and invite attribution when Discord can identify it.</li>
+        <li>${current.layout === 'message' ? 'Uses your message as the full embed with the member avatar and optional banner.' : 'Includes member count, account age, join time and invite attribution when Discord can identify it.'}</li>
         <li>Use <code>/welcome test</code> in Discord to post the same embed privately.</li>
       </ul>
     </div>

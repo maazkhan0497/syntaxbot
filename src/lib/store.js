@@ -443,10 +443,13 @@ export function getWelcomeSettings(guildId) {
   return getDb().prepare('SELECT * FROM welcome_settings WHERE guild_id=?').get(guildId) || null;
 }
 
-export function saveWelcomeSettings({ guildId, channelId, title, description, bannerUrl = null }) {
-  getDb().prepare(`INSERT INTO welcome_settings (guild_id,channel_id,title,description,banner_url) VALUES (?,?,?,?,?)
-    ON CONFLICT(guild_id) DO UPDATE SET channel_id=excluded.channel_id,title=excluded.title,description=excluded.description,banner_url=excluded.banner_url`)
-    .run(guildId, channelId, title, description, bannerUrl);
+export function saveWelcomeSettings({ guildId, channelId, title, description, bannerUrl = null, color = undefined, layout = undefined }) {
+  const existing = getWelcomeSettings(guildId);
+  const nextColor = color === undefined ? existing?.color ?? null : color;
+  const nextLayout = layout === undefined ? existing?.layout || 'card' : layout;
+  getDb().prepare(`INSERT INTO welcome_settings (guild_id,channel_id,title,description,banner_url,color,layout) VALUES (?,?,?,?,?,?,?)
+    ON CONFLICT(guild_id) DO UPDATE SET channel_id=excluded.channel_id,title=excluded.title,description=excluded.description,banner_url=excluded.banner_url,color=excluded.color,layout=excluded.layout`)
+    .run(guildId, channelId, title, description, bannerUrl, nextColor, nextLayout);
 }
 
 export function deleteWelcomeSettings(guildId) {

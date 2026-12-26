@@ -9,7 +9,7 @@ const log = logger.child('db');
 let db = null;
 
 // Current schema version. Bump this and add a migration guard below together.
-export const SCHEMA_VERSION = 30;
+export const SCHEMA_VERSION = 31;
 
 function applySchema(handle) {
   const schemaPath = path.join(config.root, 'db', 'schema.sql');
@@ -564,6 +564,9 @@ CREATE INDEX IF NOT EXISTS idx_rpg_employees_company ON rpg_employees (guild_id,
   addColumn('rpg_employees', 'position', "position TEXT NOT NULL DEFAULT 'Worker'");
   // v30: a salary can also carry one RPG item or role on every pay.
   addColumn('rpg_employees', 'salary_item', 'salary_item TEXT');
+  // v31: optional embed colour and layout for welcome embeds.
+  addColumn('welcome_settings', 'color', 'color TEXT');
+  addColumn('welcome_settings', 'layout', "layout TEXT NOT NULL DEFAULT 'card'");
   if (version < SCHEMA_VERSION) db.pragma(`user_version = ${SCHEMA_VERSION}`);
   log.info(`database ready at ${filename}`);
   return db;

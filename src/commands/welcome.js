@@ -15,6 +15,11 @@ export const data = slash('welcome', 'Set up a welcome embed for new members')
     .addBooleanOption((o) => o.setName('public').setDescription('Show the preview to everyone in this channel')))
   .addSubcommand((s) => s.setName('disable').setDescription('Stop automatic welcome embeds'));
 
+function welcomeColor(value) {
+  const match = /^#?([0-9a-f]{6})$/i.exec(String(value || '').trim());
+  return match ? parseInt(match[1], 16) : 0x5865f2;
+}
+
 export function renderWelcomeEmbed(member, settings, timestamp = Date.now(), inviter = null, inviteCount = null, vanityUrl = null) {
   const ageDays = Math.max(0, Math.floor((timestamp - member.user.createdTimestamp) / 86400000));
   const years = Math.floor(ageDays / 365);
@@ -37,17 +42,23 @@ export function renderWelcomeEmbed(member, settings, timestamp = Date.now(), inv
       ? `<@${inviter.id}>${Number.isFinite(inviteCount) ? ` · **${inviteCount}** ${inviteCount === 1 ? 'invite' : 'invites'}` : ''}`
       : '\u200b';
   const builder = new EmbedBuilder()
-    .setColor(0x5865f2)
-    .setTitle(replace(settings.title).slice(0, 256))
-    .setDescription(replace(settings.description).slice(0, 4096))
-    .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
-    .addFields(
-      { name: '📊 Members', value: `We now have **${member.guild.memberCount}** members`, inline: false },
-      { name: '🎟️ Invited by', value: inviteLine, inline: true },
-      { name: '🟢 Account age', value: age, inline: true },
-      { name: '⏱️ Joined at', value: `<t:${Math.floor(joined / 1000)}:R>\n<t:${Math.floor(joined / 1000)}:f>`, inline: false },
-    )
-    .setFooter({ text: `${member.guild.name} · ${new Date(timestamp).toISOString()}` });
+    .setColor(welcomeColor(settings.color))
+    .setThumbnail(member.user.displayAvatarURL({ size: 256 }));
+  if (settings.layout === 'message') {
+    // Message layout: the saved message is the whole embed. No title, detail fields or footer.
+    builder.setDescription(replace(settings.description).slice(0, 4096));
+  } else {
+    builder
+      .setTitle(replace(settings.title).slice(0, 256))
+      .setDescription(replace(settings.description).slice(0, 4096))
+      .addFields(
+        { name: '📊 Members', value: `We now have **${member.guild.memberCount}** members`, inline: false },
+        { name: '🎟️ Invited by', value: inviteLine, inline: true },
+        { name: '🟢 Account age', value: age, inline: true },
+        { name: '⏱️ Joined at', value: `<t:${Math.floor(joined / 1000)}:R>\n<t:${Math.floor(joined / 1000)}:f>`, inline: false },
+      )
+      .setFooter({ text: `${member.guild.name} · ${new Date(timestamp).toISOString()}` });
+  }
   if (settings.banner_url) builder.setImage(settings.banner_url);
   return builder;
 }
