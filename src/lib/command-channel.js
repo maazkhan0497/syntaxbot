@@ -13,7 +13,7 @@ function normalizedName(name) {
   return String(name || '').normalize('NFKC').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
-function isOwnerRoleName(name) {
+export function isOwnerRoleName(name) {
   const normalized = normalizedName(name);
   return normalized === 'owner' || normalized === 'co owner'
     || normalized === 'server owner' || normalized === 'owner role';

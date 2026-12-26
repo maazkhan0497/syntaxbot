@@ -9,6 +9,7 @@ import {
   getStaffSettings, listStaffRanks, removeStaffRank, renderPromotionTemplate, setStaffRank, updateStaffSettings,
 } from '../lib/staff.js';
 import { evaluateQuotaPeriod, recentStrikes } from '../lib/staff-quota.js';
+import { buildPermissionReport, permissionReportEmbed } from '../lib/permission-report.js';
 
 const PREVIEW_VALUES = {
   member: '@member',
@@ -52,6 +53,7 @@ function staffHierarchyRoles(guild, ranks, settings) {
 
 export const data = slash('staff', 'Configure staff promotions, the announcement message and the rank ladder')
   .addSubcommand((s) => s.setName('info').setDescription('Show the staff help panel with moderation commands and boost info'))
+  .addSubcommand((s) => s.setName('perms').setDescription('Show your staff or member permissions and what you can do'))
   .addSubcommand((s) => s.setName('config').setDescription('Set announcement/log channels, defaults and strike settings')
     .addChannelOption((o) => o.setName('announcement_channel').setDescription('Where promotions are announced'))
     .addChannelOption((o) => o.setName('log_channel').setDescription('Private channel for promotion, demotion and strike logs'))
@@ -113,10 +115,23 @@ export async function execute(interaction) {
 
     // The staff hierarchy is reference information and is public; everything
     // that changes staff settings, quotas or strikes stays behind Manage Server.
-    const publicView = (group === 'rank' && sub === 'list') || sub === 'info';
+    const publicView = (group === 'rank' && sub === 'list') || sub === 'info' || sub === 'perms';
 
     if (sub === 'info') {
       await respond(interaction, staffHelpPayload(interaction.guild));
+      return;
+    }
+    if (sub === 'perms') {
+      const report = buildPermissionReport({
+        guild: interaction.guild,
+        member: interaction.member,
+        memberPermissions: interaction.memberPermissions,
+      });
+      await respond(interaction, {
+        embeds: [permissionReportEmbed(report)],
+        ephemeral: true,
+        allowedMentions: { parse: [] },
+      });
       return;
     }
     if (!publicView && !canManageGuild(interaction)) {

@@ -237,7 +237,7 @@ export const HELP_CATEGORIES = [
     entries: [
       ['promote', 'promote a staff member and post the announcement'],
       ['demote', 'demote a staff member and post the announcement'],
-      ['staff', 'staff ranks, announcement template, rank ladder and moderation stats'],
+      ['staff', 'staff ranks, your permissions report, announcement template, rank ladder and moderation stats'],
       ['setupstaffroles', 'create every staff role, for AOTR Type 1 or Member Rush 1'],
       ['setupchannels', 'recreate every category and channel, for AOTR Type 1 or Member Rush 1'],
       ['setuppermissions', 'configure member and staff permissions, for AOTR Type 1 or Member Rush 1'],
