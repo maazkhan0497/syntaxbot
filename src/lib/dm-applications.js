@@ -234,7 +234,7 @@ export function staffRoleFromAnswer(guild, answer) {
   for (const [keyword, roleName] of wanted) {
     if (!text.includes(keyword)) continue;
     const role = [...(guild?.roles?.cache?.values?.() || [])].find((entry) => normalizeName(entry.name).includes(roleName));
-    if (role) return null;
+    if (role) return role;
   }
   return null;
 }

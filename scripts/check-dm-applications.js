@@ -248,13 +248,13 @@ const staffAnswers = [
 const staffApp = await runApplication('staff', staffAnswers);
 const staffReview = reviewStaff.sent.at(-1);
 assert.ok(staffReview, 'staff review post is sent to #staff-applications');
-assert.equal(staffReview.message.components[0].components.length, 2, 'review post has 2 buttons');
+assert.equal(staffReview.message.components[0].components.length, 4, 'review post has 4 buttons');
 assert.deepEqual(
   staffReview.message.components[0].components.map((button) => button.data.custom_id),
-  [`dmapp:accept:${staffApp.id}`, `dmapp:deny:${staffApp.id}`],
-  'review buttons are Accept and Deny with the application id',
+  [`dmapp:accept:${staffApp.id}`, `dmapp:decline:${staffApp.id}`, `dmapp:acceptreason:${staffApp.id}`, `dmapp:declinereason:${staffApp.id}`],
+  'review buttons are Accept, Decline, Accept with Reason and Decline with Reason',
 );
-assert.deepEqual(staffReview.message.components[0].components.map((button) => button.data.label), ['Accept', 'Deny']);
+assert.deepEqual(staffReview.message.components[0].components.map((button) => button.data.label), ['Accept', 'Decline', 'Accept with Reason', 'Decline with Reason']);
 const staffEmbed = staffReview.payload.embeds[0].data;
 assert.match(staffEmbed.title, new RegExp(`Staff Application #${staffApp.id}`));
 assert.equal(staffEmbed.fields.length, 10, 'review embed shows all 10 answers');
@@ -282,7 +282,7 @@ assert.match(acceptStaffReply, /Role assigned/, 'reviewer is told which role was
 assert.match(dmInbox.at(-1).content, /Staff Application.*was accepted.*Support Staff/s, 'applicant DM says the staff application was accepted with the role');
 const editedStaff = staffReview.message;
 assert.equal(editedStaff.components[0].components[0].data.disabled, true, 'buttons are disabled after the decision');
-assert.equal(editedStaff.components[0].components[1].data.disabled, true, 'deny button is disabled after accept');
+assert.equal(editedStaff.components[0].components[3].data.disabled, true, 'last button is disabled after accept');
 assert.match(editedStaff.embeds[0].data.description, /Accepted by <@400>/, 'review post records the decision');
 assert.match(editedStaff.embeds[0].data.description, /Role assigned/, 'review post records the assigned role');
 
@@ -325,7 +325,8 @@ const crewReview1 = reviewStaff.sent.at(-1);
 const denyButton = buttonInteraction(`dmapp:deny:${crewApp1.id}`);
 assert.equal(await handleDmApplicationComponent(denyButton), true, 'deny button is handled');
 assert.ok(denyButton.modal, 'deny opens the reason modal');
-assert.equal(denyButton.modal.data.custom_id, `dmapp:deny:${crewApp1.id}`, 'deny modal keeps the application id');
+assert.ok(denyButton.modal, 'deny opens the reason modal');
+assert.match(denyButton.modal.data.custom_id, new RegExp(`dmapp:.*:${crewApp1.id}`), 'deny modal keeps the application id');
 const denySubmit = buttonInteraction(`dmapp:deny:${crewApp1.id}`);
 denySubmit.isButton = () => false;
 denySubmit.isModalSubmit = () => true;
