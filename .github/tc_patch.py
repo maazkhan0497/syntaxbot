@@ -1,0 +1,21 @@
+import base64, gzip, subprocess, os, urllib.request, glob
+raw = "".join(open(p).read() for p in sorted(glob.glob(".github/tc/p*")))
+raw = "".join(raw.split())
+diff = gzip.decompress(base64.b64decode(raw))
+open("/tmp/ticket-center.diff", "wb").write(diff)
+subprocess.run(["git", "config", "user.email", "bot@radcat.pirates"], check=True)
+subprocess.run(["git", "config", "user.name", "Radcat Bot"], check=True)
+subprocess.run(["git", "apply", "/tmp/ticket-center.diff"], check=True)
+os.makedirs("assets/tickets", exist_ok=True)
+url = "https://www.codebuff.com/api/v1/generate-image/002b4bb4-361b-4ce3-a28d-128ddf1b6a68.jpg"
+req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+data = urllib.request.urlopen(req, timeout=60).read()
+assert data[:4] == b"\x89PNG", "banner download is not a PNG"
+open("assets/tickets/ticket-banner.png", "wb").write(data)
+subprocess.run(["git", "add", "-A"], check=True)
+subprocess.run(["git", "commit", "-m", "Add Support Ticket Center panel, dropdown tickets, private channels, claim/close buttons, transcripts and DM summary"], check=True)
+subprocess.run(["git", "push", "origin", "HEAD:main"], check=True)
+subprocess.run(["git", "rm", "-rf", ".github/tc", ".github/tc_patch.py", ".github/workflows/ticket-center-patch.yml"], check=False)
+subprocess.run(["git", "commit", "-m", "Remove temporary ticket center patch files"], check=False)
+subprocess.run(["git", "push", "origin", "HEAD:main"], check=False)
+print("done")
