@@ -383,9 +383,21 @@ export function getCollectible(guildId, userId, itemKey) {
 
 /* ---------------------------------------------------------------- purchase */
 
-export function purchaseCatalogItem({ guildId, userId, itemKey, now = nowSeconds() }) {
+export function purchaseCatalogItem({ guildId, userId, itemKey, quantity = 1, now = nowSeconds() }) {
   const item = resolveItem(itemKey);
   if (!item) throw new RpgError('unknown_item', 'That item is not in the shop.');
+  const amount = quantity === undefined || quantity === null ? 1 : Math.trunc(Number(quantity));
+  if (!Number.isFinite(amount) || amount < 1) {
+    throw new RpgError('bad_quantity', 'Quantity must be a whole number of 1 or more.');
+  }
+  if (amount > 100) throw new RpgError('bad_quantity', 'You can buy at most 100 of one item at a time.');
+  if (amount > 1) {
+    if (item.type === 'rankcard') throw new RpgError('bad_quantity', 'Rank cards can only be bought one at a time.');
+    if (item.type === 'role' || item.unique) {
+      throw new RpgError('bad_quantity', `You can only own one **${item.name}**, so it can only be bought one at a time.`);
+    }
+  }
+  const total = item.price * amount;
   return inTransaction(() => {
     const user = ensureUser(guildId, userId, now);
     if (item.type === 'role' && getCollectible(guildId, userId, item.key)) {
@@ -405,19 +417,19 @@ export function purchaseCatalogItem({ guildId, userId, itemKey, now = nowSeconds
         `UPDATE rpg_users SET balance = balance - ?, total_spent = total_spent + ?, updated_at = ?
          WHERE guild_id = ? AND user_id = ? AND balance >= ?`,
       )
-      .run(item.price, item.price, now, String(guildId), String(userId), item.price);
+      .run(total, total, now, String(guildId), String(userId), total);
     if (debit.changes !== 1) {
       // userId may have enough before a concurrent purchase; re-reading keeps
       // the message accurate without weakening the atomic check above.
       const current = getDb()
         .prepare('SELECT balance FROM rpg_users WHERE guild_id = ? AND user_id = ?')
         .get(String(guildId), String(userId));
-      throw new RpgError('insufficient', `You need ${RPG.currency.emoji} **${item.price - current.balance}** more Titan Shards.`);
+      throw new RpgError('insufficient', `You need ${RPG.currency.emoji} **${total - current.balance}** more Titan Shards.`);
     }
 
     let protectionUntil = user.protection_until;
     if (item.type === 'ward') {
-      protectionUntil = Math.max(user.protection_until, now) + RPG.rob.protectionSeconds;
+      protectionUntil = Math.max(user.protection_until, now) + amount * RPG.rob.protectionSeconds;
       getDb()
         .prepare('UPDATE rpg_users SET protection_until = ? WHERE guild_id = ? AND user_id = ?')
         .run(protectionUntil, String(guildId), String(userId));
@@ -426,16 +438,17 @@ export function purchaseCatalogItem({ guildId, userId, itemKey, now = nowSeconds
       // `/xpboost item:<key>` instead of firing the moment they are bought.
       getDb()
         .prepare(
-          `INSERT INTO rpg_inventory (guild_id, user_id, item_key, quantity) VALUES (?, ?, ?, 1)
-           ON CONFLICT (guild_id, user_id, item_key) DO UPDATE SET quantity = quantity + 1`,
+          `INSERT INTO rpg_inventory (guild_id, user_id, item_key, quantity) VALUES (?, ?, ?, ?)
+           ON CONFLICT (guild_id, user_id, item_key) DO UPDATE SET quantity = quantity + excluded.quantity`,
         )
-        .run(String(guildId), String(userId), item.key);
+        .run(String(guildId), String(userId), item.key, amount);
     } else if (item.type === 'gear') {
-      getDb()
-        .prepare(
-          'INSERT INTO rpg_gear (guild_id, user_id, kind, class, durability, equipped, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)',
-        )
-        .run(String(guildId), String(userId), item.kind, item.class, RPG.gearDurability, now);
+      const insertGear = getDb().prepare(
+        'INSERT INTO rpg_gear (guild_id, user_id, kind, class, durability, equipped, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)',
+      );
+      for (let index = 0; index < amount; index += 1) {
+        insertGear.run(String(guildId), String(userId), item.kind, item.class, RPG.gearDurability, now);
+      }
       autoEquipGear(guildId, userId, item.kind);
     } else if (item.type === 'role') {
       getDb()
@@ -454,15 +467,17 @@ export function purchaseCatalogItem({ guildId, userId, itemKey, now = nowSeconds
     } else {
       getDb()
         .prepare(
-          `INSERT INTO rpg_inventory (guild_id, user_id, item_key, quantity) VALUES (?, ?, ?, 1)
-           ON CONFLICT (guild_id, user_id, item_key) DO UPDATE SET quantity = quantity + 1`,
+          `INSERT INTO rpg_inventory (guild_id, user_id, item_key, quantity) VALUES (?, ?, ?, ?)
+           ON CONFLICT (guild_id, user_id, item_key) DO UPDATE SET quantity = quantity + excluded.quantity`,
         )
-        .run(String(guildId), String(userId), item.key);
+        .run(String(guildId), String(userId), item.key, amount);
     }
     addXpWithin(guildId, userId, 4);
-    logTransaction({ guildId, fromUser: userId, amount: item.price, kind: 'shop_purchase', memo: item.key, at: now });
+    logTransaction({ guildId, fromUser: userId, amount: total, kind: 'shop_purchase', memo: item.key, at: now });
     return {
       item,
+      quantity: amount,
+      total,
       balance: ensureUser(guildId, userId, now).balance,
       protectionUntil,
     };

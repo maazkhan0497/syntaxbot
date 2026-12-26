@@ -47,7 +47,29 @@ const TROLL_ITEM_COMMANDS = {
 
 export const RPG_MENU_TTL_MS = 15 * 60 * 1000;
 export const SHOP_PAGE_SIZE = 8;
+/** Largest quantity one shop purchase may buy at a time. */
+export const MAX_SHOP_QUANTITY = 100;
 const PREFIX = 'rpg';
+
+/** Clamp a requested quantity to a whole number from 1 to MAX_SHOP_QUANTITY. */
+export function shopQuantity(value) {
+  const amount = Math.trunc(Number(value) || 1);
+  if (!Number.isFinite(amount) || amount < 1) return 1;
+  return Math.min(amount, MAX_SHOP_QUANTITY);
+}
+
+/**
+ * Role cards, rank cards and unique items can only be owned once, so they are
+ * always bought one at a time.
+ */
+export function shopUnitOnly(item) {
+  if (!item) return false;
+  return item.type === 'rankcard' || item.type === 'role' || Boolean(item.unique);
+}
+
+function purchaseQuantity(item, quantity) {
+  return shopUnitOnly(item) ? 1 : shopQuantity(quantity);
+}
 
 function clip(text, limit = 1024) {
   const value = String(text ?? '');
@@ -114,7 +136,7 @@ function sortedShopItems(category) {
 
 /* ------------------------------------------------------------------- shop */
 
-export function shopEmbed(category, page = 0) {
+export function shopEmbed(category, page = 0, quantity = 1) {
   const meta = categoryMeta(category);
   if (!meta) return null;
   const items = sortedShopItems(category);
@@ -138,15 +160,16 @@ export function shopEmbed(category, page = 0) {
         `-# Page ${safePage + 1}/${pageCount(category)} · sorted by rarity · choose an item below to inspect it.`,
       ].join('\n'),
     )
-    .setFooter({ text: `${items.length} items · sorted by rarity · prices in ${RPG.currency.emoji} Titan Shards · purchases are confirmed` });
+    .setFooter({ text: `${items.length} items · sorted by rarity · buying ${shopQuantity(quantity)} at a time · prices in ${RPG.currency.emoji} Titan Shards · purchases are confirmed` });
 }
 
-function shopComponents(userId, issuedAt, category, page) {
+function shopComponents(userId, issuedAt, category, page, quantity = 1) {
   const items = sortedShopItems(category);
   const safePage = clampPage(category, page);
+  const qty = shopQuantity(quantity);
   const slice = items.slice(safePage * SHOP_PAGE_SIZE, (safePage + 1) * SHOP_PAGE_SIZE);
   const select = new StringSelectMenuBuilder()
-    .setCustomId(id(['pick', userId, issuedAt, category, safePage]))
+    .setCustomId(id(['pick', userId, issuedAt, category, safePage, qty]))
     .setPlaceholder('Choose an item…')
     .addOptions(
       slice.map((item) => ({
@@ -158,31 +181,32 @@ function shopComponents(userId, issuedAt, category, page) {
     );
   const buttons = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
-      .setCustomId(id(['page', userId, issuedAt, category, safePage - 1]))
+      .setCustomId(id(['page', userId, issuedAt, category, safePage - 1, qty]))
       .setLabel('◀ Prev')
       .setStyle(ButtonStyle.Secondary)
       .setDisabled(safePage <= 0),
     new ButtonBuilder()
-      .setCustomId(id(['page', userId, issuedAt, category, safePage + 1]))
+      .setCustomId(id(['page', userId, issuedAt, category, safePage + 1, qty]))
       .setLabel('Next ▶')
       .setStyle(ButtonStyle.Secondary)
       .setDisabled(safePage >= pageCount(category) - 1),
     new ButtonBuilder()
-      .setCustomId(id(['home', userId, issuedAt]))
+      .setCustomId(id(['home', userId, issuedAt, qty]))
       .setLabel('🏠 Categories')
       .setStyle(ButtonStyle.Secondary),
   );
   return [new ActionRowBuilder().addComponents(select), buttons];
 }
 
-export function shopPayload(interaction, category, page = 0) {
+export function shopPayload(interaction, category, page = 0, quantity = 1) {
   const userId = interaction.user?.id || '0';
   const issuedAt = Date.now();
-  const embed = shopEmbed(category, page);
+  const qty = shopQuantity(quantity);
+  const embed = shopEmbed(category, page, qty);
   if (!embed) return null;
   return {
     embeds: [embed],
-    components: shopComponents(userId, issuedAt, category, clampPage(category, page)),
+    components: shopComponents(userId, issuedAt, category, clampPage(category, page), qty),
     allowedMentions: { parse: [] },
   };
 }
@@ -213,8 +237,10 @@ async function rankCardPreview(interaction, item) {
   return new AttachmentBuilder(png, { name: `preview-${theme.key}.png` });
 }
 
-function itemDetailEmbed(item) {
+function itemDetailEmbed(item, quantity = 1) {
   const rank = itemRank(item);
+  const requested = shopQuantity(quantity);
+  const qty = purchaseQuantity(item, requested);
   return new EmbedBuilder()
     .setColor(RARITIES[item.rarity]?.color || 0x5865f2)
     .setTitle(`${item.emoji || RARITIES[item.rarity]?.emoji || '▫️'} ${item.name}`)
@@ -222,6 +248,9 @@ function itemDetailEmbed(item) {
     .addFields(
       { name: 'Price', value: formatShards(item.price), inline: true },
       { name: 'Rarity', value: RARITIES[item.rarity]?.label || 'Common', inline: true },
+      ...(qty > 1
+        ? [{ name: 'Quantity', value: `×${qty} · ${formatShards(item.price)} each · total ${formatShards(item.price * qty)}`, inline: true }]
+        : []),
       ...(rank
         ? [{ name: 'Shop rank', value: `#${rank.position} of ${rank.total} · ${rank.tier}`, inline: true }]
         : []),
@@ -242,17 +271,19 @@ function itemDetailEmbed(item) {
       ...(item.effect ? [{ name: 'Effect', value: item.effect }] : []),
     )
     .setFooter({
-      text: item.type === 'rankcard'
-        ? 'The preview below uses your current stats · buying equips it immediately'
-        : 'Select Buy to see the confirmation step.',
+      text: requested > 1 && qty === 1
+        ? `Only one **${item.name}** can be owned, so it is bought one at a time.`
+        : item.type === 'rankcard'
+          ? 'The preview below uses your current stats · buying equips it immediately'
+          : 'Select Buy to see the confirmation step.',
     });
 }
 
-function itemComponents(userId, issuedAt, category, page, itemKey) {
+function itemComponents(userId, issuedAt, category, page, itemKey, quantity = 1) {
   return [
     new ActionRowBuilder().addComponents(
       new ButtonBuilder()
-        .setCustomId(id(['buy', userId, issuedAt, category, page, encodeKey(itemKey)]))
+        .setCustomId(id(['buy', userId, issuedAt, category, page, encodeKey(itemKey), shopQuantity(quantity)]))
         .setLabel('🛒 Buy')
         .setStyle(ButtonStyle.Success),
       new ButtonBuilder()
@@ -267,13 +298,18 @@ function itemComponents(userId, issuedAt, category, page, itemKey) {
   ];
 }
 
-function confirmPurchaseEmbed(item) {
+function confirmPurchaseEmbed(item, quantity = 1) {
+  const requested = shopQuantity(quantity);
+  const qty = purchaseQuantity(item, requested);
+  const total = item.price * qty;
   return new EmbedBuilder()
     .setColor(0xfee75c)
     .setTitle('Confirm purchase')
     .setDescription(
       [
-        `Buy **${item.name}** for ${formatShards(item.price)}?`,
+        `Buy **${item.name}**${qty > 1 ? ` ×${qty}` : ''} for ${formatShards(total)}?`,
+        qty > 1 ? `**${qty}** × ${formatShards(item.price)} each.` : null,
+        requested > 1 && qty === 1 ? `Only one **${item.name}** can be owned, so this buys 1.` : null,
         '',
         item.type === 'role'
           ? 'The collectible role is created and added to you right away.'
@@ -281,24 +317,26 @@ function confirmPurchaseEmbed(item) {
             ? 'The best class of this gear type is equipped automatically.'
             : item.type === 'rankcard'
               ? 'It is equipped and used by `/rank` the moment you buy it.'
-              :         item.type === 'ward'
-          ? 'Protection starts immediately and lasts 24 hours.'
-          : item.type === 'boost'
-            ? 'The boost starts immediately and lasts for its full duration.'
-            : 'It is added to your inventory.',
-      ].join('\n'),
+              : item.type === 'ward'
+                ? `Protection starts immediately and lasts ${24 * qty} hours.`
+                : item.type === 'boost'
+                  ? 'It goes to your inventory — activate it later with `/xpboost item:…`.'
+                  : 'It is added to your inventory.',
+      ].filter((line) => line !== null).join('\n'),
     )
     .setFooter({ text: `Confirm to spend ${RPG.currency.emoji} Titan Shards · Cancel changes nothing` });
 }
 
 function purchaseSuccessEmbed(result, roleOutcome = null) {
   const item = result.item;
+  const qty = Number(result.quantity) || 1;
   return new EmbedBuilder()
     .setColor(0x57f287)
     .setTitle('✅ Purchase complete')
     .setDescription(
       [
-        `You bought **${item.name}**.`,
+        `You bought **${item.name}**${qty > 1 ? ` ×${qty}` : ''}.`,
+        qty > 1 ? `**Total paid:** ${formatShards(item.price * qty)}` : null,
         '',
         `**Balance:** ${formatShards(result.balance)}`,
         roleOutcome?.ok ? `**Role:** <@&${roleOutcome.roleId}> is now on your profile.` : null,
@@ -313,7 +351,7 @@ function purchaseSuccessEmbed(result, roleOutcome = null) {
         item.type === 'ward' && result.protectionUntil
           ? `**Protection until:** <t:${result.protectionUntil}:R>`
           : null,
-        item.type === 'boost' ? '**Boost activated.**' : null,
+        item.type === 'boost' ? `**Stored in your inventory${qty > 1 ? ` ×${qty}` : ''}.** Activate one with \`/xpboost item:${item.key}\`.` : null,
       ]
         .filter(Boolean)
         .join('\n'),
@@ -394,23 +432,25 @@ async function update(interaction, payload) {
   }
 }
 
-export function shopOverviewEmbed() {
+export function shopOverviewEmbed(quantity = 1) {
+  const qty = shopQuantity(quantity);
   return new EmbedBuilder()
     .setColor(0xc0392b)
     .setTitle('🛍️ Titan Shards shop')
     .setDescription(
       [
         'Browse every category below, then pick an item to inspect and buy.',
+        ...(qty > 1 ? [`**Buy quantity:** ×${qty} per purchase. Rank cards and other one-only items are always 1.`] : []),
         '',
         ...SHOP_CATEGORIES.map((category) => `${category.emoji} **${category.label}** — ${category.blurb}`),
       ].join('\n').slice(0, 4096),
     )
-    .setFooter({ text: 'Select a category to start browsing · prices in Titan Shards' });
+    .setFooter({ text: `Select a category to start browsing · buying ${qty} at a time · prices in Titan Shards` });
 }
 
-export function shopOverviewComponents(userId, issuedAt) {
+export function shopOverviewComponents(userId, issuedAt, quantity = 1) {
   const select = new StringSelectMenuBuilder()
-    .setCustomId(id(['category', userId, issuedAt]))
+    .setCustomId(id(['category', userId, issuedAt, shopQuantity(quantity)]))
     .setPlaceholder('Select a shop category')
     .addOptions(
       SHOP_CATEGORIES.map((category) => ({
@@ -423,12 +463,13 @@ export function shopOverviewComponents(userId, issuedAt) {
   return [new ActionRowBuilder().addComponents(select)];
 }
 
-export function shopOverviewPayload(interaction) {
+export function shopOverviewPayload(interaction, requestedQuantity = 1) {
   const userId = interaction.user?.id || '0';
   const issuedAt = Date.now();
+  const quantity = shopQuantity(requestedQuantity);
   return {
-    embeds: [shopOverviewEmbed()],
-    components: shopOverviewComponents(userId, issuedAt),
+    embeds: [shopOverviewEmbed(quantity)],
+    components: shopOverviewComponents(userId, issuedAt, quantity),
     allowedMentions: { parse: [] },
   };
 }
@@ -448,17 +489,23 @@ export async function handleRpgComponent(interaction) {
   }
 
   const { action, userId, issuedAt, parts } = parsed;
+  // Buy and confirm ids carry the item key first, so their quantity sits one
+  // part further along than on the browse ids.
+  const quantityIndex = action === 'buy' || action === 'confirm' ? 7
+    : action === 'pick' || action === 'page' || action === 'back' ? 6
+      : 4;
+  const quantity = shopQuantity(parts[quantityIndex]);
 
   if (action === 'category' && interaction.isStringSelectMenu()) {
     const selected = interaction.values?.[0];
-    const embed = shopEmbed(selected, 0);
+    const embed = shopEmbed(selected, 0, quantity);
     if (!embed) {
       await replyEphemeral(interaction, 'That shop category is not available.');
       return true;
     }
     await update(interaction, {
       embeds: [embed],
-      components: shopComponents(userId, issuedAt, selected, 0),
+      components: shopComponents(userId, issuedAt, selected, 0, quantity),
       attachments: [],
     });
     return true;
@@ -466,8 +513,8 @@ export async function handleRpgComponent(interaction) {
 
   if (action === 'home' && interaction.isButton()) {
     await update(interaction, {
-      embeds: [shopOverviewEmbed()],
-      components: shopOverviewComponents(userId, issuedAt),
+      embeds: [shopOverviewEmbed(quantity)],
+      components: shopOverviewComponents(userId, issuedAt, quantity),
       attachments: [],
     });
     return true;
@@ -482,8 +529,8 @@ export async function handleRpgComponent(interaction) {
         await replyEphemeral(interaction, 'That item is no longer available.');
         return true;
       }
-      const embed = itemDetailEmbed(item);
-      const components = itemComponents(userId, issuedAt, category, page, item.key);
+      const embed = itemDetailEmbed(item, quantity);
+      const components = itemComponents(userId, issuedAt, category, page, item.key, quantity);
       if (item.type === 'rankcard') {
         const preview = await rankCardPreview(interaction, item).catch(() => null);
         if (preview) {
@@ -497,23 +544,23 @@ export async function handleRpgComponent(interaction) {
     }
 
     if (action === 'page' && interaction.isButton()) {
-      const embed = shopEmbed(category, page);
+      const embed = shopEmbed(category, page, quantity);
       if (!embed) {
         await replyEphemeral(interaction, 'That shop category is no longer available.');
         return true;
       }
       // attachments: [] drops a rank card preview when leaving the detail view.
-      await update(interaction, { embeds: [embed], components: shopComponents(userId, issuedAt, category, page), attachments: [] });
+      await update(interaction, { embeds: [embed], components: shopComponents(userId, issuedAt, category, page, quantity), attachments: [] });
       return true;
     }
 
     if (action === 'back' && interaction.isButton()) {
-      const embed = shopEmbed(category, page);
+      const embed = shopEmbed(category, page, quantity);
       if (!embed) {
         await replyEphemeral(interaction, 'That shop category is no longer available.');
         return true;
       }
-      await update(interaction, { embeds: [embed], components: shopComponents(userId, issuedAt, category, page), attachments: [] });
+      await update(interaction, { embeds: [embed], components: shopComponents(userId, issuedAt, category, page, quantity), attachments: [] });
       return true;
     }
 
@@ -524,15 +571,15 @@ export async function handleRpgComponent(interaction) {
         return true;
       }
       await update(interaction, {
-        embeds: [confirmPurchaseEmbed(item)],
+        embeds: [confirmPurchaseEmbed(item, quantity)],
         components: [
           new ActionRowBuilder().addComponents(
             new ButtonBuilder()
-              .setCustomId(id(['confirm', userId, issuedAt, category, page, parts[6]]))
+              .setCustomId(id(['confirm', userId, issuedAt, category, page, parts[6], quantity]))
               .setLabel('Confirm purchase')
               .setStyle(ButtonStyle.Success),
             new ButtonBuilder()
-              .setCustomId(id(['back', userId, issuedAt, category, page]))
+              .setCustomId(id(['back', userId, issuedAt, category, page, quantity]))
               .setLabel('Cancel')
               .setStyle(ButtonStyle.Secondary),
           ),
@@ -555,7 +602,13 @@ export async function handleRpgComponent(interaction) {
         await interaction.deferUpdate().catch(() => {});
       }
       try {
-        const result = purchaseCatalogItem({ guildId: interaction.guildId, userId, itemKey });
+        const confirmedItem = resolveItem(itemKey);
+        const result = purchaseCatalogItem({
+          guildId: interaction.guildId,
+          userId,
+          itemKey,
+          quantity: purchaseQuantity(confirmedItem, quantity),
+        });
         // Role cards are useless without their Discord role, so a purchase
         // creates the role and puts it on the buyer straight away.
         let roleOutcome = null;
@@ -572,7 +625,7 @@ export async function handleRpgComponent(interaction) {
           components: [
             new ActionRowBuilder().addComponents(
               new ButtonBuilder()
-                .setCustomId(id(['back', userId, issuedAt, category, 0]))
+                .setCustomId(id(['back', userId, issuedAt, category, 0, quantity]))
                 .setLabel('◀ Back to shop')
                 .setStyle(ButtonStyle.Secondary),
             ),
@@ -589,7 +642,7 @@ export async function handleRpgComponent(interaction) {
           components: [
             new ActionRowBuilder().addComponents(
               new ButtonBuilder()
-                .setCustomId(id(['back', userId, issuedAt, category, page]))
+                .setCustomId(id(['back', userId, issuedAt, category, page, quantity]))
                 .setLabel('◀ Back to shop')
                 .setStyle(ButtonStyle.Secondary),
             ),

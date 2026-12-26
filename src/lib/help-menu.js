@@ -80,7 +80,7 @@ export const HELP_CATEGORIES = [
       ['rich', 'the richest Shard holders in this server'],
       ['invest', 'stake Shards on a risky venture'],
       ['give', 'gift Shards, cards or gear to a member'],
-      ['trade', 'swap Shards, collectibles and gear with another member'],
+      ['trade', 'swap Shards, collectibles, XP boosts and gear with another member'],
       ['messages', 'message totals for you or another member'],
     ],
   },

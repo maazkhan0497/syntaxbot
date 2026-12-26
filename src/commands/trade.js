@@ -6,7 +6,7 @@ import {
   MessageFlags,
 } from 'discord.js';
 import { slash, respond, respondError, safeExecute } from './util.js';
-import { findCatalogItem, gearOffer, itemName } from '../lib/rpg-catalog.js';
+import { BOOST_ITEMS, findCatalogItem, gearOffer, itemName, resolveItem } from '../lib/rpg-catalog.js';
 import { RPG } from '../lib/rpg-config.js';
 import {
   TRADE_TTL_SECONDS,
@@ -20,6 +20,11 @@ import {
 } from '../lib/rpg-db.js';
 
 const EXPIRES = (trade) => Number(trade.created_at) + TRADE_TTL_SECONDS;
+
+/** XP boost items that can be offered in a trade. */
+const XP_BOOST_CHOICES = BOOST_ITEMS
+  .filter((entry) => entry.type === 'boost' && entry.boostType === 'xp')
+  .map((entry) => ({ name: entry.name.slice(0, 100), value: entry.key }));
 
 function gearLabel(guildId, gearId) {
   const gear = getGearById(guildId, gearId);
@@ -99,7 +104,7 @@ function closedEmbed(trade, title, description) {
   return new EmbedBuilder().setColor(0x95a5a6).setTitle(title).setDescription(description);
 }
 
-export const data = slash('trade', 'Trade Titan Shards, collectibles and gear with another member')
+export const data = slash('trade', 'Trade Titan Shards, collectibles, XP boosts and gear with another member')
   .addSubcommand((sub) =>
     sub
       .setName('offer')
@@ -113,6 +118,9 @@ export const data = slash('trade', 'Trade Titan Shards, collectibles and gear wi
       .addStringOption((option) =>
         option.setName('your_item').setDescription('Exact shop item name you will give (e.g. Trost Studio)'),
       )
+      .addStringOption((option) =>
+        option.setName('your_xp_boost').setDescription('XP boost item you will give').addChoices(...XP_BOOST_CHOICES),
+      )
       .addIntegerOption((option) =>
         option.setName('your_gear_id').setDescription('Unequipped gear ID you will give (see /inventory)').setMinValue(1),
       )
@@ -121,6 +129,9 @@ export const data = slash('trade', 'Trade Titan Shards, collectibles and gear wi
       )
       .addStringOption((option) =>
         option.setName('their_item').setDescription('Exact shop item name you want from them'),
+      )
+      .addStringOption((option) =>
+        option.setName('their_xp_boost').setDescription('XP boost item you want from them').addChoices(...XP_BOOST_CHOICES),
       )
       .addIntegerOption((option) =>
         option.setName('their_gear_id').setDescription('Gear ID you want from them').setMinValue(1),
@@ -171,14 +182,38 @@ export async function execute(interaction) {
     let wantItem = null;
     const giveItemRaw = interaction.options.getString('your_item');
     const wantItemRaw = interaction.options.getString('their_item');
-    if (giveItemRaw) {
+    const giveBoostRaw = interaction.options.getString('your_xp_boost');
+    const wantBoostRaw = interaction.options.getString('their_xp_boost');
+    if (giveItemRaw && giveBoostRaw) {
+      await respondError(interaction, 'Offer one item on your side: use either `your_item` or `your_xp_boost`.');
+      return;
+    }
+    if (wantItemRaw && wantBoostRaw) {
+      await respondError(interaction, 'Ask for one item on their side: use either `their_item` or `their_xp_boost`.');
+      return;
+    }
+    if (giveBoostRaw) {
+      giveItem = resolveItem(giveBoostRaw);
+      if (!giveItem || giveItem.type !== 'boost' || giveItem.boostType !== 'xp') {
+        await respondError(interaction, 'Choose an XP boost from the list.');
+        return;
+      }
+    }
+    if (wantBoostRaw) {
+      wantItem = resolveItem(wantBoostRaw);
+      if (!wantItem || wantItem.type !== 'boost' || wantItem.boostType !== 'xp') {
+        await respondError(interaction, 'Choose an XP boost from the list.');
+        return;
+      }
+    }
+    if (giveItemRaw && !giveItem) {
       giveItem = findCatalogItem(giveItemRaw);
       if (!giveItem) {
         await respondError(interaction, `No shop item matches **${giveItemRaw}**. Use the exact name from \`/shop\`.`);
         return;
       }
     }
-    if (wantItemRaw) {
+    if (wantItemRaw && !wantItem) {
       wantItem = findCatalogItem(wantItemRaw);
       if (!wantItem) {
         await respondError(interaction, `No shop item matches **${wantItemRaw}**. Use the exact name from \`/shop\`.`);
