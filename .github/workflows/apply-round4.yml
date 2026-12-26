@@ -1,0 +1,16 @@
+name: Apply round 4 patch
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/round4-patch.py'
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - run: python3 .github/round4-patch.py
