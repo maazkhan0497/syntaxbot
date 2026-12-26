@@ -7,9 +7,10 @@
  *   - A button opens a DM conversation. The bot sends each question in the DM,
  *     one at a time, and waits for the answer as a normal DM message.
  *   - When the last question is answered, the bot posts the application in the
- *     private review channel with ✅ Accept and ❌ Deny buttons.
- *   - Accept / Deny edits the review post, DMs the applicant the result and,
- *     for staff and crew applications, gives the matching role.
+ *     private review channel with 4 buttons: Accept, Decline, Accept with Reason
+ *     and Decline with Reason.
+ *   - A decision edits the review post, DMs the applicant the result and, for
+ *     staff and crew applications, gives the matching role.
  */
 import {
   ActionRowBuilder,
@@ -121,6 +122,7 @@ const ORDER = ['staff', 'giveaway', 'crew'];
 const HIGH_STAFF = [
   'founder', 'co-founder', 'community manager', 'deputy community manager',
   'head administrator', 'administrator', 'junior administrator', 'head moderator',
+  'support staff',
 ];
 const REVIEW_ROLES = {
   staff: HIGH_STAFF,
@@ -232,7 +234,7 @@ export function staffRoleFromAnswer(guild, answer) {
   for (const [keyword, roleName] of wanted) {
     if (!text.includes(keyword)) continue;
     const role = [...(guild?.roles?.cache?.values?.() || [])].find((entry) => normalizeName(entry.name).includes(roleName));
-    if (role) return role;
+    if (role) return null;
   }
   return null;
 }
@@ -524,7 +526,7 @@ function buildReviewEmbed(app, def, extra = {}) {
     `**Type:** ${def.label}`,
     `**Submitted:** <t:${app.completed_at || app.created_at}:f>`,
   ];
-  if (extra.reviewerId) lines.push(`**Decision:** ${accepted ? '✅ Accepted' : '❌ Denied'} by <@${extra.reviewerId}>`);
+  if (extra.reviewerId) lines.push(`**Decision:** ${accepted ? '✅ Accepted' : '❌ Declined'} by <@${extra.reviewerId}>`);
   if (extra.roleNote) lines.push(extra.roleNote);
   if (extra.reason) lines.push(`**Reason:** ${sanitize(extra.reason).slice(0, 500)}`);
   embed.setDescription(lines.join('\n'));
@@ -533,16 +535,27 @@ function buildReviewEmbed(app, def, extra = {}) {
     const name = (typeof question === 'string' ? question : question?.text) || answer?.q || `Question ${index + 1}`;
     embed.addFields({ name: name.slice(0, 256), value: answerValue(answer), inline: false });
   });
+  if (extra.reviewerId) {
+    embed.addFields(
+      { name: 'Status', value: accepted ? '✅ Accepted' : '❌ Declined', inline: true },
+      { name: 'Reviewed By', value: `<@${extra.reviewerId}>`, inline: true },
+    );
+    if (extra.reason) {
+      embed.addFields({ name: 'Reason', value: sanitize(extra.reason).slice(0, 500), inline: false });
+    }
+  }
   const firstProof = answers.flatMap((answer) => answer?.attachments || []).find((item) => item.proofName);
   if (firstProof) embed.setImage(`attachment://${firstProof.proofName}`);
-  embed.setFooter({ text: extra.reviewerId ? 'Decision saved' : 'Use the buttons to accept or deny · answers are private' });
+  embed.setFooter({ text: extra.reviewerId ? 'Decision saved' : 'Use the buttons to accept or decline · answers are private' });
   return embed;
 }
 
 function reviewRow(appId, disabled = false) {
   return new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId(`${PREFIX}:accept:${appId}`).setLabel('Accept').setEmoji('✅').setStyle(ButtonStyle.Success).setDisabled(disabled),
-    new ButtonBuilder().setCustomId(`${PREFIX}:deny:${appId}`).setLabel('Deny').setEmoji('❌').setStyle(ButtonStyle.Danger).setDisabled(disabled),
+    new ButtonBuilder().setCustomId(`${PREFIX}:decline:${appId}`).setLabel('Decline').setEmoji('❌').setStyle(ButtonStyle.Danger).setDisabled(disabled),
+    new ButtonBuilder().setCustomId(`${PREFIX}:acceptreason:${appId}`).setLabel('Accept with Reason').setEmoji('✅').setStyle(ButtonStyle.Success).setDisabled(disabled),
+    new ButtonBuilder().setCustomId(`${PREFIX}:declinereason:${appId}`).setLabel('Decline with Reason').setEmoji('❌').setStyle(ButtonStyle.Danger).setDisabled(disabled),
   );
 }
 
@@ -660,7 +673,8 @@ async function cancelFromButton(interaction) {
   return true;
 }
 
-function acceptedDmContent(app, def, answers, role) {
+function acceptedDmContent(app, def, answers, role, reason = '') {
+  const reasonLine = reason ? `**Reason:** ${sanitize(reason).slice(0, 400)}` : '';
   if (app.type === 'giveaway') {
     const giveaway = sanitize(answers[0]?.a || '').slice(0, 200) || 'your giveaway';
     const host = sanitize(answers[5]?.a || '').slice(0, 100) || 'the host';
@@ -671,19 +685,22 @@ function acceptedDmContent(app, def, answers, role) {
       '',
       '**To claim your prize:** join the host\'s private server or add the host on Roblox, then meet the host at the time you gave us.',
       'If you need help, message a staff member in the server.',
-    ].join('\n');
+      reasonLine,
+    ].filter(Boolean).join('\n');
   }
   if (app.type === 'crew') {
     return [
       `🎉 **Congratulations!** Your **Crew Application** (#${app.id}) was accepted.`,
       role ? `You now have the **${role.name.replace(/^[^A-Za-z0-9]+/, '')}** role in the server. Welcome aboard! ⚓` : 'The staff team will add your Crew role soon. Welcome aboard! ⚓',
-    ].join('\n');
+      reasonLine,
+    ].filter(Boolean).join('\n');
   }
   const choice = sanitize(answers[0]?.a || '').trim().slice(0, 80);
   return [
     `🎉 **Congratulations!** Your **Staff Application** (#${app.id}) was accepted${role ? ` for **${role.name.replace(/^[^A-Za-z0-9]+/, '')}**` : choice ? ` for **${choice}**` : ''}.`,
     'The staff team will contact you soon. Welcome to the team!',
-  ].join('\n');
+    reasonLine,
+  ].filter(Boolean).join('\n');
 }
 
 async function applyDecision(client, guild, app, def, reviewerId, accepted, reason = '') {
@@ -692,7 +709,7 @@ async function applyDecision(client, guild, app, def, reviewerId, accepted, reas
   const now = nowSeconds();
   const status = accepted ? 'accepted' : 'denied';
   getDb().prepare('UPDATE dm_applications SET status=?, reviewer_id=?, reason=?, updated_at=? WHERE id=?')
-    .run(status, reviewerId, accepted ? null : (reason || null), now, app.id);
+    .run(status, reviewerId, reason || null, now, app.id);
 
   // Roles: crew role for accepted crew, matching staff role for accepted staff.
   let roleNote = '';
@@ -748,8 +765,8 @@ async function applyDecision(client, guild, app, def, reviewerId, accepted, reas
   let dmNote = '';
   if (dmUser) {
     const content = accepted
-      ? acceptedDmContent(app, def, answers, role)
-      : `❌ Your **${def.label}** (#${app.id}) was not accepted.${reason ? `\n**Reason:** ${sanitize(reason).slice(0, 400)}` : ''}\nYou can try again later.`;
+      ? acceptedDmContent(app, def, answers, role, reason)
+      : `❌ Your **${def.label}** (#${app.id}) was declined.${reason ? `\n**Reason:** ${sanitize(reason).slice(0, 400)}` : ''}\nYou can try again later.`;
     const sent = await dmUser.send({ content, allowedMentions: { parse: [] } }).then(() => true).catch(() => false);
     dmNote = sent ? 'The applicant was notified in DMs.' : '⚠️ I could not send a DM to the applicant (DMs closed).';
   } else {
@@ -785,13 +802,13 @@ async function decideApplication(interaction, customId, accepted) {
   await interaction.deferReply({ flags: EPH }).catch(() => {});
   const result = await applyDecision(interaction.client, guild, app, def, interaction.user.id, accepted);
   await interaction.editReply({
-    content: `Application #${appId} ${accepted ? 'accepted' : 'denied'}. ${[result.roleNote, result.dmNote].filter(Boolean).join(' ')}`,
+    content: `Application #${appId} ${accepted ? 'accepted' : 'declined'}. ${[result.roleNote, result.dmNote].filter(Boolean).join(' ')}`,
     allowedMentions: { parse: [] },
   }).catch(() => {});
   return true;
 }
 
-async function openDenyModal(interaction, customId) {
+async function openReasonModal(interaction, customId, accepted) {
   const appId = Number(customId.split(':')[2]);
   if (!Number.isFinite(appId)) return false;
   const guild = interaction.guild;
@@ -812,15 +829,15 @@ async function openDenyModal(interaction, customId) {
     return true;
   }
   const modal = new ModalBuilder()
-    .setCustomId(`${PREFIX}:deny:${appId}`)
-    .setTitle(`Deny ${def.label} #${appId}`.slice(0, 45))
+    .setCustomId(`${PREFIX}:${accepted ? 'acceptreason' : 'declinereason'}:${appId}`)
+    .setTitle(`${accepted ? 'Accept' : 'Decline'} ${def.label} #${appId}`.slice(0, 45))
     .addComponents(
       new ActionRowBuilder().addComponents(
         new TextInputBuilder()
           .setCustomId('reason')
-          .setLabel('Reason (optional, sent to the applicant)')
+          .setLabel('Reason (sent to the applicant)')
           .setStyle(TextInputStyle.Paragraph)
-          .setRequired(false)
+          .setRequired(true)
           .setMaxLength(400),
       ),
     );
@@ -828,7 +845,23 @@ async function openDenyModal(interaction, customId) {
   return true;
 }
 
+async function openAcceptModal(interaction, customId) {
+  return openReasonModal(interaction, customId, true);
+}
+
+async function openDenyModal(interaction, customId) {
+  return openReasonModal(interaction, customId, false);
+}
+
+async function submitAccept(interaction, customId) {
+  return submitReason(interaction, customId, true);
+}
+
 async function submitDeny(interaction, customId) {
+  return submitReason(interaction, customId, false);
+}
+
+async function submitReason(interaction, customId, accepted) {
   const appId = Number(customId.split(':')[2]);
   if (!Number.isFinite(appId)) return false;
   const guild = interaction.guild;
@@ -850,10 +883,14 @@ async function submitDeny(interaction, customId) {
   }
   let reason = '';
   try { reason = String(interaction.fields.getTextInputValue('reason') || '').trim().slice(0, 400); } catch { reason = ''; }
+  if (!reason) {
+    await interaction.reply({ content: 'Please give a reason.', flags: EPH }).catch(() => {});
+    return true;
+  }
   await interaction.deferReply({ flags: EPH }).catch(() => {});
-  const result = await applyDecision(interaction.client, guild, app, def, interaction.user.id, false, reason);
+  const result = await applyDecision(interaction.client, guild, app, def, interaction.user.id, accepted, reason);
   await interaction.editReply({
-    content: `Application #${appId} denied. ${[result.roleNote, result.dmNote].filter(Boolean).join(' ')}`,
+    content: `Application #${appId} ${accepted ? 'accepted' : 'declined'}. ${[result.roleNote, result.dmNote].filter(Boolean).join(' ')}`,
     allowedMentions: { parse: [] },
   }).catch(() => {});
   return true;
@@ -867,11 +904,22 @@ export async function handleDmApplicationComponent(interaction) {
     if (interaction.isButton()) {
       if (id.startsWith(`${PREFIX}:start:`)) return await startApplication(interaction, id.split(':')[2]);
       if (id === `${PREFIX}:cancel`) return await cancelFromButton(interaction);
-      if (id.startsWith(`${PREFIX}:accept:`)) return await decideApplication(interaction, id, true);
-      if (id.startsWith(`${PREFIX}:deny:`)) return await openDenyModal(interaction, id);
+      const lower = id.toLowerCase();
+      const isAccept = lower.includes('accept');
+      const isDecline = lower.includes('decline') || lower.includes('deny');
+      const isReason = lower.includes('reason');
+      if (isAccept && isReason) return await openReasonModal(interaction, id, true);
+      if (isDecline && isReason) return await openReasonModal(interaction, id, false);
+      if (isAccept) return await decideApplication(interaction, id, true);
+      if (isDecline) return await decideApplication(interaction, id, false);
     }
-    if (interaction.isModalSubmit() && id.startsWith(`${PREFIX}:deny:`)) {
-      return await submitDeny(interaction, id);
+    if (interaction.isModalSubmit()) {
+      const lower = id.toLowerCase();
+      const isAccept = lower.includes('accept');
+      if (isAccept && lower.includes('reason')) return await submitReason(interaction, id, true);
+      if (lower.includes('reason')) return await submitReason(interaction, id, false);
+      // backward compat: old deny modal without 'reason' in id
+      return await submitReason(interaction, id, false);
     }
   } catch (error) {
     log.error('application component failed', error);
