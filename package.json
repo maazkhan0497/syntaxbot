@@ -44,7 +44,8 @@
     "check:prefix": "node scripts/check-prefix.js",
     "check:giveaways": "node scripts/check-giveaways.js",
     "check:levels": "node scripts/check-levels.js",
-    "check:staffquota": "node scripts/check-staffquota.js"
+    "check:staffquota": "node scripts/check-staffquota.js",
+    "check:dmapps": "node scripts/check-dm-applications.js"
   },
   "dependencies": {
     "@napi-rs/canvas": "^0.1.80",

@@ -9,7 +9,7 @@ const log = logger.child('db');
 let db = null;
 
 // Current schema version. Bump this and add a migration guard below together.
-export const SCHEMA_VERSION = 31;
+export const SCHEMA_VERSION = 32;
 
 function applySchema(handle) {
   const schemaPath = path.join(config.root, 'db', 'schema.sql');
@@ -567,6 +567,8 @@ CREATE INDEX IF NOT EXISTS idx_rpg_employees_company ON rpg_employees (guild_id,
   // v31: optional embed colour and layout for welcome embeds.
   addColumn('welcome_settings', 'color', 'color TEXT');
   addColumn('welcome_settings', 'layout', "layout TEXT NOT NULL DEFAULT 'card'");
+  // v32: DM-based applications (Staff, Giveaway Claim, Crew). The table comes
+  // from schema.sql; ensureApplicationTable() also creates it on old databases.
   if (version < SCHEMA_VERSION) db.pragma(`user_version = ${SCHEMA_VERSION}`);
   log.info(`database ready at ${filename}`);
   return db;

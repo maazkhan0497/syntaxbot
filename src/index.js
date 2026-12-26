@@ -84,6 +84,7 @@ import { startScheduleScheduler } from './lib/giveaway-schedules.js';
 import { handleTicketPanelMessage, handleTicketPanelComponent } from './lib/ticket-panel.js';
 import { handleSupportMessage, handleSupportComponent, handleTicketTextCommand, closeTicketCommand, closeTicket, getTicketByChannel, touchTicket, runAutoclose, handleMemberLeave } from './lib/support-tickets.js';
 import { handleApplicationMessage, handleApplicationComponent } from './lib/applications.js';
+import { handleDmApplicationMessage, handleDmApplicationComponent, ensureApplicationPanels } from './lib/dm-applications.js';
 import { handleRpgMessageCommand } from './lib/rpg-message-router.js';
 import { handleChannelDesignMessage, handleChannelDesignComponent } from './lib/channel-designs.js';
 import { handleBloxPanelComponent } from './lib/blox-panel.js';
@@ -173,6 +174,7 @@ async function main() {
       GatewayIntentBits.GuildInvites,
       GatewayIntentBits.GuildVoiceStates,
       GatewayIntentBits.GuildMessageReactions,
+      GatewayIntentBits.DirectMessages,
     ],
     partials: [Partials.Channel, Partials.Message, Partials.Reaction],
   });
@@ -282,6 +284,9 @@ async function main() {
       log.warn(`join seed failed: ${error?.message || error}`);
     }
 
+
+    // DM application panels for The Radcat Pirates: post them once and keep them alive.
+    await ensureApplicationPanels(ready).catch((error) => log.warn(`applications panel setup failed: ${error?.message || error}`));
 
     if (isPrivateMode()) log.info(`private mode (botjoin only): ${allowedGuildIds().length} server(s) served`);
     for (const guild of ready.guilds.cache.values()) {
@@ -416,7 +421,16 @@ async function main() {
   });
 
   client.on(Events.MessageCreate, async (message) => {
-    if (!message.guild || message.author.bot || message.system) return;
+    if (message.author?.bot || message.system) return;
+    if (!message.guild) {
+      // DM answers for the Staff, Giveaway Claim and Crew applications.
+      try {
+        await handleDmApplicationMessage(message);
+      } catch (error) {
+        log.warn(`application DM handling failed: ${error?.message || error}`);
+      }
+      return;
+    }
     if (!isGuildAllowed(message.guild.id)) return;
     try {
       // Speaking clears an AFK note, even if /uwulock is about to rewrite it.
@@ -736,6 +750,7 @@ async function main() {
     if (await handleTicketPanelComponent(interaction)) return;
     if (await handleSupportComponent(interaction)) return;
     if (await handleApplicationComponent(interaction)) return;
+    if (await handleDmApplicationComponent(interaction)) return;
     if (interaction.isAutocomplete()) {
       const command = getCommand(interaction.commandName);
       if (command?.autocomplete) {

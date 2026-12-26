@@ -914,3 +914,23 @@ CREATE TABLE IF NOT EXISTS giveaway_templates (
   created_at       INTEGER NOT NULL DEFAULT 0,
   UNIQUE (guild_id, name)
 );
+
+-- DM-based applications: Staff, Giveaway Claim and Crew (one question at a time in DMs).
+CREATE TABLE IF NOT EXISTS dm_applications (
+  id                INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id          TEXT NOT NULL,
+  user_id           TEXT NOT NULL,
+  type              TEXT NOT NULL,
+  status            TEXT NOT NULL DEFAULT 'in_progress',
+  step              INTEGER NOT NULL DEFAULT 0,
+  answers           TEXT NOT NULL DEFAULT '[]',
+  review_channel_id TEXT,
+  review_message_id TEXT,
+  reviewer_id       TEXT,
+  reason            TEXT,
+  created_at        INTEGER NOT NULL,
+  updated_at        INTEGER NOT NULL,
+  completed_at      INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_dm_applications_user ON dm_applications (user_id, status);
+CREATE INDEX IF NOT EXISTS idx_dm_applications_guild ON dm_applications (guild_id, status);
