@@ -85,6 +85,7 @@ import { handleTicketPanelMessage, handleTicketPanelComponent } from './lib/tick
 import { handleSupportMessage, handleSupportComponent, handleTicketTextCommand, closeTicketCommand, closeTicket, getTicketByChannel, touchTicket, runAutoclose, handleMemberLeave } from './lib/support-tickets.js';
 import { handleApplicationMessage, handleApplicationComponent } from './lib/applications.js';
 import { handleApplicationDmMessage, handleDmApplicationComponent, ensureApplicationPanels } from './lib/dm-applications.js';
+import { handleTicketCenterComponent, ensureTicketCenterPanel } from './lib/ticket-center.js';
 import { handleRpgMessageCommand } from './lib/rpg-message-router.js';
 import { handleChannelDesignMessage, handleChannelDesignComponent } from './lib/channel-designs.js';
 import { handleBloxPanelComponent } from './lib/blox-panel.js';
@@ -287,6 +288,9 @@ async function main() {
 
     // DM application panels for The Radcat Pirates: post them once and keep them alive.
     await ensureApplicationPanels(ready).catch((error) => log.warn(`applications panel setup failed: ${error?.message || error}`));
+
+    // Support ticket center panel in 『🎫』tickets: post it once and keep it alive.
+    await ensureTicketCenterPanel(ready).catch((error) => log.warn(`ticket center panel setup failed: ${error?.message || error}`));
 
     if (isPrivateMode()) log.info(`private mode (botjoin only): ${allowedGuildIds().length} server(s) served`);
     for (const guild of ready.guilds.cache.values()) {
@@ -748,6 +752,7 @@ async function main() {
     if (await handleSetupPermissionsComponent(interaction)) return;
     if (await handleGiveawayPanelComponent(interaction)) return;
     if (await handleTicketPanelComponent(interaction)) return;
+    if (await handleTicketCenterComponent(interaction)) return;
     if (await handleSupportComponent(interaction)) return;
     if (await handleApplicationComponent(interaction)) return;
     if (await handleDmApplicationComponent(interaction)) return;

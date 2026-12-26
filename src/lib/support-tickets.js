@@ -60,12 +60,14 @@ export function ticketSettings(guildId) {
 
 export function openTicketsFor(guildId, userId) {
   return getDb()
-    .prepare("SELECT * FROM support_tickets WHERE guild_id=? AND opener_id=? AND status='open'")
+    .prepare("SELECT * FROM support_tickets WHERE guild_id=? AND opener_id=? AND status='open' AND (ticket_type IS NULL OR ticket_type='legacy')")
     .all(guildId, userId);
 }
 
 export function getTicketByChannel(channelId) {
-  return getDb().prepare('SELECT * FROM support_tickets WHERE channel_id=?').get(channelId) || null;
+  return getDb()
+    .prepare("SELECT * FROM support_tickets WHERE channel_id=? AND (ticket_type IS NULL OR ticket_type='legacy')")
+    .get(channelId) || null;
 }
 
 function parseAnswers(row) {
@@ -553,7 +555,7 @@ export function closeTicketCommand(message) {
 export async function runAutoclose(client) {
   try {
     const db = getDb();
-    const rows = db.prepare("SELECT * FROM support_tickets WHERE status='open'").all();
+    const rows = db.prepare("SELECT * FROM support_tickets WHERE status='open' AND (ticket_type IS NULL OR ticket_type='legacy')").all();
     const now = Math.floor(Date.now() / 1000);
     for (const row of rows) {
       const settings = ticketSettings(row.guild_id);
@@ -574,7 +576,7 @@ export async function runAutoclose(client) {
 
 export async function handleMemberLeave(member) {
   try {
-    const rows = getDb().prepare("SELECT * FROM support_tickets WHERE guild_id=? AND opener_id=? AND status='open'").all(member.guild.id, member.id);
+    const rows = getDb().prepare("SELECT * FROM support_tickets WHERE guild_id=? AND opener_id=? AND status='open' AND (ticket_type IS NULL OR ticket_type='legacy')").all(member.guild.id, member.id);
     const settings = ticketSettings(member.guild.id);
     for (const row of rows) {
       const channel = await member.guild.channels.fetch(row.channel_id).catch(() => null);

@@ -9,7 +9,7 @@ const log = logger.child('db');
 let db = null;
 
 // Current schema version. Bump this and add a migration guard below together.
-export const SCHEMA_VERSION = 32;
+export const SCHEMA_VERSION = 33;
 
 function applySchema(handle) {
   const schemaPath = path.join(config.root, 'db', 'schema.sql');
@@ -310,6 +310,8 @@ CREATE INDEX IF NOT EXISTS idx_support_tickets_channel ON support_tickets (chann
   addTicketCol('rating', 'rating INTEGER');
   addTicketCol('autoclose_excluded', 'autoclose_excluded INTEGER NOT NULL DEFAULT 0');
   addTicketCol('last_activity', 'last_activity INTEGER NOT NULL DEFAULT 0');
+  addTicketCol('ticket_type', 'ticket_type TEXT');
+  addTicketCol('notice_message_id', 'notice_message_id TEXT');
   const addCol = (table, column, sql) => {
     const exists = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").all(table);
     if (!exists.length) return;
