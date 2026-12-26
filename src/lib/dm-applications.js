@@ -21,6 +21,7 @@ import {
   MessageFlags,
   ModalBuilder,
   PermissionFlagsBits,
+  StringSelectMenuBuilder,
   TextInputBuilder,
   TextInputStyle,
 } from 'discord.js';
@@ -245,6 +246,28 @@ function guildConfig(guildId) {
 
 /* --------------------------------------------------------------- panels */
 
+/** Main applications panel in #applications: dark card, one select menu, no buttons. */
+export const MAIN_PANEL_COLOR = 0x2b2d31;
+export const MAIN_PANEL_TITLE = 'Applications Center';
+export const MAIN_PANEL_DESCRIPTION = [
+  'Need to join the staff team, claim a giveaway prize, or apply for our 3M+ Bounty crew? Pick an application type from the dropdown below and our bot will **DM you the questions** one by one.',
+  '',
+  '**Before you apply**',
+  "▸ Keep your **DMs open** so the bot can message you",
+  "▸ One application at a time — please don't ping staff",
+  '▸ Have screenshots ready for **Crew (3M+)** or **Giveaway Claim**',
+  '',
+  'Thanks for applying — our team will review it soon.',
+].join('\n');
+export const MAIN_PANEL_FOOTER = 'Answers are private and go only to the review team.';
+export const MAIN_PANEL_IMAGE = 'https://raw.githubusercontent.com/maazkhan0497/syntaxbot/main/assets/applications/application-banner.png';
+export const MAIN_PANEL_PLACEHOLDER = 'Choose an application type...';
+export const APPLICATION_SELECT_OPTIONS = [
+  { label: 'Staff Application', value: 'staff', emoji: '🛡️', description: 'Apply for Support, Event, Partnership, or Middleman' },
+  { label: 'Giveaway Claim', value: 'giveaway', emoji: '🎉', description: 'Verify your win and claim your Blox Fruits prize' },
+  { label: 'Crew Application', value: 'crew', emoji: '⚓', description: 'Join our official 3M+ Bounty Blox Fruits crew' },
+];
+
 function panelEmbed(kind) {
   if (kind === 'crew') {
     return new EmbedBuilder()
@@ -261,35 +284,40 @@ function panelEmbed(kind) {
       .setFooter({ text: 'Answers go only to the Owner and staff team' });
   }
   return new EmbedBuilder()
-    .setColor(0x3498db)
-    .setTitle('📋 Applications')
-    .setDescription([
-      'Pick an application below. The bot sends the questions to your **DMs**, one by one.',
-      'Your answers are private and only go to the staff team.',
-      '',
-      '🛡️ **Staff Application** — Join the staff team: Support Staff, Event Manager, Partnership Manager or Middleman. _(10 questions)_',
-      '🎉 **Giveaway Claim** — Won a giveaway? Verify your win and claim your prize safely. _(10 questions)_',
-      '⚓ **Crew Application** — Join the official Blox Fruits crew with 3M+ Bounty. _(5 questions)_',
-      '',
-      '> 📩 Make sure your DMs are open: Server Settings → Privacy Settings → Direct Messages.',
-    ].join('\n'))
-    .setFooter({ text: 'Answers go only to the staff review team' });
+    .setColor(MAIN_PANEL_COLOR)
+    .setTitle(MAIN_PANEL_TITLE)
+    .setDescription(MAIN_PANEL_DESCRIPTION)
+    .setImage(MAIN_PANEL_IMAGE)
+    .setFooter({ text: MAIN_PANEL_FOOTER })
+    .setTimestamp();
 }
 
 /** Message payload for an applications panel. `kind` is 'main' or 'crew'. */
 export function applicationPanelPayload(kind = 'main') {
-  const kinds = kind === 'crew' ? ['crew'] : ORDER;
-  const buttons = kinds.map((type) => {
-    const def = APPLICATIONS[type];
-    return new ButtonBuilder()
-      .setCustomId(`${PREFIX}:start:${type}`)
-      .setLabel(def.buttonLabel)
-      .setEmoji(def.emoji)
-      .setStyle(def.style);
-  });
+  if (kind === 'crew') {
+    const buttons = ['crew'].map((type) => {
+      const def = APPLICATIONS[type];
+      return new ButtonBuilder()
+        .setCustomId(`${PREFIX}:start:${type}`)
+        .setLabel(def.buttonLabel)
+        .setEmoji(def.emoji)
+        .setStyle(def.style);
+    });
+    return {
+      embeds: [panelEmbed('crew')],
+      components: [new ActionRowBuilder().addComponents(buttons)],
+      allowedMentions: { parse: [] },
+    };
+  }
+  const select = new StringSelectMenuBuilder()
+    .setCustomId(`${PREFIX}:select`)
+    .setPlaceholder(MAIN_PANEL_PLACEHOLDER)
+    .setMinValues(1)
+    .setMaxValues(1)
+    .addOptions(APPLICATION_SELECT_OPTIONS);
   return {
-    embeds: [panelEmbed(kind)],
-    components: [new ActionRowBuilder().addComponents(buttons)],
+    embeds: [panelEmbed('main')],
+    components: [new ActionRowBuilder().addComponents(select)],
     allowedMentions: { parse: [] },
   };
 }
@@ -305,7 +333,9 @@ export async function ensureApplicationPanels(client) {
     if (!guild) continue;
     ensureApplicationTable();
     for (const panel of cfg.panels) {
-      const metaKey = `${PREFIX}_panel:${guildId}:${panel.key}`;
+      const metaKey = panel.kind === 'main'
+        ? `${PREFIX}_panel:${guildId}:${panel.key}:v2`
+        : `${PREFIX}_panel:${guildId}:${panel.key}`;
       try {
         const channel = await guild.channels.fetch(panel.channelId).catch(() => null);
         if (!channel?.isTextBased?.()) {
@@ -901,6 +931,9 @@ export async function handleDmApplicationComponent(interaction) {
   const id = interaction?.customId || '';
   if (!id.startsWith(`${PREFIX}:`)) return false;
   try {
+    if (interaction.isStringSelectMenu?.() && id === `${PREFIX}:select`) {
+      return await startApplication(interaction, interaction.values?.[0]);
+    }
     if (interaction.isButton()) {
       if (id.startsWith(`${PREFIX}:start:`)) return await startApplication(interaction, id.split(':')[2]);
       if (id === `${PREFIX}:cancel`) return await cancelFromButton(interaction);
