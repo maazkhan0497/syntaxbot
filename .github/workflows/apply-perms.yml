@@ -1,0 +1,21 @@
+name: Apply staff perms patch
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/perms-patch.py'
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    if: contains(github.event.head_commit.message, 'apply-perms')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Run patch script
+        run: python3 .github/perms-patch.py
