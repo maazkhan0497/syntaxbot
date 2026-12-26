@@ -263,6 +263,26 @@ async function main() {
       log.warn(`level channel seed failed: ${error?.message || error}`);
     }
 
+    // One-time level-up channel for KIZ JR GAMING HUB: post level-ups in Rank.
+    try {
+      const kizRankSeedKey = 'level_channel_seed:1543699030687617214';
+      if (getMeta(kizRankSeedKey) !== '1') {
+        const kizRankGuildId = '1543699030687617214';
+        const kizRankGuild = ready.guilds.cache.get(kizRankGuildId)
+          || await ready.guilds.fetch(kizRankGuildId).catch(() => null);
+        const kizRankChannel = kizRankGuild
+          ? await kizRankGuild.channels.fetch('1586487731373084792').catch(() => null)
+          : null;
+        if (kizRankChannel?.isTextBased?.()) {
+          updateXPSettings(kizRankGuildId, { level_channel_id: kizRankChannel.id });
+          setMeta(kizRankSeedKey, '1');
+          log.info(`level-up messages in ${kizRankGuild.name} now go to #${kizRankChannel.name} (${kizRankChannel.id})`);
+        }
+      }
+    } catch (error) {
+      log.warn(`KIZ rank channel seed failed: ${error?.message || error}`);
+    }
+
     // One-time approval + full command registration for The Radcat Pirates.
     try {
       const joinSeedKey = 'guild_join_seed:1543588285841022976';
