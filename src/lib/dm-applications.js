@@ -49,6 +49,23 @@ export const DM_APPLICATION_GUILDS = {
       { key: 'crew', kind: 'crew', channelId: '1586362638265487510' }, // 『⚓』・crew-apply
     ],
   },
+  '1543699030687617214': { // KIZ JR GAMING HUB (adapted: MOD / CO OWNER / OWNER + Support Staff)
+    review: {
+      staff: '1586477051106435136', // 📝┃staff-applications
+      giveaway: '1586477052754923645', // 🎉┃giveaway-claims
+      crew: '1586477051106435136', // 📝┃staff-applications
+    },
+    crewRoleId: '1586477039987331205', // Crew
+    reviewKeywords: {
+      staff: ['support staff', 'mod', 'co owner', 'owner'],
+      giveaway: ['support staff', 'mod', 'co owner', 'owner', 'event manager', 'partnership manager', 'middleman'],
+      crew: ['support staff', 'mod', 'co owner', 'owner'],
+    },
+    panels: [
+      { key: 'main', kind: 'main', channelId: '1586477044454133891' }, // 『📝』applications
+      { key: 'crew', kind: 'crew', channelId: '1586477046702538752' }, // 『⚓』・crew-apply
+    ],
+  },
 };
 
 /* ------------------------------------------------------------ definitions */
@@ -212,7 +229,8 @@ function canManage(member) {
 export function canReviewApplication(guild, member, type) {
   if (!guild || !member) return false;
   if (canManage(member)) return true;
-  const keywords = REVIEW_ROLES[type] || HIGH_STAFF;
+  const guildCfg = guildConfig(guild.id);
+  const keywords = guildCfg?.reviewKeywords?.[type] || REVIEW_ROLES[type] || HIGH_STAFF;
   const roleIds = memberRoleIds(member);
   return roleIds.some((roleId) => {
     const role = guild.roles?.cache?.get?.(roleId);

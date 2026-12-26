@@ -285,8 +285,31 @@ async function main() {
       log.warn(`join seed failed: ${error?.message || error}`);
     }
 
+    // One-time approval + full command registration for KIZ JR GAMING HUB.
+    // The visibility pass is marked done so the hand-made channel layout stays as set.
+    try {
+      const kizSeedKey = 'guild_join_seed:1543699030687617214';
+      if (getMeta(kizSeedKey) !== '1') {
+        const kizGuildId = '1543699030687617214';
+        const kizGuild = ready.guilds.cache.get(kizGuildId)
+          || await ready.guilds.fetch(kizGuildId).catch(() => null);
+        if (kizGuild) {
+          addAllowedGuild(kizGuildId);
+          getGuildSettings(kizGuildId);
+          setSimpleModeExempt(kizGuildId, true);
+          setMeta(`channel_visibility_v2:${kizGuildId}`, String(Date.now()));
+          await refreshInviteSnapshot(kizGuild).catch(() => {});
+          const kizPayload = commandsForGuild(kizGuildId);
+          await kizGuild.commands.set(kizPayload);
+          setMeta(kizSeedKey, '1');
+          log.info(`approved and registered ${kizPayload.length} commands in ${kizGuild.name} (${kizGuildId})`);
+        }
+      }
+    } catch (error) {
+      log.warn(`KIZ join seed failed: ${error?.message || error}`);
+    }
 
-    // DM application panels for The Radcat Pirates: post them once and keep them alive.
+    // DM application panels: post them once and keep them alive.
     await ensureApplicationPanels(ready).catch((error) => log.warn(`applications panel setup failed: ${error?.message || error}`));
 
     // Support ticket center panel in 『🎫』tickets: post it once and keep it alive.

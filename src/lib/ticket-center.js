@@ -42,6 +42,13 @@ export const TICKET_CENTER_GUILDS = {
     bannerUrl: 'https://raw.githubusercontent.com/maazkhan0497/syntaxbot/main/assets/tickets/ticket-banner.png',
     maxOpenPerUser: 2,
   },
+  '1543699030687617214': { // KIZ JR GAMING HUB (adapted: MOD / CO OWNER / OWNER + Support Staff)
+    panelChannelId: '1586477045565755595', // 『🎫』tickets
+    categoryId: '1586477055816761427', // private Tickets category
+    transcriptChannelId: '1586477054046642210', // 🎫┃ticket-transcripts
+    bannerUrl: 'https://raw.githubusercontent.com/maazkhan0497/syntaxbot/main/assets/tickets/ticket-banner.png',
+    maxOpenPerUser: 2,
+  },
 };
 
 export const PANEL_TITLE = '🎫 Support Ticket Center';
@@ -124,12 +131,12 @@ export const ROLE_GROUPS = {
   middleman: ['middleman'],
   eventManager: ['event manager'],
   partnershipManager: ['partnership manager'],
-  trialModPlus: ['trial moderator', 'moderator', 'senior moderator', 'head moderator', 'junior administrator', 'administrator', 'head administrator', 'deputy community manager', 'community manager', 'co founder', 'founder'],
-  modPlus: ['moderator', 'senior moderator', 'head moderator', 'junior administrator', 'administrator', 'head administrator', 'deputy community manager', 'community manager', 'co founder', 'founder'],
-  headModPlus: ['head moderator', 'junior administrator', 'administrator', 'head administrator', 'deputy community manager', 'community manager', 'co founder', 'founder'],
-  juniorAdminPlus: ['junior administrator', 'administrator', 'head administrator', 'deputy community manager', 'community manager', 'co founder', 'founder'],
-  reportStaffOnly: ['head moderator', 'junior administrator', 'administrator', 'head administrator', 'deputy community manager', 'community manager', 'co founder', 'founder'],
-  claimClose: ['support staff', 'head moderator', 'junior administrator', 'administrator', 'head administrator', 'deputy community manager', 'community manager', 'co founder', 'founder'],
+  trialModPlus: ['trial moderator', 'moderator', 'senior moderator', 'head moderator', 'junior administrator', 'administrator', 'head administrator', 'deputy community manager', 'community manager', 'co founder', 'founder', 'mod', 'co owner', 'owner'],
+  modPlus: ['moderator', 'senior moderator', 'head moderator', 'junior administrator', 'administrator', 'head administrator', 'deputy community manager', 'community manager', 'co founder', 'founder', 'mod', 'co owner', 'owner'],
+  headModPlus: ['head moderator', 'junior administrator', 'administrator', 'head administrator', 'deputy community manager', 'community manager', 'co founder', 'founder', 'mod', 'co owner', 'owner'],
+  juniorAdminPlus: ['junior administrator', 'administrator', 'head administrator', 'deputy community manager', 'community manager', 'co founder', 'founder', 'mod', 'co owner', 'owner'],
+  reportStaffOnly: ['head moderator', 'junior administrator', 'administrator', 'head administrator', 'deputy community manager', 'community manager', 'co founder', 'founder', 'mod', 'co owner', 'owner'],
+  claimClose: ['support staff', 'head moderator', 'junior administrator', 'administrator', 'head administrator', 'deputy community manager', 'community manager', 'co founder', 'founder', 'mod', 'co owner', 'owner'],
 };
 
 /* --------------------------------------------------------------- helpers */

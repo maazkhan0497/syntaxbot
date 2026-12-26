@@ -71,6 +71,25 @@ const radcatWelcome = `╔══════════════════
 
 > ✨ *Enjoy your stay, trade safely, and happy grinding!* 🌊🏆👑`;
 
+// KIZ JR GAMING HUB: welcome card for #『👋』welcome, adapted to its channels.
+const kizSeedKey = 'welcome_seeded:1543699030687617214:v1';
+const kizGuildId = '1543699030687617214';
+const kizChannelId = '1586477047797260359';
+const kizBanner = 'https://raw.githubusercontent.com/maazkhan0497/syntaxbot/main/assets/welcome/welcome-banner.png';
+const kizWelcome = `╔══════════════════════════════╗
+   🎮 **WELCOME TO {server}!** ✨
+╚══════════════════════════════╝
+> 👋 Hey {user}, you're member **#{memberCount}**! We're happy to have you here.
+> *Grab a seat, join the chat, and enjoy the games with us!* 🕹️🔥
+
+╭┈・ **✦ QUICK START ✦** 🧭
+> 📜 **Read the Rules** ╰┈➤ **<#1586359214731952151>** *(stay safe & friendly)*
+> 📝 **Apply for Staff / Crew** ╰┈➤ **<#1586477044454133891>** *(check the applications panel)*
+> 🎫 **Need Help?** ╰┈➤ **<#1586477045565755595>** *(open a support ticket)*
+> 💬 **Say Hi!** ╰┈➤ **<#1543707089677848706>** *(chat with everyone)*
+
+> ✨ *Have fun, play fair, and enjoy your stay!* 🎮🏆`;
+
 openDatabase();
 try {
   if (!getMeta(seedKey)) {
@@ -111,6 +130,23 @@ try {
   log.info(radcatCurrent
     ? `welcome present for The Radcat Pirates: channel=${radcatCurrent.channel_id} banner=${radcatCurrent.banner_url || 'none'} layout=${radcatCurrent.layout || 'card'} color=${radcatCurrent.color || 'default'}`
     : 'welcome missing for The Radcat Pirates');
+  if (!getMeta(kizSeedKey)) {
+    saveWelcomeSettings({
+      guildId: kizGuildId,
+      channelId: kizChannelId,
+      title: 'Welcome to {server}! 🎮',
+      description: kizWelcome,
+      bannerUrl: kizBanner,
+      color: '#3498DB',
+      layout: 'message',
+    });
+    setMeta(kizSeedKey, '1');
+    log.info('welcome settings saved for KIZ JR GAMING HUB');
+  }
+  const kizCurrent = getWelcomeSettings(kizGuildId);
+  log.info(kizCurrent
+    ? `welcome present for KIZ JR GAMING HUB: channel=${kizCurrent.channel_id} banner=${kizCurrent.banner_url || 'none'} layout=${kizCurrent.layout || 'card'} color=${kizCurrent.color || 'default'}`
+    : 'welcome missing for KIZ JR GAMING HUB');
 } finally {
   closeDatabase();
 }
