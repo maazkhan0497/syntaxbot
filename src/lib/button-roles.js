@@ -1,19 +1,52 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
 
+export const BUTTON_ROLE_GUILD_ID = '1543588285841022976';
+export const BUTTON_ROLE_CHANNEL_ID = '1586362636822384671';
+
 export const BUTTON_ROLE_GROUPS = {
   pings: {
-    title: '🔔 Ping Roles',
-    description: 'Choose any pings you want. Click a role again to turn it off.',
+    title: '🔔 Ping Notifications',
+    description: 'Choose any notifications you want. Click a role again to turn it off.',
     mode: 'multi',
     roleIds: [
-      '1571251630525911140', // 🎉 | Giveaway
-      '1571251631637528758', // 📊 | Status
-      '1571251632942096476', // 🟣 | Media
-      '1571251634728738897', // 📢 Announcement Ping
-      '1571251635991220234', // 🤖 Bot Update Ping
-      '1581664451881607258', // 📢・Announcement Ping
-      '1581664517753016360', // 🎉・Giveaway Ping
+      '1586362611514085428', // 📢┃Announcements Ping
+      '1586362613040947231', // 🎉┃Giveaways Ping
+      '1586362614139850792', // 🍎┃Fruit Stock Ping
+      '1586362615196811284', // 🔄┃Trading Ping
+      '1586362616207511703', // 🔥┃Raids Ping
+      '1586362617209954445', // 🌊┃Sea Events Ping
+      '1586362618128371763', // 🦖┃Prehistoric Ping
+      '1586362622003908658', // 🧬┃Trials Ping
+      '1586362623086301359', // 🏰┃Dungeons Ping
+      '1586362624495583434', // ⚔️┃PvP & Events Ping
+      '1586362625548353701', // ⚓┃Crew Ping
     ],
+  },
+  sea: {
+    title: '🌊 Choose Your Sea',
+    description: 'Choose one sea. Selecting another replaces your current sea role.',
+    mode: 'single',
+    roleIds: [
+      '1586362627779723354', // 🌊┃First Sea
+      '1586362628777713768', // 🌴┃Second Sea
+      '1586362629734146099', // 🔥┃Third Sea
+    ],
+  },
+  device: {
+    title: '🎮 Choose Your Device',
+    description: 'Choose one device. Selecting another replaces your current device role.',
+    mode: 'single',
+    roleIds: [
+      '1586362630778392686', // 💻┃PC
+      '1586362631776899126', // 📱┃Mobile
+      '1586362633395900496', // 🎮┃Console
+    ],
+  },
+  crew: {
+    title: '⚓ Crew Role',
+    description: 'Toggle the existing crew role on or off.',
+    mode: 'multi',
+    roleIds: ['1586390255114788904'], // ⚓┃Crew
   },
 };
 
@@ -53,7 +86,7 @@ export async function handleButtonRoleComponent(interaction) {
   if (!interaction.isButton?.() || !interaction.customId?.startsWith(`${BUTTON_ROLE_PREFIX}:`)) return false;
   const [, groupKey, roleId] = interaction.customId.split(':');
   const group = BUTTON_ROLE_GROUPS[groupKey];
-  if (!group?.roleIds.includes(roleId) || !interaction.guild) {
+  if (!group?.roleIds.includes(roleId) || interaction.guildId !== BUTTON_ROLE_GUILD_ID || !interaction.guild) {
     await interaction.reply({ content: '❌ This role button is no longer available.', ephemeral: true });
     return true;
   }
