@@ -1,0 +1,16 @@
+name: Apply button role patch
+on:
+  push:
+    branches: [main]
+    paths: ['.github/button_roles_patch.py']
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - run: python3 .github/button_roles_patch.py
