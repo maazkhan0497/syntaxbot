@@ -27,6 +27,8 @@ export const SIMPLE_COMMANDS = [
   'ban', 'kick', 'warn', 'timeout', 'purge',
   // Welcome and roles
   'welcome', 'role',
+  // Blox Fruits community perks
+  'giveaway', 'booster',
   // Tickets
   'ticket', 'tickethelp',
   // Protection owner alerts
