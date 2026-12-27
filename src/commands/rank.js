@@ -3,7 +3,7 @@ import { slash, respond, respondError, safeExecute } from './util.js';
 import { getXPBalance, getXPRank, getXPSettings, xpProgress } from '../lib/xp.js';
 import { xpAccentHex } from '../lib/xp-ui.js';
 import { renderRankCard, renderRankThemeCard, renderTitanGhoulsCard } from '../lib/xp-card.js';
-import { rankCardByKey, rankCardChoices } from '../lib/rank-cards.js';
+import { BOOSTER_RANK_CARD, rankCardByKey, rankCardChoices } from '../lib/rank-cards.js';
 import { isPrimaryOwner } from '../lib/owners.js';
 import { ownerFlexGif } from '../lib/owner-flex.js';
 import { equipRankCard, getEquippedRankCard, netWorth } from '../lib/rpg-db.js';
@@ -29,13 +29,23 @@ export async function showRank(interaction) {
       await respondError(interaction, 'That rank card does not exist.');
       return;
     }
-    try {
-      equipRankCard(interaction.guildId, interaction.user.id, cardChoice);
-    } catch (error) {
-      // Not owned yet (or the row is missing) — say so plainly instead of
-      // quietly keeping the old card.
-      await respondError(interaction, error.message || 'You cannot equip that card.');
-      return;
+    if (cardChoice === BOOSTER_RANK_CARD.key) {
+      if (interaction.options.getUser('user')?.id && interaction.options.getUser('user').id !== interaction.user.id) {
+        await respondError(interaction, 'You can equip your booster card only on your own rank card.');
+        return;
+      }
+      if (interaction.guildId !== '1571249248761028638'
+        || !interaction.member?.roles?.cache?.has('1586730398363295766')) {
+        await respondError(interaction, 'Nitro Nebula is unlocked while you have the Blox Fruits Server Booster role.');
+        return;
+      }
+    } else {
+      try {
+        equipRankCard(interaction.guildId, interaction.user.id, cardChoice);
+      } catch (error) {
+        await respondError(interaction, error.message || 'You cannot equip that card.');
+        return;
+      }
     }
   }
 
@@ -48,7 +58,14 @@ export async function showRank(interaction) {
   await interaction.deferReply();
 
   const owned = getEquippedRankCard(interaction.guildId, user.id);
-  const theme = owned ? rankCardByKey(owned.card_key) : null;
+  const targetMember = user.id === interaction.user.id
+    ? interaction.member
+    : await interaction.guild?.members?.fetch(user.id).catch(() => null);
+  const activeBooster = interaction.guildId === '1571249248761028638'
+    && targetMember?.roles?.cache?.has('1586730398363295766');
+  const theme = cardChoice === BOOSTER_RANK_CARD.key
+    ? BOOSTER_RANK_CARD
+    : (owned ? rankCardByKey(owned.card_key) : (activeBooster ? BOOSTER_RANK_CARD : null));
   const worth = netWorth(interaction.guildId, user.id);
   const voice = voiceMinutes(interaction.guildId, user.id);
   const reputation = countVouches(interaction.guildId, user.id);

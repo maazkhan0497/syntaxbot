@@ -156,11 +156,26 @@ export const RANK_CARDS = [
   },
 ];
 
+export const BOOSTER_RANK_CARD = {
+  key: 'nitro_nebula',
+  name: 'Nitro Nebula',
+  price: 0,
+  rarity: 'booster exclusive',
+  accent: '#F47FFF',
+  accentSoft: 'rgba(244, 127, 255, 0.24)',
+  art: 'assets/rank/cards/celestial-galaxy.jpg',
+  tagline: 'Booster exclusive · cosmic purple and Nitro pink',
+  description: 'Booster exclusive cosmic purple and Nitro pink card.',
+};
+
 export function rankCardByKey(key) {
-  return RANK_CARDS.find((card) => card.key === key) || null;
+  return key === BOOSTER_RANK_CARD.key ? BOOSTER_RANK_CARD : RANK_CARDS.find((card) => card.key === key) || null;
 }
 
 /** Dropdown/choice list for `/rank card:<name>`. */
 export function rankCardChoices() {
-  return RANK_CARDS.map((card) => ({ name: `${card.name} · ${card.price.toLocaleString('en-US')}`, value: card.key }));
+  return [
+    ...RANK_CARDS.map((card) => ({ name: `${card.name} · ${card.price.toLocaleString('en-US')}`, value: card.key })),
+    { name: '💎 Nitro Nebula · Booster exclusive', value: BOOSTER_RANK_CARD.key },
+  ];
 }

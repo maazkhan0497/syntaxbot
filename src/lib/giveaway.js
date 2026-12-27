@@ -10,15 +10,28 @@
  * server level, and the same member can only enter once.
  */
 import { randomInt } from 'node:crypto';
-import { EmbedBuilder, PermissionsBitField } from 'discord.js';
+import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, PermissionsBitField } from 'discord.js';
 import { config } from './config.js';
 import { getDb } from './db.js';
 import { logger } from './logger.js';
+import { primaryOwnerIds } from './owners.js';
 import { getXPBalance, levelForXP } from './xp.js';
 
 const log = logger.child('giveaways');
 
 export const ENTRY_EMOJI = '🎉';
+export const ENTRY_BUTTON_PREFIX = 'giveaway:enter';
+const BLOX_GUILD_ID = '1571249248761028638';
+const BLOX_GIVEAWAY_CHANNEL_ID = '1581646081622679603';
+const BLOX_ENTRY_ROLES = [
+  { id: '1586730388481384675', bonus: 1, label: 'Entry' },
+  { id: '1586730390058573927', bonus: 2, label: 'Entries' },
+  { id: '1586730391547547699', bonus: 3, label: 'Entries' },
+  { id: '1586730393519001892', bonus: 4, label: 'Entries' },
+  { id: '1586730395288735926', bonus: 5, label: 'Entries' },
+  { id: '1586730396652019898', bonus: 2, label: 'Entries' },
+  { id: '1586730398363295766', bonus: 3, label: 'Entries' },
+];
 const FLAGS = PermissionsBitField.Flags;
 const MIN_SECONDS = 10;
 const MAX_SECONDS = 60 * 60 * 24 * 60;
@@ -26,6 +39,8 @@ const MAX_ACTIVE_PER_GUILD = 25;
 const MAX_WINNERS = 20;
 const MAX_PRIZE = 180;
 const REFRESH_MS = 4000;
+const AUTO_DELETE_DELAY_SECONDS = 30;
+const cleanupInFlight = new Set();
 const UNITS = { s: 1, m: 60, h: 3600, d: 86400, w: 604800 };
 
 /** Every secret command with its usage, shown in the help menu. */
@@ -40,7 +55,7 @@ export const GIVEAWAY_COMMAND_HELP = [
   ['gextra <message id> @member <count>', 'Give a member extra entries (up to 20) so their reaction counts more than once. Use 0 to remove them.'],
   ['gcode <message id> <code>', 'Attach or replace the pass/redeem code. Winners are DM’d it automatically; `gcode <id> remove` clears it.'],
   ['gclaim <message id>', 'Winners only: get the redeem code again in a DM.'],
-  ['giveaway', 'Open the giveaway panel: start, end, list and delete from one card. Use `/giveaway winner` to choose a winner now and `/giveaway prepick` to hide a winner for the end.'],
+  ['giveaway', 'Open the giveaway panel: start, end, list and delete from one card. Use `/giveaway list` to see every running giveaway, `/giveaway winner` to choose a winner now and `/giveaway prepick` to hide a winner for the end.'],
 ];
 
 const nowSec = () => Math.floor(Date.now() / 1000);
@@ -70,9 +85,28 @@ export function countEntries(messageId) {
 
 /** Total chances in the draw, including bonus entries. */
 export function entryWeight(messageId) {
-  return getDb()
-    .prepare('SELECT COALESCE(SUM(1+bonus),0) AS n FROM giveaway_entries WHERE message_id=?')
-    .get(String(messageId)).n;
+  const row = getGiveaway(messageId);
+  const query = row?.extra_entries_enabled === 0
+    ? 'SELECT COUNT(*) AS n FROM giveaway_entries WHERE message_id=?'
+    : 'SELECT COALESCE(SUM(1+bonus),0) AS n FROM giveaway_entries WHERE message_id=?';
+  return getDb().prepare(query).get(String(messageId)).n;
+}
+
+export function roleBonusForMember(row, member) {
+  if (!row || row.extra_entries_enabled === 0 || row.guild_id !== BLOX_GUILD_ID
+    || row.channel_id !== BLOX_GIVEAWAY_CHANNEL_ID) return 0;
+  return BLOX_ENTRY_ROLES.reduce((sum, perk) => sum + (member?.roles?.cache?.has(perk.id) ? perk.bonus : 0), 0);
+}
+
+export function giveawayEntryComponents(row) {
+  if (!row || row.status !== 'active') return [];
+  return [new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(ENTRY_BUTTON_PREFIX)
+      .setLabel('Enter giveaway')
+      .setEmoji(ENTRY_EMOJI)
+      .setStyle(ButtonStyle.Success),
+  )];
 }
 
 export function listEntryRows(messageId) {
@@ -139,22 +173,23 @@ function insertGiveaway(row) {
   getDb().prepare(`
     INSERT INTO giveaways (
       message_id, guild_id, channel_id, host_id, prize, winners, ends_at,
-      created_at, status, paused, paused_at, required_role_id, required_level, winner_ids, prize_code, image_url, prewinner_id
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      created_at, status, paused, paused_at, required_role_id, required_level, winner_ids, prize_code, image_url, prewinner_id,
+      extra_entries_enabled
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     row.message_id, row.guild_id, row.channel_id, row.host_id, row.prize, row.winners,
     row.ends_at, nowSec(), 'active', 0, null, row.required_role_id || null,
     Number(row.required_level) || 0, '', row.prize_code || null, row.image_url || null,
-    row.prewinner_id || null,
+    row.prewinner_id || null, row.extra_entries_enabled === 0 ? 0 : 1,
   );
 }
 
-function addEntry(messageId, guildId, userId) {
+function addEntry(messageId, guildId, userId, bonus = 0) {
   getDb().prepare(`
-    INSERT INTO giveaway_entries (message_id, guild_id, user_id, entered_at)
-    VALUES (?, ?, ?, ?)
+    INSERT INTO giveaway_entries (message_id, guild_id, user_id, entered_at, bonus)
+    VALUES (?, ?, ?, ?, ?)
     ON CONFLICT(message_id, user_id) DO NOTHING
-  `).run(String(messageId), String(guildId), String(userId), nowSec());
+  `).run(String(messageId), String(guildId), String(userId), nowSec(), Math.max(0, Number(bonus) || 0));
 }
 
 function removeEntry(messageId, userId) {
@@ -298,6 +333,14 @@ export function buildGiveawayEmbed(row, {
     .setTitle(`🎉 ${String(row.prize).slice(0, 250)}`)
     .setDescription(lines.join('\n').slice(0, 4000))
     .setFooter({ text: footer.slice(0, 2000) });
+  if (!ended && row.extra_entries_enabled !== 0 && row.guild_id === BLOX_GUILD_ID
+    && row.channel_id === BLOX_GIVEAWAY_CHANNEL_ID) {
+    embed.addFields({
+      name: '🎟️ Extra Entries',
+      value: BLOX_ENTRY_ROLES.map((perk) => `▸ <@&${perk.id}> — **+${perk.bonus}** ${perk.label}`).join('\n'),
+      inline: false,
+    });
+  }
   if (row.image_url) embed.setImage(String(row.image_url).slice(0, 2000));
   return embed;
 }
@@ -312,7 +355,7 @@ async function fetchChannelMessage(client, row) {
 async function refreshMessage(client, row) {
   const { message } = await fetchChannelMessage(client, row);
   if (!message) return;
-  await message.edit({ embeds: [buildGiveawayEmbed(row)] }).catch(() => {});
+  await message.edit({ embeds: [buildGiveawayEmbed(row)], components: giveawayEntryComponents(row) }).catch(() => {});
 }
 
 /** Update the entry count at most once every few seconds per message. */
@@ -364,7 +407,8 @@ export async function finishGiveaway(client, messageId, { reroll = false, winner
 
   const entryRows = listEntryRows(row.message_id);
   const members = entryRows.length;
-  const entries = entryRows.reduce((sum, entry) => sum + 1 + Number(entry.bonus || 0), 0);
+  const entryBonus = (entry) => row.extra_entries_enabled === 0 ? 0 : Number(entry.bonus) || 0;
+  const entries = entryRows.reduce((sum, entry) => sum + 1 + entryBonus(entry), 0);
   const previous = new Set(reroll ? String(row.winner_ids || '').split(',').filter(Boolean) : []);
   const wanted = Math.max(1, Math.min(MAX_WINNERS, Number(winnerCount || row.winners || 1)));
   const prewinner = !reroll && row.prewinner_id ? String(row.prewinner_id) : null;
@@ -373,7 +417,7 @@ export async function finishGiveaway(client, messageId, { reroll = false, winner
     // The hidden pre-picked winner wins first; extra slots are drawn normally.
     const rest = wanted > 1
       ? pickWinners(
-        entryRows.map((entry) => ({ id: entry.user_id, weight: 1 + Number(entry.bonus || 0) })),
+        entryRows.map((entry) => ({ id: entry.user_id, weight: 1 + entryBonus(entry) })),
         wanted - 1,
         new Set([...previous, prewinner]),
       )
@@ -381,7 +425,7 @@ export async function finishGiveaway(client, messageId, { reroll = false, winner
     winners = [prewinner, ...rest];
   } else {
     winners = pickWinners(
-      entryRows.map((entry) => ({ id: entry.user_id, weight: 1 + Number(entry.bonus || 0) })),
+      entryRows.map((entry) => ({ id: entry.user_id, weight: 1 + entryBonus(entry) })),
       wanted,
       previous,
     );
@@ -392,15 +436,16 @@ export async function finishGiveaway(client, messageId, { reroll = false, winner
     getDb().prepare('UPDATE giveaways SET winner_ids=? WHERE message_id=?')
       .run(merged.join(','), row.message_id);
   } else {
-    getDb().prepare("UPDATE giveaways SET status='ended', ended_at=?, winner_ids=?, paused=0 WHERE message_id=?")
-      .run(nowSec(), winners.join(','), row.message_id);
+    const endedAt = nowSec();
+    getDb().prepare("UPDATE giveaways SET status='ended', ended_at=?, winner_ids=?, paused=0, delete_after=? WHERE message_id=?")
+      .run(endedAt, winners.join(','), endedAt + AUTO_DELETE_DELAY_SECONDS, row.message_id);
   }
 
   const updated = getGiveaway(row.message_id);
   const { channel, message } = await fetchChannelMessage(client, row);
   if (message) {
     // Show the winners of this draw, not every earlier reroll winner.
-    await message.edit({ embeds: [buildGiveawayEmbed(updated, { entries, members, winners })] }).catch(() => {});
+    await message.edit({ embeds: [buildGiveawayEmbed(updated, { entries, members, winners })], components: giveawayEntryComponents(updated) }).catch(() => {});
   }
   if (channel) {
     const won = winners.length
@@ -462,6 +507,38 @@ function entryIssue(row, member) {
   return null;
 }
 
+function entryTotalForMember(row, member) {
+  return 1 + roleBonusForMember(row, member);
+}
+
+export async function handleGiveawayEntryComponent(interaction) {
+  if (!interaction.isButton?.() || interaction.customId !== ENTRY_BUTTON_PREFIX) return false;
+  const row = getGiveaway(interaction.message?.id);
+  if (!row || row.guild_id !== interaction.guildId || row.status !== 'active') {
+    await interaction.reply({ content: 'That giveaway is no longer running.', ephemeral: true }).catch(() => {});
+    return true;
+  }
+  const member = interaction.member;
+  const issue = entryIssue(row, member);
+  if (issue) {
+    await interaction.reply({ content: `You cannot enter this giveaway: ${issue}`, ephemeral: true }).catch(() => {});
+    return true;
+  }
+  const alreadyEntered = hasEntered(row.message_id, interaction.user.id);
+  if (!alreadyEntered) addEntry(row.message_id, row.guild_id, interaction.user.id, roleBonusForMember(row, member));
+  const stored = getDb().prepare('SELECT bonus FROM giveaway_entries WHERE message_id=? AND user_id=?')
+    .get(row.message_id, interaction.user.id);
+  const total = 1 + (row.extra_entries_enabled === 0 ? 0 : Number(stored?.bonus) || 0);
+  scheduleRefresh(interaction.client, row.message_id);
+  await interaction.reply({
+    content: alreadyEntered
+      ? `You are already entered with **${total} total entries**!`
+      : `You entered with **${total} total entries**!`,
+    ephemeral: true,
+  }).catch(() => {});
+  return true;
+}
+
 export async function handleGiveawayReaction(reaction, user) {
   if (!user || user.bot) return false;
   if (reaction.emoji?.name !== ENTRY_EMOJI) return false;
@@ -484,7 +561,10 @@ export async function handleGiveawayReaction(reaction, user) {
   }
 
   if (hasEntered(row.message_id, user.id)) return true;
-  addEntry(row.message_id, row.guild_id, user.id);
+  const bonus = roleBonusForMember(row, member);
+  addEntry(row.message_id, row.guild_id, user.id, bonus);
+  await member.send({ content: `You entered **${row.prize}** with **${entryTotalForMember(row, member)} total entries**!` })
+    .catch(() => {});
   scheduleRefresh(guild.client, row.message_id);
   return true;
 }
@@ -548,7 +628,12 @@ export async function createGiveaway({ guild, hostId, parsed }) {
     image_url: parsed?.imageUrl || parsed?.image || parsed?.image_url || null,
     prewinner_id: parsed?.prewinnerId || parsed?.prewinner_id || null,
   };
-  const sent = await channel.send({ embeds: [buildGiveawayEmbed(draft, { entries: 0 })] }).catch((error) => {
+  draft.extra_entries_enabled = parsed?.extraEntriesEnabled === false ? 0 : 1;
+  const sent = await channel.send({
+    embeds: [buildGiveawayEmbed(draft, { entries: 0 })],
+    components: giveawayEntryComponents(draft),
+    allowedMentions: { parse: [] },
+  }).catch((error) => {
     log.warn(`could not post a giveaway in ${channel.id}: ${error.message}`);
     return null;
   });
@@ -629,7 +714,8 @@ async function pauseFromCommand(message, rest, paused) {
 
 /** Delete a giveaway, its entries and the Discord message. */
 export async function deleteGiveaway(client, row) {
-  getDb().prepare("UPDATE giveaways SET status='deleted' WHERE message_id=?").run(row.message_id);
+  getDb().prepare("UPDATE giveaways SET status='deleted', delete_after=NULL, deleted_at=COALESCE(deleted_at, ?) WHERE message_id=?")
+    .run(nowSec(), row.message_id);
   getDb().prepare('DELETE FROM giveaway_entries WHERE message_id=?').run(row.message_id);
   const { message: posted } = await fetchChannelMessage(client, row);
   if (posted) await posted.delete().catch(() => {});
@@ -704,15 +790,16 @@ export async function chooseGiveawayWinners(client, messageId, winnerIds) {
 
   const entryRows = listEntryRows(row.message_id);
   const members = entryRows.length;
-  const entries = entryRows.reduce((sum, entry) => sum + 1 + Number(entry.bonus || 0), 0);
+  const entries = entryRows.reduce((sum, entry) => sum + 1 + (row.extra_entries_enabled === 0 ? 0 : Number(entry.bonus || 0)), 0);
+  const endedAt = nowSec();
   getDb()
-    .prepare("UPDATE giveaways SET status='ended', ended_at=COALESCE(ended_at, ?), winner_ids=?, paused=0 WHERE message_id=?")
-    .run(nowSec(), winners.join(','), row.message_id);
+    .prepare("UPDATE giveaways SET status='ended', ended_at=COALESCE(ended_at, ?), winner_ids=?, paused=0, delete_after=COALESCE(delete_after, ?) WHERE message_id=?")
+    .run(endedAt, winners.join(','), endedAt + AUTO_DELETE_DELAY_SECONDS, row.message_id);
 
   const updated = getGiveaway(row.message_id);
   const { channel, message } = await fetchChannelMessage(client, row);
   if (message) {
-    await message.edit({ embeds: [buildGiveawayEmbed(updated, { entries, members, winners })] }).catch(() => {});
+    await message.edit({ embeds: [buildGiveawayEmbed(updated, { entries, members, winners })], components: giveawayEntryComponents(updated) }).catch(() => {});
   }
   if (channel) {
     const content = `🏆 **Winner chosen** — congratulations ${winners.map((id) => `<@${id}>`).join(', ')}! You won **${row.prize}**!`;
@@ -777,7 +864,7 @@ export function updateGiveawaySetup(messageId, patch) {
   const next = { ...row, ...patch };
   getDb()
     .prepare(`UPDATE giveaways SET
-      prize=?, winners=?, required_role_id=?, required_level=?, prize_code=?, image_url=?, ends_at=?
+      prize=?, winners=?, required_role_id=?, required_level=?, prize_code=?, image_url=?, ends_at=?, extra_entries_enabled=?
       WHERE message_id=?`)
     .run(
       next.prize,
@@ -787,29 +874,52 @@ export function updateGiveawaySetup(messageId, patch) {
       next.prize_code || null,
       next.image_url || null,
       Number(next.ends_at),
+      next.extra_entries_enabled === 0 ? 0 : 1,
       String(messageId),
     );
   return getGiveaway(messageId);
 }
 
-/** The running-giveaway list, shared by `glist` and the giveaway panel. */
-export function buildGiveawayListEmbed(rows) {
-  if (!rows.length) return null;
-  const lines = rows.slice(0, 15).map((row) => {
+/** The running-giveaway list, shared by `glist`, `/giveaway list` and the panel. */
+export function buildGiveawayListEmbeds(rows) {
+  if (!rows?.length) return [];
+  const lines = rows.map((row) => {
+    const prize = String(row.prize || 'Giveaway').slice(0, 70);
     const ends = `<t:${row.ends_at}:R>`;
     const paused = row.paused ? ' · ⏸ paused' : '';
-    return `• **${row.prize}** — ${countEntries(row.message_id)} entries · ends ${ends}${paused} · [open](https://discord.com/channels/${row.guild_id}/${row.channel_id}/${row.message_id})`;
+    return `• **${prize}** — ${countEntries(row.message_id)} entries · ends ${ends}${paused} · [open](https://discord.com/channels/${row.guild_id}/${row.channel_id}/${row.message_id})`;
   });
-  return new EmbedBuilder()
-    .setColor(config.colors.brand)
-    .setTitle(`🎉 Running giveaways (${rows.length})`)
-    .setDescription(lines.join('\n').slice(0, 4000));
+  const chunks = [];
+  let current = [];
+  let length = 0;
+  for (const line of lines) {
+    if (current.length && length + line.length + 1 > 3800) {
+      chunks.push(current);
+      current = [];
+      length = 0;
+    }
+    current.push(line);
+    length += line.length + 1;
+  }
+  if (current.length) chunks.push(current);
+  return chunks.map((chunk, index) => {
+    const part = chunks.length > 1 ? ` · ${index + 1}/${chunks.length}` : '';
+    return new EmbedBuilder()
+      .setColor(config.colors.brand)
+      .setTitle(`🎉 Running giveaways (${rows.length})${part}`)
+      .setDescription(chunk.join('\n'));
+  });
+}
+
+/** Single-embed helper kept for older callers. */
+export function buildGiveawayListEmbed(rows) {
+  return buildGiveawayListEmbeds(rows)[0] || null;
 }
 
 async function listFromCommand(message) {
-  const embed = buildGiveawayListEmbed(listActiveGiveaways(message.guild.id));
-  if (!embed) return reply(message, 'There are no running giveaways in this server.');
-  return message.reply({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => {});
+  const embeds = buildGiveawayListEmbeds(listActiveGiveaways(message.guild.id));
+  if (!embeds.length) return reply(message, 'There are no running giveaways in this server.');
+  return message.reply({ embeds, allowedMentions: { parse: [] } }).catch(() => {});
 }
 
 /**
@@ -857,9 +967,164 @@ export async function handleGiveawayMessage(message) {
   }
 }
 
+/* ------------------------------------------------------------- auto-delete */
+
+function splitIds(value) {
+  return String(value || '').split(',').map((id) => id.trim()).filter(Boolean);
+}
+
+function isoFromSeconds(value) {
+  const seconds = Number(value);
+  return seconds > 0 ? new Date(seconds * 1000).toISOString() : null;
+}
+
+function inlineCode(value) {
+  return `\`${String(value || '').replace(/`/g, "'")}\``;
+}
+
+async function fetchLogUser(client, guild, userId) {
+  const cached = client.users?.cache?.get?.(userId);
+  if (cached) return cached;
+  const fetched = await client.users?.fetch?.(userId).catch?.(() => null);
+  if (fetched) return fetched;
+  const member = await guild?.members?.fetch?.(userId).catch?.(() => null);
+  return member?.user || null;
+}
+
+/** DM the full giveaway record to the bot owner, with a JSON file attached. */
+async function sendGiveawayLog(client, row, { channel, guild, messageDeleted = false } = {}) {
+  const entries = listEntryRows(row.message_id);
+  const winners = splitIds(row.winner_ids);
+  const claimed = splitIds(row.code_claimed_by);
+  const prize = String(row.prize || 'Giveaway');
+  const guildName = guild?.name || row.guild_id;
+  const channelText = channel?.name ? `#${channel.name}` : row.channel_id;
+  const chances = entries.reduce((sum, entry) => sum + 1 + (row.extra_entries_enabled === 0 ? 0 : Number(entry.bonus || 0)), 0);
+  const url = `https://discord.com/channels/${row.guild_id}/${row.channel_id}/${row.message_id}`;
+  const loggedAt = nowSec();
+  const participantLines = entries.slice(0, 15).map((entry) => {
+    const bonus = row.extra_entries_enabled === 0 ? 0 : Number(entry.bonus) || 0;
+    return `• <@${entry.user_id}>${bonus ? ` (+${bonus} bonus)` : ''}`;
+  });
+  if (entries.length > 15) participantLines.push(`…and ${entries.length - 15} more in the attached JSON.`);
+
+  const fields = [
+    {
+      name: 'Server & channel',
+      value: `${guildName.slice(0, 100)} · ${channelText.slice(0, 100)}\n[Giveaway message](${url}) · ID ${inlineCode(row.message_id)}`,
+    },
+    {
+      name: 'Prize & host',
+      value: `**${prize.slice(0, 180)}**\nHost: <@${row.host_id}>\nRequirements: ${requirementLine(row)}${row.prewinner_id ? `\nHidden winner: <@${row.prewinner_id}>` : ''}`,
+    },
+    {
+      name: 'Winners',
+      value: winners.length ? winners.map((id) => `<@${id}>`).join(', ') : 'No valid entries',
+    },
+    {
+      name: 'Entries',
+      value: `${entries.length} member${entries.length === 1 ? '' : 's'} · ${chances} total chance${chances === 1 ? '' : 's'} · wanted ${row.winners}\n${participantLines.length ? participantLines.join('\n') : 'No entries.'}`,
+    },
+    {
+      name: 'Timeline',
+      value: `Created: <t:${row.created_at}:f>\nEnded: <t:${row.ended_at || loggedAt}:f>\nAuto-deleted: <t:${loggedAt}:f>`,
+    },
+  ];
+  if (row.prize_code) {
+    fields.push({
+      name: 'Redeem code',
+      value: `Code: ${inlineCode(row.prize_code)}\nClaimed by: ${claimed.length ? claimed.map((id) => `<@${id}>`).join(', ') : 'nobody recorded'}`,
+    });
+  }
+
+  const embed = new EmbedBuilder()
+    .setColor(config.colors.muted)
+    .setTitle(`📋 Giveaway log — ${prize}`.slice(0, 256))
+    .setDescription(`**${row.status === 'ended' ? 'Ended' : row.status}** · The giveaway message was ${messageDeleted ? 'deleted' : 'already gone'} automatically.`)
+    .addFields(fields)
+    .setFooter({ text: 'Full giveaway row and every entry are in the attached JSON file.' });
+
+  const record = {
+    version: 1,
+    logged_at: isoFromSeconds(loggedAt),
+    guild: { id: row.guild_id, name: guildName },
+    channel: { id: row.channel_id, name: channel?.name || null },
+    giveaway: {
+      ...row,
+      created_at_iso: isoFromSeconds(row.created_at),
+      ended_at_iso: isoFromSeconds(row.ended_at || loggedAt),
+      auto_deleted_at: loggedAt,
+      auto_deleted_at_iso: isoFromSeconds(loggedAt),
+    },
+    winners,
+    entries: entries.map((entry) => ({ ...entry, entered_at_iso: isoFromSeconds(entry.entered_at) })),
+    code_claimed_by: claimed,
+    message_deleted: Boolean(messageDeleted),
+  };
+  const json = Buffer.from(JSON.stringify(record, null, 2), 'utf8');
+  const fileName = `giveaway-${row.message_id}-log.json`;
+  let delivered = 0;
+  for (const ownerId of primaryOwnerIds()) {
+    const user = await fetchLogUser(client, guild, ownerId);
+    if (!user?.send) {
+      log.warn(`could not find giveaway log recipient ${ownerId}`);
+      continue;
+    }
+    const sent = await user.send({
+      content: `📋 **Giveaway log — ${prize}** ended in **${guildName}**. The giveaway message was deleted automatically. Full data is attached.`,
+      embeds: [embed],
+      files: [new AttachmentBuilder(json, { name: fileName })],
+      allowedMentions: { parse: [] },
+    }).catch((error) => {
+      log.warn(`could not DM giveaway log to ${ownerId}: ${error.message}`);
+      return null;
+    });
+    if (sent) delivered += 1;
+  }
+  if (!delivered) log.warn(`giveaway ${row.message_id} log was not delivered to any owner`);
+  return delivered;
+}
+
+/** Delete an ended giveaway's message once, then DM its full log to the owner. */
+export async function cleanupEndedGiveaway(client, messageId) {
+  const id = String(messageId || '');
+  if (!id || cleanupInFlight.has(id)) return { ok: false, reason: 'busy' };
+  cleanupInFlight.add(id);
+  try {
+    const row = getGiveaway(id);
+    if (!row || row.status !== 'ended') return { ok: false, reason: 'not-ended' };
+    if (row.deleted_at) return { ok: false, reason: 'already-deleted' };
+    if (row.delete_after && Number(row.delete_after) > nowSec()) return { ok: false, reason: 'not-due' };
+
+    const { channel, message } = await fetchChannelMessage(client, row);
+    let messageDeleted = false;
+    if (message) {
+      try {
+        await message.delete();
+        messageDeleted = true;
+      } catch (error) {
+        if (error?.code === 10008) {
+          messageDeleted = true;
+        } else {
+          log.warn(`could not auto-delete giveaway ${id}: ${error.message}`);
+          return { ok: false, reason: 'delete-failed' };
+        }
+      }
+    }
+
+    const guild = channel?.guild || client.guilds?.cache?.get?.(row.guild_id) || null;
+    const delivered = await sendGiveawayLog(client, row, { channel, guild, messageDeleted });
+    getDb().prepare('UPDATE giveaways SET deleted_at=?, delete_after=NULL WHERE message_id=?')
+      .run(nowSec(), id);
+    return { ok: true, delivered, messageDeleted };
+  } finally {
+    cleanupInFlight.delete(id);
+  }
+}
+
 /* -------------------------------------------------------------- scheduler */
 
-/** Ends giveaways whose timer ran out, including after a restart. */
+/** Ends due giveaways, then auto-deletes ended ones and DMs their logs. */
 export function startGiveawayScheduler(client) {
   const tick = async () => {
     let due = [];
@@ -874,6 +1139,21 @@ export function startGiveawayScheduler(client) {
     for (const row of due) {
       await finishGiveaway(client, row.message_id).catch((error) => {
         log.warn(`could not end giveaway ${row.message_id}: ${error.message}`);
+      });
+    }
+
+    let ended = [];
+    try {
+      ended = getDb()
+        .prepare("SELECT message_id FROM giveaways WHERE status='ended' AND deleted_at IS NULL AND COALESCE(delete_after, COALESCE(ended_at, created_at) + ?) <= ?")
+        .all(AUTO_DELETE_DELAY_SECONDS, nowSec());
+    } catch (error) {
+      log.warn(`ended giveaway lookup failed: ${error.message}`);
+      return;
+    }
+    for (const row of ended) {
+      await cleanupEndedGiveaway(client, row.message_id).catch((error) => {
+        log.warn(`could not clean up giveaway ${row.message_id}: ${error.message}`);
       });
     }
   };

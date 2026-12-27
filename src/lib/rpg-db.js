@@ -139,10 +139,21 @@ export function economySummary(guildId) {
   return { members: Number(row?.members || 0), shards: Number(row?.shards || 0) };
 }
 
+export function setBoosterRewardState(guildId, userId, active, now = nowSeconds()) {
+  getDb().prepare(`INSERT INTO booster_reward_state (guild_id,user_id,active,updated_at) VALUES (?,?,?,?)
+    ON CONFLICT(guild_id,user_id) DO UPDATE SET active=excluded.active,updated_at=excluded.updated_at`)
+    .run(String(guildId), String(userId), active ? 1 : 0, now);
+}
+
 /** Internal/seeding helper; still logged and constrained like every credit. */
 export function creditBalance(guildId, userId, amount, { kind = 'credit', memo = null } = {}) {
   const value = Math.trunc(Number(amount));
   if (!Number.isFinite(value) || value <= 0) throw new RpgError('invalid_amount', 'Amount must be a positive whole number.');
+  const excludedKinds = new Set(['grant', 'clan_refund', 'auction_refund']);
+  const activeBooster = !excludedKinds.has(String(kind)) && Boolean(getDb()
+    .prepare('SELECT active FROM booster_reward_state WHERE guild_id=? AND user_id=? AND active=1')
+    .get(String(guildId), String(userId)));
+  const credited = activeBooster ? value * 2 : value;
   return inTransaction(() => {
     ensureUser(guildId, userId);
     getDb()
@@ -150,8 +161,8 @@ export function creditBalance(guildId, userId, amount, { kind = 'credit', memo =
         `UPDATE rpg_users SET balance = balance + ?, total_earned = total_earned + ?, updated_at = ?
          WHERE guild_id = ? AND user_id = ?`,
       )
-      .run(value, value, nowSeconds(), String(guildId), String(userId));
-    logTransaction({ guildId, toUser: userId, amount: value, kind, memo });
+      .run(credited, credited, nowSeconds(), String(guildId), String(userId));
+    logTransaction({ guildId, toUser: userId, amount: credited, kind, memo: activeBooster ? `${memo || ''} (booster 2×)`.trim() : memo });
     return ensureUser(guildId, userId);
   });
 }

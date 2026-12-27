@@ -79,7 +79,7 @@ export function changeXP(guildId, userId, operation, amount = 0) {
   return total;
 }
 
-export function awardMessageXP({ guildId, userId, content, now = Date.now() }) {
+export function awardMessageXP({ guildId, userId, content, now = Date.now(), booster = false }) {
   const settings = getXPSettings(guildId);
   if (!settings.enabled) return { awarded: false, reason: 'disabled' };
   const normalized = String(content || '').normalize('NFKC').toLowerCase().replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
@@ -100,10 +100,12 @@ export function awardMessageXP({ guildId, userId, content, now = Date.now() }) {
     const lowXP = Math.max(0, Math.min(settings.min_xp, settings.max_xp));
     const highXP = Math.max(0, Math.max(settings.min_xp, settings.max_xp));
     const baseXP = highXP > lowXP ? randomInt(lowXP, highXP + 1) : lowXP;
-    const multiplier = settings.boost_until > nowSeconds ? settings.boost_multiplier : 1;
+    const multiplier = (settings.boost_until > nowSeconds ? settings.boost_multiplier : 1) * (booster ? 2 : 1);
     const earnedXP = Math.max(1, Math.floor(baseXP * multiplier));
     const activityCount = (member.activity_day === day ? member.activity_count : 0) + 1;
-    const dailyBonus = activityCount >= settings.daily_goal && member.daily_bonus_day !== day ? settings.daily_bonus : 0;
+    const dailyBonus = activityCount >= settings.daily_goal && member.daily_bonus_day !== day
+      ? settings.daily_bonus * (booster ? 2 : 1)
+      : 0;
     const totalXP = member.total_xp + earnedXP + dailyBonus;
     db.prepare(`UPDATE xp_users SET total_xp=?, last_xp_at=?, activity_day=?, activity_count=?,
       daily_bonus_day=?, last_message_hash=?, last_message_at=? WHERE guild_id=? AND user_id=?`)

@@ -22,7 +22,7 @@ import { isGuildAllowed } from './guild-access.js';
 import { logger } from './logger.js';
 import {
   buildGiveawayEmbed,
-  buildGiveawayListEmbed,
+  buildGiveawayListEmbeds,
   canManageGiveaways,
   countEntries,
   createGiveaway,
@@ -422,9 +422,9 @@ export async function handleGiveawayPanelComponent(interaction) {
   }
 
   if (interaction.isButton() && customId === BUTTON_LIST) {
-    const embed = buildGiveawayListEmbed(listActiveGiveaways(guild.id));
-    await ephemeralReply(interaction, embed
-      ? { embeds: [embed] }
+    const embeds = buildGiveawayListEmbeds(listActiveGiveaways(guild.id));
+    await ephemeralReply(interaction, embeds.length
+      ? { embeds }
       : { content: 'There are no running giveaways in this server.' });
     return true;
   }

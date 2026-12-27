@@ -9,6 +9,8 @@ import { slash, respond, safeExecute, embed } from './util.js';
 import { config } from '../lib/config.js';
 import {
   buildGiveawayEmbed,
+  giveawayEntryComponents,
+  buildGiveawayListEmbeds,
   canManageGiveaways,
   chooseGiveawayWinners,
   countEntries,
@@ -18,6 +20,7 @@ import {
   entryWeight,
   finishGiveaway,
   getGiveaway,
+  listActiveGiveaways,
   listEntryRows,
   parseDuration,
   parseMessageId,
@@ -53,10 +56,11 @@ function setupOptions(sub, { requirePrize = false } = {}) {
     .addRoleOption((o) => o.setName('role').setDescription('Only members with this role can enter'))
     .addIntegerOption((o) => o.setName('level').setDescription('Minimum server level to enter').setMinValue(0).setMaxValue(500))
     .addStringOption((o) => o.setName('code').setDescription('Private redeem/pass code, DM’d to winners').setMaxLength(200))
-    .addStringOption((o) => o.setName('image').setDescription('Image or GIF URL for the embed').setMaxLength(2000));
+    .addStringOption((o) => o.setName('image').setDescription('Image or GIF URL for the embed').setMaxLength(2000))
+    .addBooleanOption((o) => o.setName('extra_entries').setDescription('Allow the configured role bonuses (default true)'));
 }
 
-export const data = slash('giveaway', 'Create, edit, end, reroll and manage giveaways')
+export const data = slash('giveaway', 'Create, edit, list, end, reroll and manage giveaways')
   .addSubcommand((s) => setupOptions(s.setName('create').setDescription('Start a giveaway')
     .addChannelOption((o) => o.setName('channel').setDescription('Channel to post it in').setRequired(true))
     .addStringOption((o) => o.setName('prize').setDescription('What the winner gets').setRequired(true).setMaxLength(180)), { requirePrize: false })
@@ -66,6 +70,7 @@ export const data = slash('giveaway', 'Create, edit, end, reroll and manage give
   .addSubcommand((s) => setupOptions(s.setName('edit').setDescription('Change a giveaway that is already posted')
     .addStringOption(messageOption), { requirePrize: false })
     .addStringOption((o) => o.setName('prize').setDescription('New prize').setMaxLength(180)))
+  .addSubcommand((s) => s.setName('list').setDescription('List every running giveaway in this server'))
   .addSubcommand((s) => s.setName('end').setDescription('End a giveaway now and draw its winners')
     .addStringOption(messageOption))
   .addSubcommand((s) => s.setName('reroll').setDescription('Draw new winners for a finished giveaway')
@@ -165,6 +170,7 @@ async function create(interaction) {
       requiredLevel: interaction.options.getInteger('level') || Number(template?.required_level) || 0,
       prizeCode: interaction.options.getString('code') || template?.prize_code || null,
       imageUrl: interaction.options.getString('image') || template?.image_url || null,
+      extraEntriesEnabled: interaction.options.getBoolean('extra_entries') ?? true,
       prewinnerId: prewinner?.id || null,
     },
   });
@@ -209,6 +215,9 @@ async function edit(interaction) {
     required_level: rawLevel === null ? row.required_level : rawLevel,
     prize_code: code === null ? row.prize_code : (/^remove$/i.test(code) ? null : code),
     image_url: interaction.options.getString('image') || row.image_url,
+    extra_entries_enabled: interaction.options.getBoolean('extra_entries') === null
+      ? row.extra_entries_enabled
+      : (interaction.options.getBoolean('extra_entries') ? 1 : 0),
     ends_at: duration && row.status === 'active' ? nowSec() + duration : row.ends_at,
   });
   if (!updated) {
@@ -220,6 +229,19 @@ async function edit(interaction) {
     embeds: [embed({ title: 'Giveaway updated', description: summarizeEdit(updated), footer: 'Requirements apply to new entries; existing entries stay.' })],
     allowedMentions: { parse: [] },
   });
+}
+
+async function list(interaction) {
+  if (!canManageGiveaways(interaction.member)) {
+    await respond(interaction, { content: 'You need Manage Server or Manage Messages to view giveaways.', ephemeral: true });
+    return;
+  }
+  const embeds = buildGiveawayListEmbeds(listActiveGiveaways(interaction.guildId));
+  if (!embeds.length) {
+    await respond(interaction, { content: 'There are no running giveaways in this server.', ephemeral: true });
+    return;
+  }
+  await respond(interaction, { embeds, ephemeral: true, allowedMentions: { parse: [] } });
 }
 
 async function end(interaction, reroll = false) {
@@ -309,7 +331,7 @@ async function fix(interaction) {
     return;
   }
   const repaired = [];
-  await message.edit({ embeds: [buildGiveawayEmbed(row)] }).then(() => repaired.push('embed refreshed')).catch(() => {});
+  await message.edit({ embeds: [buildGiveawayEmbed(row)], components: giveawayEntryComponents(row) }).then(() => repaired.push('embed refreshed')).catch(() => {});
   if (row.status === 'active') {
     const hadReaction = await message.reactions?.cache?.some?.((reaction) => reaction.emoji?.name === '🎉');
     if (!hadReaction) {
@@ -495,6 +517,7 @@ export async function execute(interaction) {
     const sub = interaction.options.getSubcommand();
     if (sub === 'create') return create(interaction);
     if (sub === 'edit') return edit(interaction);
+    if (sub === 'list') return list(interaction);
     if (sub === 'end') return end(interaction, false);
     if (sub === 'reroll') return end(interaction, true);
     if (sub === 'participants') return participants(interaction);

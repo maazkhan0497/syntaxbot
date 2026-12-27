@@ -221,6 +221,14 @@ CREATE TABLE IF NOT EXISTS booster_roles (
   PRIMARY KEY (guild_id, user_id)
 );
 
+CREATE TABLE IF NOT EXISTS booster_reward_state (
+  guild_id    TEXT NOT NULL,
+  user_id     TEXT NOT NULL,
+  active      INTEGER NOT NULL DEFAULT 0,
+  updated_at  INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (guild_id, user_id)
+);
+
 -- Dashboard login sessions (express-session store).
 CREATE TABLE IF NOT EXISTS sessions (
   sid    TEXT PRIMARY KEY,
@@ -737,7 +745,10 @@ CREATE TABLE IF NOT EXISTS giveaways (
   prize_code       TEXT,
   code_claimed_by  TEXT NOT NULL DEFAULT '',
   image_url        TEXT,
-  prewinner_id     TEXT
+  prewinner_id     TEXT,
+  delete_after     INTEGER,
+  deleted_at       INTEGER,
+  extra_entries_enabled INTEGER NOT NULL DEFAULT 1
 );
 CREATE INDEX IF NOT EXISTS idx_giveaways_status ON giveaways (guild_id, status, ends_at);
 

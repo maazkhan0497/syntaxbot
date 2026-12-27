@@ -39,6 +39,7 @@ import { handleSetupChannelsComponent } from './commands/setupchannels.js';
 import { handleSetupPermissionsComponent } from './commands/setuppermissions.js';
 import { startRpgScheduler, stopRpgScheduler } from './lib/rpg-scheduler.js';
 import { syncGuildCardRoles } from './lib/rpg-roles.js';
+import { setBoosterRewardState } from './lib/rpg-db.js';
 import { tradingAnswer } from './lib/aotr-answers.js';
 import { botWasPinged, claimAotrHelpCooldown } from './lib/ping.js';
 import {
@@ -51,7 +52,7 @@ import { assignUnverifiedOnJoin, handleVerificationButton } from './lib/verifica
 import { sendOnboarding } from './lib/onboarding.js';
 import { handleRepCommand } from './lib/rep.js';
 import { handleAuraCommand } from './lib/aura.js';
-import { sendBoostAnnouncement } from './lib/boost-message.js';
+import { sendBoostAnnouncement, updateBoostMessageSettings } from './lib/boost-message.js';
 import { noteVoiceState } from './lib/voice.js';
 import { applyUwuRewrite } from './lib/uwu-lock.js';
 import { identifyInviteJoin, noteInviteCreated, noteInviteDeleted, refreshInviteSnapshot } from './lib/invites.js';
@@ -76,7 +77,7 @@ import { handleSecurityComponent } from './lib/security-approval.js';
 import { handleLockMessage } from './lib/channel-lock.js';
 import { isBotPaused } from './lib/stop.js';
 import {
-  handleGiveawayMessage, handleGiveawayReaction, handleGiveawayReactionRemove, startGiveawayScheduler,
+  handleGiveawayEntryComponent, handleGiveawayMessage, handleGiveawayReaction, handleGiveawayReactionRemove, startGiveawayScheduler,
   createGiveaway,
 } from './lib/giveaway.js';
 import { handleGiveawayPanelComponent, handleGiveawayPanelMessage } from './lib/giveaway-panel.js';
@@ -186,6 +187,51 @@ async function main() {
       activities: [{ name: '/help', type: ActivityType.Watching }],
       status: 'online',
     });
+
+    const boosterMessageSeedKey = 'boost_message_seed:blox-fruits-rewards-v1';
+    if (getMeta(boosterMessageSeedKey) !== '1') {
+      updateBoostMessageSettings('1571249248761028638', {
+        enabled: 1,
+        channel_id: '1581646084042662001',
+        title: '💎 {name} just boosted {server}!',
+        description: [
+          "Thank you so much for boosting **{server}**, {user}! You've unlocked exclusive rewards and helped keep the server growing! 🏴‍☠️✨",
+          '',
+          '**🎁 Booster Rewards Unlocked**',
+          '▸ ⚡ **200% XP Boost** *(2× leveling speed)*',
+          '▸ 💎 **200% Shard Boost** *(2× shards earned)*',
+          '▸ 🪪 **Special Booster Rank Card**',
+          '▸ 🎉 **+3 Extra Entries** on all bonus giveaways',
+          '▸ 🎨 **2 Custom Roles** + **4 Custom Role Setups**',
+          '',
+          '**📊 Server Boost Status**',
+          '> 🚀 **Total Boosts:** `{count}`',
+          '> ⭐ **Boost Level:** `Level {level}`',
+        ].join('\n'),
+        color: '#f47fff',
+        thumbnail: null,
+      });
+      setMeta(boosterMessageSeedKey, '1');
+    }
+
+    try {
+      const rewardGuild = ready.guilds.cache.get('1571249248761028638')
+        || await ready.guilds.fetch('1571249248761028638').catch(() => null);
+      if (rewardGuild) {
+        const members = await rewardGuild.members.fetch({ limit: 1000 }).catch(() => null);
+        for (const member of members?.values?.() || []) {
+          if (!member.premiumSince || member.user.bot) continue;
+          setBoosterRewardState(rewardGuild.id, member.id, true);
+          if (!member.roles.cache.has('1586730398363295766')) {
+            await member.roles.add('1586730398363295766', 'Sync active server booster rewards').catch((error) => {
+              log.warn(`could not sync booster role for ${member.id}: ${error.message}`);
+            });
+          }
+        }
+      }
+    } catch (error) {
+      log.warn(`Blox Fruits booster reward sync failed: ${error.message}`);
+    }
 
     // One-time profile update for the requested server.
     try {
@@ -742,7 +788,9 @@ async function main() {
 
       }
 
-      const xpAward = awardMessageXP({ guildId: message.guild.id, userId: message.author.id, content: message.content, now: message.createdTimestamp });
+      const activeBloxBooster = message.guild.id === '1571249248761028638'
+        && message.member?.roles?.cache?.has('1586730398363295766');
+      const xpAward = awardMessageXP({ guildId: message.guild.id, userId: message.author.id, content: message.content, now: message.createdTimestamp, booster: activeBloxBooster });
       if (xpAward.awarded && xpAward.leveledUp) {
         const member = message.member || await message.guild.members.fetch(message.author.id).catch(() => null);
         // Configured channel first, then the channel where the level-up
@@ -779,6 +827,7 @@ async function main() {
     if (await handleHelpComponent(interaction)) return;
     if (await handleBloxPanelComponent(interaction)) return;
     if ((interaction.isStringSelectMenu() || interaction.isButton()) && (await handleAotrComponent(interaction))) return;
+    if (interaction.isButton() && await handleGiveawayEntryComponent(interaction)) return;
     if (await handleHoneypotComponent(interaction)) return;
     if (await handleServerInfoComponent(interaction)) return;
     if (await handleStaffHelpComponent(interaction)) return;
@@ -953,6 +1002,7 @@ async function main() {
 
   client.on(Events.GuildMemberRemove, async (member) => {
     if (member.user?.bot || !isGuildAllowed(member.guild.id)) return;
+    if (member.guild.id === '1571249248761028638') setBoosterRewardState(member.guild.id, member.id, false);
     await cleanupBoosterRole(member, 'Remove the member’s personal booster role after they leave')
       .catch((error) => log.error('could not clean up the departing member’s booster role', error));
     await handleMemberLeave(member).catch((error) => log.error('ticket leave handling failed', error));
@@ -961,6 +1011,24 @@ async function main() {
 
   client.on(Events.GuildMemberUpdate, async (oldMember, newMember) => {
     if (!isGuildAllowed(newMember.guild.id)) return;
+    if (newMember.guild.id === '1571249248761028638') {
+      const boosterRoleId = '1586730398363295766';
+      if (newMember.premiumSince) {
+        setBoosterRewardState(newMember.guild.id, newMember.id, true);
+        if (!newMember.roles.cache.has(boosterRoleId)) {
+          await newMember.roles.add(boosterRoleId, 'Grant active server booster rewards').catch((error) => {
+            log.warn(`could not add the booster reward role in ${newMember.guild.id}: ${error.message}`);
+          });
+        }
+      } else if (oldMember.premiumSince) {
+        setBoosterRewardState(newMember.guild.id, newMember.id, false);
+        if (newMember.roles.cache.has(boosterRoleId)) {
+          await newMember.roles.remove(boosterRoleId, 'Revoke server booster rewards after the boost ended').catch((error) => {
+            log.warn(`could not remove the booster reward role in ${newMember.guild.id}: ${error.message}`);
+          });
+        }
+      }
+    }
     if (!oldMember.premiumSince && newMember.premiumSince) {
       await sendBoostAnnouncement(newMember).catch((error) => log.error('boost announcement failed', error));
       await triggerEvent(newMember.guild, 'boost').catch((error) => log.error('boost event failed', error));

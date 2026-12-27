@@ -3,7 +3,7 @@
  */
 import { slash, respond, safeExecute, embed } from './util.js';
 import { config } from '../lib/config.js';
-import { buildGiveawayListEmbed, listActiveGiveaways } from '../lib/giveaway.js';
+import { buildGiveawayListEmbeds, listActiveGiveaways } from '../lib/giveaway.js';
 import { listSchedules } from '../lib/giveaway-schedules.js';
 import { listTemplates } from '../lib/giveaway-templates.js';
 
@@ -14,12 +14,12 @@ export const data = slash('list', 'List giveaways, schedules and templates')
 
 async function giveaways(interaction) {
   const rows = listActiveGiveaways(interaction.guildId);
-  const list = buildGiveawayListEmbed(rows);
-  if (!list) {
+  const embeds = buildGiveawayListEmbeds(rows);
+  if (!embeds.length) {
     await respond(interaction, { content: 'There are no running giveaways in this server.', ephemeral: true });
     return;
   }
-  await respond(interaction, { embeds: [list], allowedMentions: { parse: [] } });
+  await respond(interaction, { embeds, allowedMentions: { parse: [] } });
 }
 
 async function schedules(interaction) {

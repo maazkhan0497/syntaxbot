@@ -9,7 +9,7 @@ const log = logger.child('db');
 let db = null;
 
 // Current schema version. Bump this and add a migration guard below together.
-export const SCHEMA_VERSION = 34;
+export const SCHEMA_VERSION = 37;
 
 function applySchema(handle) {
   const schemaPath = path.join(config.root, 'db', 'schema.sql');
@@ -580,6 +580,24 @@ CREATE INDEX IF NOT EXISTS idx_rpg_employees_company ON rpg_employees (guild_id,
       if (!columns.includes('prewinner_id')) db.exec('ALTER TABLE giveaways ADD COLUMN prewinner_id TEXT');
     }
     db.pragma('user_version = 34');
+  }
+  // v35: ended giveaways auto-delete after a short delay and send a log DM.
+  if (version < 35) {
+    addColumn('giveaways', 'delete_after', 'delete_after INTEGER');
+    addColumn('giveaways', 'deleted_at', 'deleted_at INTEGER');
+    db.pragma('user_version = 35');
+  }
+  // v36: optional role-based extra entries on each giveaway.
+  if (version < 36) {
+    addColumn('giveaways', 'extra_entries_enabled', 'extra_entries_enabled INTEGER NOT NULL DEFAULT 1');
+    db.pragma('user_version = 36');
+  }
+  if (version < 37) {
+    db.exec(`CREATE TABLE IF NOT EXISTS booster_reward_state (
+      guild_id TEXT NOT NULL, user_id TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (guild_id, user_id)
+    )`);
+    db.pragma('user_version = 37');
   }
   if (version < SCHEMA_VERSION) db.pragma(`user_version = ${SCHEMA_VERSION}`);
   log.info(`database ready at ${filename}`);

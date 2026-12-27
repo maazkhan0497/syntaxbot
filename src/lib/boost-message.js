@@ -10,7 +10,10 @@
  *   {server} the server name
  *   {count}  the server's current boost count
  */
-import { EmbedBuilder, PermissionsBitField } from 'discord.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { AttachmentBuilder, EmbedBuilder, PermissionsBitField } from 'discord.js';
+import { config } from './config.js';
 import { getDb } from './db.js';
 import { logger } from './logger.js';
 
@@ -77,16 +80,27 @@ export function renderBoostMessage(template, member) {
     .replaceAll('{user}', member ? `<@${member.id}>` : 'a member')
     .replaceAll('{name}', member?.displayName || 'a member')
     .replaceAll('{server}', member?.guild?.name || 'this server')
-    .replaceAll('{count}', String(member?.guild?.premiumSubscriptionCount ?? ''));
+    .replaceAll('{count}', String(member?.guild?.premiumSubscriptionCount ?? ''))
+    .replaceAll('{level}', String(member?.guild?.premiumTier ?? 0));
 }
 
 export function renderBoostEmbed(settings, member) {
+  const avatar = member?.displayAvatarURL?.({ size: 256 });
+  const isBlox = member?.guild?.id === '1571249248761028638';
   const embed = new EmbedBuilder()
     .setColor(boostMessageColor(settings.color))
     .setTitle(renderBoostMessage(settings.title, member).slice(0, 256))
     .setDescription(renderBoostMessage(settings.description, member).slice(0, 4096));
-  const thumbnail = settings.thumbnail || member?.displayAvatarURL?.({ size: 256 });
-  if (thumbnail) embed.setThumbnail(thumbnail);
+  if (isBlox) {
+    embed
+      .setAuthor({ name: 'NEW SERVER BOOST!', ...(avatar ? { iconURL: avatar } : {}) })
+      .setImage('attachment://blox-fruits-banner.jpg')
+      .setFooter({ text: 'Boosts keep the seas alive • Thank you for supporting us!' })
+      .setTimestamp();
+    if (avatar) embed.setThumbnail(avatar);
+  }
+  const thumbnail = settings.thumbnail || avatar;
+  if (!isBlox && thumbnail) embed.setThumbnail(thumbnail);
   return embed;
 }
 
@@ -112,8 +126,14 @@ export async function sendBoostAnnouncement(member) {
     log.warn(`cannot post the boost announcement in ${guild.name}: missing View Channel, Send Messages or Embed Links`);
     return null;
   }
+  const files = [];
+  if (guild.id === '1571249248761028638') {
+    const bannerPath = path.join(config.root, 'assets', 'boosters', 'blox-fruits-banner.jpg');
+    if (fs.existsSync(bannerPath)) files.push(new AttachmentBuilder(bannerPath, { name: 'blox-fruits-banner.jpg' }));
+  }
   return channel.send({
     embeds: [renderBoostEmbed(settings, member)],
+    ...(files.length ? { files } : {}),
     allowedMentions: { users: [member.id], parse: [] },
   });
 }
