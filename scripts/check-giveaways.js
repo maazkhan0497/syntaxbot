@@ -10,6 +10,7 @@ import {
   canManageGiveaways,
   countEntries,
   entryWeight,
+  finishGiveaway,
   getGiveaway,
   handleGiveawayMessage,
   parseDuration,
@@ -17,6 +18,7 @@ import {
   parseStartArgs,
   pickWinners,
   setBonusEntries,
+  setPrewinner,
   setPrizeCode,
 } from '../src/lib/giveaway.js';
 import { giveawayPanelPayload, requirementFlags } from '../src/lib/giveaway-panel.js';
@@ -136,6 +138,28 @@ assert.equal(chosen.winner_ids, '121212121212121212', 'the chosen member is stor
 assert.equal(chosen.host_id, manager.id, 'the host stays unchanged');
 const chosenEmbed = buildGiveawayEmbed(chosen, { winners: ['121212121212121212'] }).toJSON();
 assert.ok(chosenEmbed.description.includes('<@121212121212121212>'), 'the card shows the chosen winner');
+
+// Hidden pre-picked winner: wins first even without an entry, extra slots drawn.
+const preId = '999999999999999999';
+const preNow = Math.floor(Date.now() / 1000);
+getDb().prepare(`
+  INSERT INTO giveaways (message_id, guild_id, channel_id, host_id, prize, winners, ends_at, created_at, status, paused, required_role_id, required_level, winner_ids)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', 0, NULL, 0, '')
+`).run(preId, '444444444444444444', channelId, manager.id, 'Pre-picked prize', 2, preNow + 600, preNow);
+getDb().prepare('INSERT INTO giveaway_entries (message_id, guild_id, user_id, entered_at) VALUES (?, ?, ?, ?)')
+  .run(preId, '444444444444444444', 'aaaaaaaaaaaaaaaaaaaa', preNow);
+getDb().prepare('INSERT INTO giveaway_entries (message_id, guild_id, user_id, entered_at) VALUES (?, ?, ?, ?)')
+  .run(preId, '444444444444444444', 'bbbbbbbbbbbbbbbbbbbb', preNow);
+setPrewinner(preId, '121212121212121212');
+assert.equal(getGiveaway(preId).prewinner_id, '121212121212121212', 'the hidden winner is stored');
+assert.ok(!JSON.stringify(buildGiveawayEmbed(getGiveaway(preId)).toJSON()).includes('121212121212121212'), 'the hidden winner is not shown while running');
+const preDone = await finishGiveaway(fakeMessage('x', manager).client, preId);
+assert.equal(preDone.ok, true, 'the giveaway ends');
+assert.equal(preDone.winners[0], '121212121212121212', 'the hidden winner wins first');
+assert.equal(preDone.winners.length, 2, 'the extra winner slot is filled by a draw');
+assert.ok(preDone.winners[1] === 'aaaaaaaaaaaaaaaaaaaa' || preDone.winners[1] === 'bbbbbbbbbbbbbbbbbbbb', 'the extra slot comes from the entries');
+setPrewinner(preId, null);
+assert.equal(getGiveaway(preId).prewinner_id, null, 'the hidden winner can be cleared');
 
 const panel = giveawayPanelPayload();
 const panelButtons = panel.components[0].toJSON().components;

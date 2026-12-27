@@ -736,7 +736,8 @@ CREATE TABLE IF NOT EXISTS giveaways (
   winner_ids       TEXT NOT NULL DEFAULT '',
   prize_code       TEXT,
   code_claimed_by  TEXT NOT NULL DEFAULT '',
-  image_url        TEXT
+  image_url        TEXT,
+  prewinner_id     TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_giveaways_status ON giveaways (guild_id, status, ends_at);
 

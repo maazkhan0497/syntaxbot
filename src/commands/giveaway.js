@@ -10,6 +10,7 @@ import { config } from '../lib/config.js';
 import {
   buildGiveawayEmbed,
   canManageGiveaways,
+  chooseGiveawayWinners,
   countEntries,
   createGiveaway,
   deleteGiveaway,
@@ -25,6 +26,7 @@ import {
   resumeGiveaway,
   setBonusEntries,
   setGiveawayImage,
+  setPrewinner,
   setPrizeCode,
   updateGiveawaySetup,
 } from '../lib/giveaway.js';
@@ -59,7 +61,8 @@ export const data = slash('giveaway', 'Create, edit, end, reroll and manage give
     .addChannelOption((o) => o.setName('channel').setDescription('Channel to post it in').setRequired(true))
     .addStringOption((o) => o.setName('prize').setDescription('What the winner gets').setRequired(true).setMaxLength(180)), { requirePrize: false })
     .addStringOption((o) => o.setName('template').setDescription('Reuse a saved template')
-      .setMaxLength(50)))
+      .setMaxLength(50))
+    .addUserOption((o) => o.setName('prewinner').setDescription('Hidden winner to pick when it ends (optional)')))
   .addSubcommand((s) => setupOptions(s.setName('edit').setDescription('Change a giveaway that is already posted')
     .addStringOption(messageOption), { requirePrize: false })
     .addStringOption((o) => o.setName('prize').setDescription('New prize').setMaxLength(180)))
@@ -86,7 +89,14 @@ export const data = slash('giveaway', 'Create, edit, end, reroll and manage give
     .addStringOption(messageOption)
     .addStringOption((o) => o.setName('code').setDescription('New code, or "remove" to clear it').setMaxLength(200)))
   .addSubcommand((s) => s.setName('claim').setDescription('Winners: get the redeem code again by DM')
-    .addStringOption(messageOption));
+    .addStringOption(messageOption))
+  .addSubcommand((s) => s.setName('prepick').setDescription('Hide a winner to use when the giveaway ends')
+    .addStringOption(messageOption)
+    .addUserOption((o) => o.setName('member').setDescription('Member who will win'))
+    .addBooleanOption((o) => o.setName('clear').setDescription('Remove the hidden winner')))
+  .addSubcommand((s) => s.setName('winner').setDescription('Choose the winner now and end the giveaway')
+    .addStringOption(messageOption)
+    .addUserOption((o) => o.setName('member').setDescription('Member who wins').setRequired(true)));
 
 async function findRow(interaction, id) {
   const row = getGiveaway(parseMessageId(id) || id);
@@ -135,6 +145,14 @@ async function create(interaction) {
   }
 
   const role = interaction.options.getRole('role');
+  const prewinner = interaction.options.getUser('prewinner');
+  if (prewinner) {
+    const member = await guild.members.fetch(prewinner.id).catch(() => null);
+    if (!member) {
+      await respond(interaction, { content: 'I could not find that pre-picked winner in this server.', ephemeral: true });
+      return;
+    }
+  }
   const result = await createGiveaway({
     guild,
     hostId: interaction.user.id,
@@ -147,6 +165,7 @@ async function create(interaction) {
       requiredLevel: interaction.options.getInteger('level') || Number(template?.required_level) || 0,
       prizeCode: interaction.options.getString('code') || template?.prize_code || null,
       imageUrl: interaction.options.getString('image') || template?.image_url || null,
+      prewinnerId: prewinner?.id || null,
     },
   });
   if (!result.ok) {
@@ -382,6 +401,68 @@ async function code(interaction) {
   await respond(interaction, { content: '🎁 Code attached. It is hidden from the embed and DM’d to the winner.', ephemeral: true });
 }
 
+async function prepick(interaction) {
+  if (!canManageGiveaways(interaction.member)) {
+    await respond(interaction, { content: 'You need Manage Server or Manage Messages to manage giveaways.', ephemeral: true });
+    return;
+  }
+  const row = await findRow(interaction, interaction.options.getString('message_id', true));
+  if (!row) return;
+  if (row.status !== 'active') {
+    await respond(interaction, { content: 'That giveaway has already ended.', ephemeral: true });
+    return;
+  }
+  if (interaction.options.getBoolean('clear')) {
+    setPrewinner(row.message_id, null);
+    await respond(interaction, { content: `Cleared the hidden winner for **${row.prize}**.`, ephemeral: true });
+    return;
+  }
+  const user = interaction.options.getUser('member');
+  if (!user) {
+    await respond(interaction, { content: 'Pick a member, or set `clear:true` to remove the hidden winner.', ephemeral: true });
+    return;
+  }
+  const member = await interaction.guild.members.fetch(user.id).catch(() => null);
+  if (!member) {
+    await respond(interaction, { content: 'I could not find that member in this server.', ephemeral: true });
+    return;
+  }
+  setPrewinner(row.message_id, member.id);
+  await respond(interaction, {
+    content: `🎯 Hidden winner for **${row.prize}** is <@${member.id}>. They win when the giveaway ends${Number(row.winners) > 1 ? '; the other winner slots are drawn normally' : ''}.`,
+    ephemeral: true,
+    allowedMentions: { parse: [] },
+  });
+}
+
+async function chooseWinner(interaction) {
+  if (!canManageGiveaways(interaction.member)) {
+    await respond(interaction, { content: 'You need Manage Server or Manage Messages to manage giveaways.', ephemeral: true });
+    return;
+  }
+  const row = await findRow(interaction, interaction.options.getString('message_id', true));
+  if (!row) return;
+  if (row.status === 'deleted') {
+    await respond(interaction, { content: 'That giveaway was deleted.', ephemeral: true });
+    return;
+  }
+  const user = interaction.options.getUser('member', true);
+  const member = await interaction.guild.members.fetch(user.id).catch(() => null);
+  if (!member) {
+    await respond(interaction, { content: 'I could not find that member in this server.', ephemeral: true });
+    return;
+  }
+  const result = await chooseGiveawayWinners(interaction.client, row.message_id, [member.id]);
+  if (!result.ok) {
+    await respond(interaction, { content: 'I could not set the winner for that giveaway.', ephemeral: true });
+    return;
+  }
+  await respond(interaction, {
+    content: `🏆 Winner for **${row.prize}**: <@${member.id}>${result.codeDelivered ? ' (code DM’d)' : ''}.`,
+    allowedMentions: { parse: [] },
+  });
+}
+
 async function claim(interaction) {
   const row = await findRow(interaction, interaction.options.getString('message_id', true));
   if (!row) return;
@@ -418,6 +499,8 @@ export async function execute(interaction) {
     if (sub === 'resume') return pause(interaction, false);
     if (sub === 'extra') return extra(interaction);
     if (sub === 'code') return code(interaction);
+    if (sub === 'prepick') return prepick(interaction);
+    if (sub === 'winner') return chooseWinner(interaction);
     return claim(interaction);
   });
 }

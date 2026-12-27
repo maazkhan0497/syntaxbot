@@ -1,6 +1,6 @@
 /**
  * Secret giveaway commands: `gstart`, `gend`, `greroll`, `gpause`, `gresume`,
- * `gdelete` and `glist`.
+ * `gdelete`, `glist` and `gwinner`.
  *
  * They are bare-text triggers (no slash command, no command slot), so the whole
  * system is driven from message content, reactions and a small scheduler that
@@ -40,8 +40,7 @@ export const GIVEAWAY_COMMAND_HELP = [
   ['gextra <message id> @member <count>', 'Give a member extra entries (up to 20) so their reaction counts more than once. Use 0 to remove them.'],
   ['gcode <message id> <code>', 'Attach or replace the pass/redeem code. Winners are DM’d it automatically; `gcode <id> remove` clears it.'],
   ['gclaim <message id>', 'Winners only: get the redeem code again in a DM.'],
-  ['gwinner <message id or link> @member [@member ...]', 'Choose the winner(s) yourself. Ends a running giveaway and announces the members you pick.'],
-  ['giveaway', 'Open the giveaway panel: start, end, list and delete from one card.'],
+  ['giveaway', 'Open the giveaway panel: start, end, list and delete from one card. Use `/giveaway winner` to choose a winner now and `/giveaway prepick` to hide a winner for the end.'],
 ];
 
 const nowSec = () => Math.floor(Date.now() / 1000);
@@ -112,6 +111,13 @@ export function setGiveawayImage(messageId, url) {
   getDb().prepare('UPDATE giveaways SET image_url=? WHERE message_id=?').run(url || null, String(messageId));
 }
 
+/** Set or clear the hidden winner that wins when the giveaway ends. */
+export function setPrewinner(messageId, userId) {
+  getDb().prepare('UPDATE giveaways SET prewinner_id=? WHERE message_id=?')
+    .run(userId ? String(userId) : null, String(messageId));
+  return getGiveaway(messageId);
+}
+
 /** Record that a winner received the code, so the same claim is visible later. */
 export function markCodeClaimed(messageId, userId) {
   const row = getGiveaway(messageId);
@@ -133,12 +139,13 @@ function insertGiveaway(row) {
   getDb().prepare(`
     INSERT INTO giveaways (
       message_id, guild_id, channel_id, host_id, prize, winners, ends_at,
-      created_at, status, paused, paused_at, required_role_id, required_level, winner_ids, prize_code, image_url
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      created_at, status, paused, paused_at, required_role_id, required_level, winner_ids, prize_code, image_url, prewinner_id
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     row.message_id, row.guild_id, row.channel_id, row.host_id, row.prize, row.winners,
     row.ends_at, nowSec(), 'active', 0, null, row.required_role_id || null,
     Number(row.required_level) || 0, '', row.prize_code || null, row.image_url || null,
+    row.prewinner_id || null,
   );
 }
 
@@ -360,11 +367,25 @@ export async function finishGiveaway(client, messageId, { reroll = false, winner
   const entries = entryRows.reduce((sum, entry) => sum + 1 + Number(entry.bonus || 0), 0);
   const previous = new Set(reroll ? String(row.winner_ids || '').split(',').filter(Boolean) : []);
   const wanted = Math.max(1, Math.min(MAX_WINNERS, Number(winnerCount || row.winners || 1)));
-  const winners = pickWinners(
-    entryRows.map((entry) => ({ id: entry.user_id, weight: 1 + Number(entry.bonus || 0) })),
-    wanted,
-    previous,
-  );
+  const prewinner = !reroll && row.prewinner_id ? String(row.prewinner_id) : null;
+  let winners;
+  if (prewinner) {
+    // The hidden pre-picked winner wins first; extra slots are drawn normally.
+    const rest = wanted > 1
+      ? pickWinners(
+        entryRows.map((entry) => ({ id: entry.user_id, weight: 1 + Number(entry.bonus || 0) })),
+        wanted - 1,
+        new Set([...previous, prewinner]),
+      )
+      : [];
+    winners = [prewinner, ...rest];
+  } else {
+    winners = pickWinners(
+      entryRows.map((entry) => ({ id: entry.user_id, weight: 1 + Number(entry.bonus || 0) })),
+      wanted,
+      previous,
+    );
+  }
 
   if (reroll) {
     const merged = [...new Set([...previous, ...winners])];
@@ -525,6 +546,7 @@ export async function createGiveaway({ guild, hostId, parsed }) {
     winner_ids: '',
     prize_code: prizeCode || null,
     image_url: parsed?.imageUrl || parsed?.image || parsed?.image_url || null,
+    prewinner_id: parsed?.prewinnerId || parsed?.prewinner_id || null,
   };
   const sent = await channel.send({ embeds: [buildGiveawayEmbed(draft, { entries: 0 })] }).catch((error) => {
     log.warn(`could not post a giveaway in ${channel.id}: ${error.message}`);

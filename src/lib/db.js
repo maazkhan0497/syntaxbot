@@ -9,7 +9,7 @@ const log = logger.child('db');
 let db = null;
 
 // Current schema version. Bump this and add a migration guard below together.
-export const SCHEMA_VERSION = 33;
+export const SCHEMA_VERSION = 34;
 
 function applySchema(handle) {
   const schemaPath = path.join(config.root, 'db', 'schema.sql');
@@ -571,6 +571,16 @@ CREATE INDEX IF NOT EXISTS idx_rpg_employees_company ON rpg_employees (guild_id,
   addColumn('welcome_settings', 'layout', "layout TEXT NOT NULL DEFAULT 'card'");
   // v32: DM-based applications (Staff, Giveaway Claim, Crew). The table comes
   // from schema.sql; ensureApplicationTable() also creates it on old databases.
+  // v34: hidden pre-picked winner for giveaways. A normal end picks this member
+  // first, even if they did not enter.
+  if (version < 34) {
+    const exists = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='giveaways'").all();
+    if (exists.length) {
+      const columns = db.prepare('PRAGMA table_info(giveaways)').all().map((row) => row.name);
+      if (!columns.includes('prewinner_id')) db.exec('ALTER TABLE giveaways ADD COLUMN prewinner_id TEXT');
+    }
+    db.pragma('user_version = 34');
+  }
   if (version < SCHEMA_VERSION) db.pragma(`user_version = ${SCHEMA_VERSION}`);
   log.info(`database ready at ${filename}`);
   return db;

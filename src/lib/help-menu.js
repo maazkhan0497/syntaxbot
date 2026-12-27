@@ -209,7 +209,7 @@ export const HELP_CATEGORIES = [
     label: 'Giveaways',
     description: 'Start, schedule, reuse and manage giveaways',
     entries: [
-      ['giveaway', 'create, edit, end, reroll, participants, delete and fix giveaways'],
+      ['giveaway', 'create, edit, end, reroll, pick the winner now or pre-pick a hidden winner, participants, delete and fix giveaways'],
       ['schedule', 'giveaways that start on their own later'],
       ['template', 'save and reuse giveaway setups'],
       ['list', 'running giveaways, schedules and templates'],
