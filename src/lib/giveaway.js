@@ -40,6 +40,7 @@ export const GIVEAWAY_COMMAND_HELP = [
   ['gextra <message id> @member <count>', 'Give a member extra entries (up to 20) so their reaction counts more than once. Use 0 to remove them.'],
   ['gcode <message id> <code>', 'Attach or replace the pass/redeem code. Winners are DM’d it automatically; `gcode <id> remove` clears it.'],
   ['gclaim <message id>', 'Winners only: get the redeem code again in a DM.'],
+  ['gwinner <message id or link> @member [@member ...]', 'Choose the winner(s) yourself. Ends a running giveaway and announces the members you pick.'],
   ['giveaway', 'Open the giveaway panel: start, end, list and delete from one card.'],
 ];
 
@@ -672,6 +673,56 @@ async function codeFromCommand(message, rest) {
   return reply(message, '🎁 Code attached. It is hidden from the embed and will be DM’d to the winner.');
 }
 
+/** End a giveaway with hand-picked winners. */
+export async function chooseGiveawayWinners(client, messageId, winnerIds) {
+  const row = getGiveaway(messageId);
+  if (!row || row.status === 'deleted') return { ok: false, reason: 'missing' };
+  const winners = [...new Set(winnerIds.map(String))].slice(0, MAX_WINNERS);
+  if (!winners.length) return { ok: false, reason: 'empty' };
+
+  const entryRows = listEntryRows(row.message_id);
+  const members = entryRows.length;
+  const entries = entryRows.reduce((sum, entry) => sum + 1 + Number(entry.bonus || 0), 0);
+  getDb()
+    .prepare("UPDATE giveaways SET status='ended', ended_at=COALESCE(ended_at, ?), winner_ids=?, paused=0 WHERE message_id=?")
+    .run(nowSec(), winners.join(','), row.message_id);
+
+  const updated = getGiveaway(row.message_id);
+  const { channel, message } = await fetchChannelMessage(client, row);
+  if (message) {
+    await message.edit({ embeds: [buildGiveawayEmbed(updated, { entries, members, winners })] }).catch(() => {});
+  }
+  if (channel) {
+    const content = `🏆 **Winner chosen** — congratulations ${winners.map((id) => `<@${id}>`).join(', ')}! You won **${row.prize}**!`;
+    const payload = {
+      content,
+      allowedMentions: { users: winners, parse: [] },
+      reply: { messageReference: row.message_id, failIfNotExists: false },
+    };
+    await channel.send(payload).catch(() => channel.send({ content, allowedMentions: { users: winners, parse: [] } }).catch(() => {}));
+  }
+  const codeDelivered = await deliverPrizeCode(channel, updated, winners);
+  return { ok: true, winners, row: updated, codeDelivered };
+}
+
+async function winnerFromCommand(message, rest) {
+  const id = parseMessageId(rest);
+  const mentions = [...String(rest).matchAll(/<@!?(\d+)>/g)].map((match) => match[1]);
+  if (!id || !mentions.length) return reply(message, 'Usage: `gwinner <message id or link> @member [@member ...]`');
+  const row = getGiveaway(id);
+  if (!row || row.guild_id !== message.guild.id) return reply(message, 'I could not find that giveaway in this server.');
+  if (row.status === 'deleted') return reply(message, 'That giveaway was deleted.');
+  const winners = [];
+  for (const userId of [...new Set(mentions)].slice(0, MAX_WINNERS)) {
+    const member = await message.guild.members.fetch(userId).catch(() => null);
+    if (!member) return reply(message, `I could not find <@${userId}> in this server.`);
+    winners.push(member.id);
+  }
+  const result = await chooseGiveawayWinners(message.client, id, winners);
+  if (!result.ok) return reply(message, 'I could not set the winner for that giveaway.');
+  return reply(message, `🏆 Winner(s) for **${row.prize}**: ${winners.map((userId) => `<@${userId}>`).join(', ')}.`);
+}
+
 async function claimFromCommand(message, rest) {
   const id = parseMessageId(rest);
   if (!id) return reply(message, 'Usage: `gclaim <message id or link>`');
@@ -746,7 +797,7 @@ async function listFromCommand(message) {
  */
 export async function handleGiveawayMessage(message) {
   if (!message.guild || message.author.bot) return false;
-  const match = /^(gstart|gend|greroll|gpause|gresume|gdelete|glist|gextra|gcode|gclaim)(?:\s+([\s\S]*))?$/i.exec(message.content.trim());
+  const match = /^(gstart|gend|greroll|gpause|gresume|gdelete|glist|gextra|gcode|gclaim|gwinner)(?:\s+([\s\S]*))?$/i.exec(message.content.trim());
   if (!match) return false;
 
   const command = match[1].toLowerCase();
@@ -774,6 +825,7 @@ export async function handleGiveawayMessage(message) {
     if (command === 'gextra') { await extraFromCommand(message, rest); return true; }
     if (command === 'gcode') { await codeFromCommand(message, rest); return true; }
     if (command === 'gclaim') { await claimFromCommand(message, rest); return true; }
+    if (command === 'gwinner') { await winnerFromCommand(message, rest); return true; }
     await listFromCommand(message);
     return true;
   } catch (error) {

@@ -118,7 +118,7 @@ const fakeMessage = (content, member) => ({
   member,
   author: { id: member.id, bot: false },
   content,
-  client: {},
+  client: { channels: { fetch: async (cid) => fakeGuild.channels.cache.get(cid) || null } },
   reply: async (payload) => { replied.push(payload); },
 });
 
@@ -127,6 +127,15 @@ assert.equal(replied.length, 0);
 assert.equal(await handleGiveawayMessage(fakeMessage(`gstart <#${channelId}> 1h 2 Nitro`, manager)), true, 'a manager starts a giveaway');
 assert.ok(getGiveaway(posted.id), 'the giveaway is stored under the posted message');
 assert.equal(postedEmbeds.length, 1);
+
+fakeGuild.members.fetch = async (id) => (id === '121212121212121212' ? { id } : null);
+assert.equal(await handleGiveawayMessage(fakeMessage(`gwinner ${posted.id} <@121212121212121212>`, manager)), true, 'a manager can choose the winner');
+const chosen = getGiveaway(posted.id);
+assert.equal(chosen.status, 'ended', 'choosing a winner ends the giveaway');
+assert.equal(chosen.winner_ids, '121212121212121212', 'the chosen member is stored as the winner');
+assert.equal(chosen.host_id, manager.id, 'the host stays unchanged');
+const chosenEmbed = buildGiveawayEmbed(chosen, { winners: ['121212121212121212'] }).toJSON();
+assert.ok(chosenEmbed.description.includes('<@121212121212121212>'), 'the card shows the chosen winner');
 
 const panel = giveawayPanelPayload();
 const panelButtons = panel.components[0].toJSON().components;
