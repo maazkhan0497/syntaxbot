@@ -237,12 +237,13 @@ async function end(interaction, reroll = false) {
     await respond(interaction, { content: 'End that giveaway first, then reroll it.', ephemeral: true });
     return;
   }
+  await interaction.deferReply().catch(() => {});
   const result = await finishGiveaway(interaction.client, row.message_id, {
     reroll,
     winnerCount: interaction.options.getInteger('winners'),
   });
   if (!result.ok) {
-    await respond(interaction, { content: 'I could not draw that giveaway.', ephemeral: true });
+    await respond(interaction, { content: 'I could not draw that giveaway.' });
     return;
   }
   const winners = result.winners.map((id) => `<@${id}>`).join(', ');
@@ -452,13 +453,17 @@ async function chooseWinner(interaction) {
     await respond(interaction, { content: 'I could not find that member in this server.', ephemeral: true });
     return;
   }
+  const wasActive = row.status === 'active';
+  // Acknowledge first: ending the giveaway edits the card and sends a message,
+  // which can take longer than Discord's 3 second interaction limit.
+  await interaction.deferReply().catch(() => {});
   const result = await chooseGiveawayWinners(interaction.client, row.message_id, [member.id]);
   if (!result.ok) {
-    await respond(interaction, { content: 'I could not set the winner for that giveaway.', ephemeral: true });
+    await respond(interaction, { content: 'I could not set the winner for that giveaway.' });
     return;
   }
   await respond(interaction, {
-    content: `🏆 Winner for **${row.prize}**: <@${member.id}>${result.codeDelivered ? ' (code DM’d)' : ''}.`,
+    content: `🏆 ${wasActive ? 'Giveaway ended' : 'Winner changed'} — **${row.prize}** winner: <@${member.id}>${result.codeDelivered ? ' (code DM’d)' : ''}.`,
     allowedMentions: { parse: [] },
   });
 }
