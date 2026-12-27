@@ -77,7 +77,7 @@ import { handleSecurityComponent } from './lib/security-approval.js';
 import { handleLockMessage } from './lib/channel-lock.js';
 import { isBotPaused } from './lib/stop.js';
 import {
-  handleGiveawayEntryComponent, handleGiveawayMessage, handleGiveawayReaction, handleGiveawayReactionRemove, startGiveawayScheduler,
+  handleGiveawayMessage, handleGiveawayReaction, handleGiveawayReactionRemove, startGiveawayScheduler,
   createGiveaway,
 } from './lib/giveaway.js';
 import { handleGiveawayPanelComponent, handleGiveawayPanelMessage } from './lib/giveaway-panel.js';
@@ -834,7 +834,6 @@ async function main() {
     if (await handleBloxPanelComponent(interaction)) return;
     if (await handleButtonRoleComponent(interaction)) return;
     if ((interaction.isStringSelectMenu() || interaction.isButton()) && (await handleAotrComponent(interaction))) return;
-    if (interaction.isButton() && await handleGiveawayEntryComponent(interaction)) return;
     if (await handleHoneypotComponent(interaction)) return;
     if (await handleServerInfoComponent(interaction)) return;
     if (await handleStaffHelpComponent(interaction)) return;

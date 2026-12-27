@@ -9,7 +9,6 @@ import { slash, respond, safeExecute, embed } from './util.js';
 import { config } from '../lib/config.js';
 import {
   buildGiveawayEmbed,
-  giveawayEntryComponents,
   buildGiveawayListEmbeds,
   canManageGiveaways,
   chooseGiveawayWinners,
@@ -331,7 +330,7 @@ async function fix(interaction) {
     return;
   }
   const repaired = [];
-  await message.edit({ embeds: [buildGiveawayEmbed(row)], components: giveawayEntryComponents(row) }).then(() => repaired.push('embed refreshed')).catch(() => {});
+  await message.edit({ embeds: [buildGiveawayEmbed(row)], components: [] }).then(() => repaired.push('embed refreshed')).catch(() => {});
   if (row.status === 'active') {
     const hadReaction = await message.reactions?.cache?.some?.((reaction) => reaction.emoji?.name === '🎉');
     if (!hadReaction) {
