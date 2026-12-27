@@ -1,6 +1,4 @@
-# Render Blueprint: https://render.com/docs/blueprint-spec
-# Deploy with Render → New → Blueprint, pick this repository, then fill in the
-# variables marked `sync: false` in the dashboard.
+# Render Blueprint
 services:
   - type: web
     name: syntaxbot
@@ -18,8 +16,24 @@ services:
         value: /app/data/images
       - key: DASHBOARD_HOST
         value: 0.0.0.0
+      - key: DASHBOARD_ENABLED
+        value: "true"
+      - key: TRUST_PROXY
+        value: "true"
+      - key: LOG_LEVEL
+        value: info
       - key: ALLOWED_GUILD_IDS
-        value: "1516423038516858971"
+        value: ""
+      - key: PRIVATE_BOT
+        value: "true"
+      - key: SIMPLE_MODE
+        value: "true"
+      - key: AUTO_DEPLOY_COMMANDS
+        value: "true"
+      - key: BOT_OWNER_IDS
+        value: "1241262207795331106"
+      - key: ADMIN_USER_IDS
+        value: "1241262207795331106"
       - key: DISCORD_TOKEN
         sync: false
       - key: DISCORD_CLIENT_ID
