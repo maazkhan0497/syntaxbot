@@ -90,6 +90,7 @@ import { handleTicketCenterComponent, ensureTicketCenterPanel } from './lib/tick
 import { handleRpgMessageCommand } from './lib/rpg-message-router.js';
 import { handleChannelDesignMessage, handleChannelDesignComponent } from './lib/channel-designs.js';
 import { handleBloxPanelComponent } from './lib/blox-panel.js';
+import { handleButtonRoleComponent } from './lib/button-roles.js';
 
 const log = logger.child('bot');
 // Global kill switch for AI/chat replies. Flip to false to re-enable AI.
@@ -831,6 +832,7 @@ async function main() {
     if (await handleVerificationButton(interaction)) return;
     if (await handleHelpComponent(interaction)) return;
     if (await handleBloxPanelComponent(interaction)) return;
+    if (await handleButtonRoleComponent(interaction)) return;
     if ((interaction.isStringSelectMenu() || interaction.isButton()) && (await handleAotrComponent(interaction))) return;
     if (interaction.isButton() && await handleGiveawayEntryComponent(interaction)) return;
     if (await handleHoneypotComponent(interaction)) return;
