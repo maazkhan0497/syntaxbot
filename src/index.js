@@ -4,7 +4,7 @@ import { logger } from './lib/logger.js';
 import { openDatabase, closeDatabase } from './lib/db.js';
 import {
   getGuildSettings, listGuilds, bumpStat, recordMessageCount, getMessageCounts, getWelcomeSettings,
-  listAutoResponders, listAutoReactions, getMeta, setMeta,
+  listAutoResponders, listAutoReactions, getMeta, setMeta, updateBoosterSettings,
 } from './lib/store.js';
 import { findAutoResponder, findAutoReactions } from './lib/auto.js';
 import { learnMessage } from './lib/learning.js';
@@ -212,6 +212,11 @@ async function main() {
         thumbnail: null,
       });
       setMeta(boosterMessageSeedKey, '1');
+    }
+    const boosterRoleSeedKey = 'booster_roles_seed:blox-fruits-v1';
+    if (getMeta(boosterRoleSeedKey) !== '1') {
+      updateBoosterSettings('1571249248761028638', { enabled: 1, default_color: '#F47FFF' });
+      setMeta(boosterRoleSeedKey, '1');
     }
 
     try {

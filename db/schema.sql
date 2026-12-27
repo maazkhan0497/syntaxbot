@@ -214,17 +214,19 @@ CREATE TABLE IF NOT EXISTS booster_settings (
 CREATE TABLE IF NOT EXISTS booster_roles (
   guild_id       TEXT NOT NULL,
   user_id        TEXT NOT NULL,
+  role_slot      INTEGER NOT NULL DEFAULT 1,
   role_id        TEXT NOT NULL UNIQUE,
   owner_override INTEGER NOT NULL DEFAULT 0,
   created_at     INTEGER NOT NULL,
   updated_at     INTEGER NOT NULL,
-  PRIMARY KEY (guild_id, user_id)
+  PRIMARY KEY (guild_id, user_id, role_slot)
 );
 
 CREATE TABLE IF NOT EXISTS booster_reward_state (
   guild_id    TEXT NOT NULL,
   user_id     TEXT NOT NULL,
   active      INTEGER NOT NULL DEFAULT 0,
+  setup_changes INTEGER NOT NULL DEFAULT 0,
   updated_at  INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (guild_id, user_id)
 );

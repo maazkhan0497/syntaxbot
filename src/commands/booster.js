@@ -10,7 +10,9 @@ import {
   deleteBoosterRole,
   getBoosterRole,
   getBoosterSettings,
+  listBoosterRolesForMember,
   saveBoosterRole,
+  consumeBoosterRoleSetup,
   updateBoosterSettings,
 } from '../lib/store.js';
 import { isBotOwner as isConfiguredBotOwner } from '../lib/owners.js';
@@ -18,6 +20,8 @@ import { canManageGuild, respond, safeExecute, slash } from './util.js';
 
 const log = logger.child('booster');
 const DEFAULT_COLOR = '#5865F2';
+const addSlotOption = (option) => option.addIntegerOption((o) => o
+  .setName('slot').setDescription('Which of your two role slots to use').setMinValue(1).setMaxValue(2));
 
 const enable = new SlashCommandSubcommandBuilder()
   .setName('enable')
@@ -41,19 +45,22 @@ const setup = new SlashCommandSubcommandGroupBuilder()
 
 const create = new SlashCommandSubcommandBuilder()
   .setName('create')
-  .setDescription('Create your personal booster role')
+  .setDescription('Create one of your two personal booster roles')
   .addStringOption((option) => option.setName('name').setDescription('Role name (optional)').setMaxLength(60))
   .addStringOption((option) => option.setName('color').setDescription('Hex color, for example #FF8844').setMaxLength(7));
+addSlotOption(create);
 
 const rename = new SlashCommandSubcommandBuilder()
   .setName('rename')
   .setDescription('Rename your personal booster role')
   .addStringOption((option) => option.setName('name').setDescription('New role name').setRequired(true).setMaxLength(60));
+addSlotOption(rename);
 
 const color = new SlashCommandSubcommandBuilder()
   .setName('color')
   .setDescription('Change your personal booster role color')
   .addStringOption((option) => option.setName('color').setDescription('Hex color, for example #FF8844').setRequired(true).setMaxLength(7));
+addSlotOption(color);
 
 const icon = new SlashCommandSubcommandBuilder()
   .setName('icon')
@@ -61,10 +68,12 @@ const icon = new SlashCommandSubcommandBuilder()
   .addStringOption((option) =>
     option.setName('icon').setDescription('Unicode emoji, image link, or "remove"').setRequired(true).setMaxLength(512),
   );
+addSlotOption(icon);
 
 const remove = new SlashCommandSubcommandBuilder()
   .setName('delete')
-  .setDescription('Delete your personal booster role');
+  .setDescription('Delete one of your personal booster roles');
+addSlotOption(remove);
 
 const share = new SlashCommandSubcommandBuilder()
   .setName('share')
@@ -77,6 +86,7 @@ const share = new SlashCommandSubcommandBuilder()
       .setRequired(true)
       .addChoices({ name: 'Share', value: 'share' }, { name: 'Remove', value: 'remove' }),
   );
+addSlotOption(share);
 
 export const data = slash('booster', 'Set up and manage personal booster roles')
   .addSubcommandGroup(setup)
@@ -152,8 +162,12 @@ async function currentMember(interaction) {
   return interaction.guild.members.fetch(interaction.user.id);
 }
 
+function selectedRoleSlot(interaction) {
+  return interaction.options.getInteger('slot') || 1;
+}
+
 async function roleRecord(interaction) {
-  return getBoosterRole(interaction.guildId, interaction.user.id);
+  return getBoosterRole(interaction.guildId, interaction.user.id, selectedRoleSlot(interaction));
 }
 
 async function roleForRecord(guild, record) {
@@ -181,12 +195,29 @@ async function canUseOwnRole(interaction, record, member, botOwner) {
   return false;
 }
 
+async function useSetupChange(interaction, record, botOwner) {
+  if (botOwner || record?.owner_override) return { ok: true, remaining: 'unlimited' };
+  const result = consumeBoosterRoleSetup(interaction.guildId, interaction.user.id);
+  if (result.ok) return result;
+  await respond(interaction, {
+    content: result.reason === 'limit'
+      ? 'You have used all **4 custom role setups** for this boost. The count resets when you stop boosting and boost again.'
+      : 'Your booster setup allowance is not active yet. Keep your server boost active and retry.',
+    ephemeral: true,
+  });
+  return null;
+}
+
+function setupChangeText(result) {
+  return result?.remaining === 'unlimited' ? '' : ` **${result?.remaining ?? 0}** of 4 setups remain.`;
+}
+
 async function setupCommand(interaction, action) {
   const settings = getBoosterSettings(interaction.guildId);
   if (action === 'status') {
     const colorValue = settings.default_color || DEFAULT_COLOR;
     await respond(interaction, {
-      content: `Booster roles are **${settings.enabled ? 'enabled' : 'disabled'}**. Default color: \`${colorValue}\`. Active personal roles: **${countBoosterRoles(interaction.guildId)}**.\n\nServer boosters can use \`/booster create\`, \`/booster rename\`, \`/booster color\`, and \`/booster delete\`. The bot owner can create and edit a role without boosting.`,
+      content: `Booster roles are **${settings.enabled ? 'enabled' : 'disabled'}**. Default color: \`${colorValue}\`. Active personal roles: **${countBoosterRoles(interaction.guildId)}**.\n\nActive boosters can create up to **2 roles** and make up to **4 customization changes** across them. Use \`/booster create slot:1\` or \`slot:2\`, then rename, recolor, set an icon, or share access.`,
       ephemeral: true,
     });
     return;
@@ -209,7 +240,7 @@ async function setupCommand(interaction, action) {
     }
     updateBoosterSettings(interaction.guildId, { enabled: 1, default_color: defaultColor });
     await respond(interaction, {
-      content: `Booster roles are enabled. Boosters can create one personal role with \`/booster create\`; its default color is \`${defaultColor}\`. The bot owner can create one without boosting.`,
+      content: `Booster roles are enabled. Active boosters can create up to **2 personal roles** and make **4 customization changes** across both roles. The default color is \`${defaultColor}\`.`,
       ephemeral: true,
     });
     return;
@@ -239,6 +270,7 @@ export async function createRole(interaction) {
     return;
   }
 
+  const roleSlot = selectedRoleSlot(interaction);
   const existingRecord = await roleRecord(interaction);
   if (existingRecord) {
     const existingRole = await roleForRecord(interaction.guild, existingRecord);
@@ -247,7 +279,7 @@ export async function createRole(interaction) {
       await respond(interaction, { content: `You already have ${existingRole}. Use \`/booster rename\` or \`/booster color\` to customize it.`, ephemeral: true });
       return;
     }
-    deleteBoosterRole(interaction.guildId, interaction.user.id);
+    deleteBoosterRole(interaction.guildId, interaction.user.id, roleSlot);
   }
 
   const inputName = interaction.options.getString('name');
@@ -280,6 +312,7 @@ export async function createRole(interaction) {
       guildId: interaction.guildId,
       userId: interaction.user.id,
       roleId: role.id,
+      roleSlot,
       ownerOverride: !member.premiumSince,
     });
   } catch (error) {
@@ -291,7 +324,7 @@ export async function createRole(interaction) {
     return;
   }
 
-  await respond(interaction, { content: `Created and assigned ${role} with color \`${roleColor}\`.`, ephemeral: true });
+  await respond(interaction, { content: `Created and assigned role slot **${roleSlot}**: ${role} with color \`${roleColor}\`. You can create one more role in slot ${roleSlot === 1 ? 2 : 1}.`, ephemeral: true });
 }
 
 export async function editRole(interaction, kind) {
@@ -306,7 +339,7 @@ export async function editRole(interaction, kind) {
   if (!(await canUseOwnRole(interaction, record, member, botOwner))) return;
   const role = await roleForRecord(interaction.guild, record);
   if (!role) {
-    deleteBoosterRole(interaction.guildId, interaction.user.id);
+    deleteBoosterRole(interaction.guildId, interaction.user.id, record.role_slot);
     await respond(interaction, { content: 'Your role no longer exists. Create a new one with `/booster create`.', ephemeral: true });
     return;
   }
@@ -322,8 +355,10 @@ export async function editRole(interaction, kind) {
       await respond(interaction, { content: 'Role names must contain 2–100 characters.', ephemeral: true });
       return;
     }
+    const setup = await useSetupChange(interaction, record, botOwner);
+    if (!setup) return;
     await role.setName(name, `Renamed by ${interaction.user.tag}`);
-    await respond(interaction, { content: `Your role is now named **${name}**.`, ephemeral: true });
+    await respond(interaction, { content: `Role slot ${record.role_slot} is now named **${name}**.${setupChangeText(setup)}`, ephemeral: true });
     return;
   }
 
@@ -337,17 +372,22 @@ export async function editRole(interaction, kind) {
     }
     const input = interaction.options.getString('icon', true).trim();
     if (/^(remove|none|clear|reset)$/i.test(input)) {
+      const setup = await useSetupChange(interaction, record, botOwner);
+      if (!setup) return;
       await role.setIcon(null, `Role icon removed by ${interaction.user.tag}`);
-      await respond(interaction, { content: 'Your role icon has been removed.', ephemeral: true });
+      await respond(interaction, { content: `Role slot ${record.role_slot} icon removed.${setupChangeText(setup)}`, ephemeral: true });
       return;
     }
     try {
-      await role.setIcon(await iconValue(input), `Role icon set by ${interaction.user.tag}`);
+      const icon = await iconValue(input);
+      const setup = await useSetupChange(interaction, record, botOwner);
+      if (!setup) return;
+      await role.setIcon(icon, `Role icon set by ${interaction.user.tag}`);
+      await respond(interaction, { content: `Role slot ${record.role_slot} icon updated.${setupChangeText(setup)}`, ephemeral: true });
     } catch (error) {
       await respond(interaction, { content: error.message || 'I could not set that role icon.', ephemeral: true });
       return;
     }
-    await respond(interaction, { content: 'Your role icon has been updated.', ephemeral: true });
     return;
   }
 
@@ -356,8 +396,10 @@ export async function editRole(interaction, kind) {
     await respond(interaction, { content: 'Use a six-digit hex color such as `#FF8844`.', ephemeral: true });
     return;
   }
+  const setup = await useSetupChange(interaction, record, botOwner);
+  if (!setup) return;
   await role.setColors({ primaryColor: roleColor }, `Color changed by ${interaction.user.tag}`);
-  await respond(interaction, { content: `Your role color is now \`${roleColor}\`.`, ephemeral: true });
+  await respond(interaction, { content: `Role slot ${record.role_slot} color is now \`${roleColor}\`.${setupChangeText(setup)}`, ephemeral: true });
 }
 
 export async function deleteRole(interaction) {
@@ -375,8 +417,8 @@ export async function deleteRole(interaction) {
     }
     await role.delete(`Personal booster role removed by ${interaction.user.tag}`);
   }
-  deleteBoosterRole(interaction.guildId, record.user_id);
-  await respond(interaction, { content: 'Your personal booster role has been deleted.', ephemeral: true });
+  deleteBoosterRole(interaction.guildId, record.user_id, record.role_slot);
+  await respond(interaction, { content: `Personal booster role slot ${record.role_slot} has been deleted.`, ephemeral: true });
 }
 
 async function shareRole(interaction) {
@@ -392,7 +434,7 @@ async function shareRole(interaction) {
   if (!(await canUseOwnRole(interaction, record, member, botOwner))) return;
   const role = await roleForRecord(interaction.guild, record);
   if (!role) {
-    deleteBoosterRole(interaction.guildId, interaction.user.id);
+    deleteBoosterRole(interaction.guildId, interaction.user.id, record.role_slot);
     await respond(interaction, { content: 'Your role no longer exists. Create a new one with `/booster create`.', ephemeral: true });
     return;
   }
@@ -426,8 +468,10 @@ async function shareRole(interaction) {
       await respond(interaction, { content: `${target} already has your role.`, ephemeral: true });
       return;
     }
+    const setup = await useSetupChange(interaction, record, botOwner);
+    if (!setup) return;
     await target.roles.add(role, `Shared personal booster role by ${interaction.user.tag}`);
-    await respond(interaction, { content: `Shared ${role} with ${target}. Use \`/booster share\` with action \`remove\` to revoke it.`, ephemeral: true });
+    await respond(interaction, { content: `Shared role slot ${record.role_slot} (${role}) with ${target}. Use slot ${record.role_slot} with \`/booster share\` to revoke it.${setupChangeText(setup)}`, ephemeral: true });
     return;
   }
 
@@ -435,17 +479,23 @@ async function shareRole(interaction) {
     await respond(interaction, { content: `${target} does not have your role.`, ephemeral: true });
     return;
   }
+  const setup = await useSetupChange(interaction, record, botOwner);
+  if (!setup) return;
   await target.roles.remove(role, `Personal booster role unshared by ${interaction.user.tag}`);
-  await respond(interaction, { content: `Removed ${role} from ${target}.`, ephemeral: true });
+  await respond(interaction, { content: `Removed role slot ${record.role_slot} (${role}) from ${target}.${setupChangeText(setup)}`, ephemeral: true });
 }
 
 export async function cleanupBoosterRole(member, reason, { preserveOwnerOverride = false } = {}) {
-  const record = getBoosterRole(member.guild.id, member.id);
-  if (!record || (preserveOwnerOverride && record.owner_override)) return false;
-  const role = await roleForRecord(member.guild, record);
-  if (role) await role.delete(reason);
-  deleteBoosterRole(member.guild.id, member.id);
-  return true;
+  const records = listBoosterRolesForMember(member.guild.id, member.id);
+  let removed = false;
+  for (const record of records) {
+    if (preserveOwnerOverride && record.owner_override) continue;
+    const role = await roleForRecord(member.guild, record);
+    if (role) await role.delete(reason);
+    deleteBoosterRole(member.guild.id, member.id, record.role_slot);
+    removed = true;
+  }
+  return removed;
 }
 
 export async function execute(interaction) {

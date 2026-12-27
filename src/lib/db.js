@@ -9,7 +9,7 @@ const log = logger.child('db');
 let db = null;
 
 // Current schema version. Bump this and add a migration guard below together.
-export const SCHEMA_VERSION = 37;
+export const SCHEMA_VERSION = 38;
 
 function applySchema(handle) {
   const schemaPath = path.join(config.root, 'db', 'schema.sql');
@@ -594,10 +594,27 @@ CREATE INDEX IF NOT EXISTS idx_rpg_employees_company ON rpg_employees (guild_id,
   }
   if (version < 37) {
     db.exec(`CREATE TABLE IF NOT EXISTS booster_reward_state (
-      guild_id TEXT NOT NULL, user_id TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 0,
+      guild_id TEXT NOT NULL, user_id TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 0, setup_changes INTEGER NOT NULL DEFAULT 0,
       updated_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (guild_id, user_id)
     )`);
     db.pragma('user_version = 37');
+  }
+  if (version < 38) {
+    const roleColumns = db.prepare('PRAGMA table_info(booster_roles)').all().map((row) => row.name);
+    if (!roleColumns.includes('role_slot')) {
+      db.exec(`ALTER TABLE booster_roles RENAME TO booster_roles_legacy;
+        CREATE TABLE booster_roles (
+          guild_id TEXT NOT NULL, user_id TEXT NOT NULL, role_slot INTEGER NOT NULL DEFAULT 1,
+          role_id TEXT NOT NULL UNIQUE, owner_override INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+          PRIMARY KEY (guild_id, user_id, role_slot)
+        );
+        INSERT INTO booster_roles (guild_id,user_id,role_slot,role_id,owner_override,created_at,updated_at)
+          SELECT guild_id,user_id,1,role_id,owner_override,created_at,updated_at FROM booster_roles_legacy;
+        DROP TABLE booster_roles_legacy;`);
+    }
+    addColumn('booster_reward_state', 'setup_changes', 'setup_changes INTEGER NOT NULL DEFAULT 0');
+    db.pragma('user_version = 38');
   }
   if (version < SCHEMA_VERSION) db.pragma(`user_version = ${SCHEMA_VERSION}`);
   log.info(`database ready at ${filename}`);

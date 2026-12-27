@@ -256,26 +256,47 @@ export function updateBoosterSettings(guildId, patch) {
   return getBoosterSettings(guildId);
 }
 
-export function getBoosterRole(guildId, userId) {
-  return getDb().prepare('SELECT * FROM booster_roles WHERE guild_id = ? AND user_id = ?').get(guildId, userId) || null;
+export function getBoosterRole(guildId, userId, roleSlot = 1) {
+  return getDb().prepare('SELECT * FROM booster_roles WHERE guild_id = ? AND user_id = ? AND role_slot = ?')
+    .get(guildId, userId, roleSlot) || null;
 }
 
-export function saveBoosterRole({ guildId, userId, roleId, ownerOverride = false }) {
+export function listBoosterRolesForMember(guildId, userId) {
+  return getDb().prepare('SELECT * FROM booster_roles WHERE guild_id = ? AND user_id = ? ORDER BY role_slot')
+    .all(guildId, userId);
+}
+
+export function saveBoosterRole({ guildId, userId, roleId, roleSlot = 1, ownerOverride = false }) {
   const now = Math.floor(Date.now() / 1000);
   getDb()
     .prepare(
-      `INSERT INTO booster_roles (guild_id, user_id, role_id, owner_override, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT (guild_id, user_id) DO UPDATE SET
+      `INSERT INTO booster_roles (guild_id, user_id, role_slot, role_id, owner_override, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (guild_id, user_id, role_slot) DO UPDATE SET
          role_id = excluded.role_id,
          owner_override = excluded.owner_override,
          updated_at = excluded.updated_at`,
     )
-    .run(guildId, userId, roleId, ownerOverride ? 1 : 0, now, now);
+    .run(guildId, userId, roleSlot, roleId, ownerOverride ? 1 : 0, now, now);
 }
 
-export function deleteBoosterRole(guildId, userId) {
-  return getDb().prepare('DELETE FROM booster_roles WHERE guild_id = ? AND user_id = ?').run(guildId, userId).changes > 0;
+export function deleteBoosterRole(guildId, userId, roleSlot = null) {
+  const query = roleSlot === null
+    ? 'DELETE FROM booster_roles WHERE guild_id = ? AND user_id = ?'
+    : 'DELETE FROM booster_roles WHERE guild_id = ? AND user_id = ? AND role_slot = ?';
+  return getDb().prepare(query).run(...(roleSlot === null ? [guildId, userId] : [guildId, userId, roleSlot])).changes > 0;
+}
+
+export function consumeBoosterRoleSetup(guildId, userId) {
+  const db = getDb();
+  const row = db.prepare('SELECT active, setup_changes FROM booster_reward_state WHERE guild_id=? AND user_id=?')
+    .get(guildId, userId);
+  if (!row?.active) return { ok: false, reason: 'not-active' };
+  if (Number(row.setup_changes) >= 4) return { ok: false, reason: 'limit' };
+  db.prepare('UPDATE booster_reward_state SET setup_changes=setup_changes+1,updated_at=? WHERE guild_id=? AND user_id=?')
+    .run(Math.floor(Date.now() / 1000), guildId, userId);
+  const used = Number(row.setup_changes) + 1;
+  return { ok: true, used, remaining: Math.max(0, 4 - used) };
 }
 
 export function countBoosterRoles(guildId) {

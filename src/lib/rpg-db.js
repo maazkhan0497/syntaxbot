@@ -141,7 +141,9 @@ export function economySummary(guildId) {
 
 export function setBoosterRewardState(guildId, userId, active, now = nowSeconds()) {
   getDb().prepare(`INSERT INTO booster_reward_state (guild_id,user_id,active,updated_at) VALUES (?,?,?,?)
-    ON CONFLICT(guild_id,user_id) DO UPDATE SET active=excluded.active,updated_at=excluded.updated_at`)
+    ON CONFLICT(guild_id,user_id) DO UPDATE SET
+      setup_changes=CASE WHEN booster_reward_state.active=0 AND excluded.active=1 THEN 0 ELSE booster_reward_state.setup_changes END,
+      active=excluded.active,updated_at=excluded.updated_at`)
     .run(String(guildId), String(userId), active ? 1 : 0, now);
 }
 
